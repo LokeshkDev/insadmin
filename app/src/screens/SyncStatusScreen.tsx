@@ -46,6 +46,7 @@ const SyncStatusScreen: React.FC<Props> = () => {
   const [latestVersion, setLatestVersion] = useState('Unknown');
   const [hasUpdate, setHasUpdate] = useState(false);
   const [isOnline, setIsOnline] = useState(false);
+  const [noInternet, setNoInternet] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [progress, setProgress] = useState(0);
   const [backupExists, setBackupExists] = useState(false);
@@ -77,6 +78,9 @@ const SyncStatusScreen: React.FC<Props> = () => {
       try {
         const net = await NetInfo.fetch();
         setIsOnline(Boolean(net.isConnected));
+        setNoInternet(
+          Boolean(net.isConnected) && net.isInternetReachable === false,
+        );
         if (!net.isConnected) {
           setLatestVersion('Offline');
           await appendLog('Skipped update check: device is offline.', 'info');
@@ -112,6 +116,9 @@ const SyncStatusScreen: React.FC<Props> = () => {
 
     const unsub = NetInfo.addEventListener(state => {
       setIsOnline(Boolean(state.isConnected));
+      setNoInternet(
+        Boolean(state.isConnected) && state.isInternetReachable === false,
+      );
       if (state.isConnected) {
         const targetUrl = useSettingsStore.getState().serverUrl;
         refreshMetadata().then(currentVer => {
@@ -132,6 +139,9 @@ const SyncStatusScreen: React.FC<Props> = () => {
       try {
         const net = await NetInfo.fetch();
         setIsOnline(Boolean(net.isConnected));
+        setNoInternet(
+          Boolean(net.isConnected) && net.isInternetReachable === false,
+        );
         if (!net.isConnected) {
           setLatestVersion('Offline');
           return;
@@ -217,10 +227,16 @@ const SyncStatusScreen: React.FC<Props> = () => {
             <View
               style={[
                 styles.badge,
-                isOnline ? styles.badgeOnline : styles.badgeOffline,
+                isOnline && !noInternet
+                  ? styles.badgeOnline
+                  : styles.badgeOffline,
               ]}>
               <Text style={styles.badgeText}>
-                {isOnline ? 'ONLINE' : 'OFFLINE'}
+                {!isOnline
+                  ? 'OFFLINE'
+                  : noInternet
+                    ? 'WI-FI (NO INTERNET)'
+                    : 'ONLINE'}
               </Text>
             </View>
           </View>

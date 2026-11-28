@@ -113,13 +113,30 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 2): Promise<T> {
   throw lastError;
 }
 
+function formatSyncError(err: unknown, serverUrl: string): string {
+  const rawMsg =
+    err instanceof Error ? err.message : 'Online synchronization failed.';
+  const lower = rawMsg.toLowerCase();
+  if (
+    lower.includes('network error') ||
+    lower.includes('5000ms') ||
+    lower.includes('timeout') ||
+    lower.includes('etimedout') ||
+    lower.includes('econnrefused') ||
+    lower.includes('enotfound')
+  ) {
+    return `${rawMsg} — Tablet cannot reach ${serverUrl}. Check that the tablet's Wi-Fi has working internet (not paused/blocked by the router) and try again.`;
+  }
+  return rawMsg;
+}
+
 export async function checkForUpdates(
   serverUrl: string,
   currentVersion: string,
 ): Promise<UpdateCheckResult> {
   const baseUrl = normalizeBaseUrl(serverUrl);
-  const response = await withRetry(() =>
-    axios.get<{
+  try {
+    const response = await axios.get<{
       hasUpdate?: boolean;
       latestVersion?: string;
       version?: string;
@@ -129,28 +146,30 @@ export async function checkForUpdates(
       params: {version: currentVersion},
       headers: COMMON_HEADERS,
       timeout: REQUEST_TIMEOUT_MS,
-    }),
-  );
+    });
 
-  const data = response.data;
-  const latestVersion = data.latestVersion || data.version || currentVersion;
-  const downloadUrl = data.downloadUrl
-    ? data.downloadUrl.startsWith('http')
-      ? data.downloadUrl
-      : `${baseUrl}${data.downloadUrl.startsWith('/') ? '' : '/'}${data.downloadUrl}`
-    : `${baseUrl}/api/sync/bundle`;
-  const checksum = data.checksum || '';
-  const hasUpdate =
-    typeof data.hasUpdate === 'boolean'
-      ? data.hasUpdate
-      : latestVersion !== currentVersion;
+    const data = response.data;
+    const latestVersion = data.latestVersion || data.version || currentVersion;
+    const downloadUrl = data.downloadUrl
+      ? data.downloadUrl.startsWith('http')
+        ? data.downloadUrl
+        : `${baseUrl}${data.downloadUrl.startsWith('/') ? '' : '/'}${data.downloadUrl}`
+      : `${baseUrl}/api/sync/bundle`;
+    const checksum = data.checksum || '';
+    const hasUpdate =
+      typeof data.hasUpdate === 'boolean'
+        ? data.hasUpdate
+        : latestVersion !== currentVersion;
 
-  return {
-    hasUpdate,
-    latestVersion,
-    downloadUrl,
-    checksum,
-  };
+    return {
+      hasUpdate,
+      latestVersion,
+      downloadUrl,
+      checksum,
+    };
+  } catch (err) {
+    throw new Error(formatSyncError(err, baseUrl));
+  }
 }
 
 export async function downloadPackage(
@@ -315,23 +334,14 @@ export async function syncNow(
     seedInitialData();
 
     report(5);
-    await withRetry(() =>
-      axios.get(`${baseUrl}/health`, {
-        headers: COMMON_HEADERS,
-        timeout: REQUEST_TIMEOUT_MS,
-      }),
-    ).catch(() => undefined);
-
     const current = getContentVersion();
     const currentVersion = current?.version ?? '1.0.0';
-    const checkInfo = await checkForUpdates(baseUrl, currentVersion).catch(
-      () => null,
-    );
+    const checkInfo = await checkForUpdates(baseUrl, currentVersion);
 
     await backupCurrentContent();
     report(15);
 
-    const bundleUrl = `${baseUrl}/api/sync/bundle`;
+    const bundleUrl = checkInfo.downloadUrl || `${baseUrl}/api/sync/bundle`;
     await downloadPackage(bundleUrl, tempPath, pct => {
       report(15 + Math.round(pct * 0.25));
     });
@@ -390,13 +400,7 @@ export async function syncNow(
       message: `Synced ${formatVersion(authoritativeVersion)} (${downloadedImages.length} images saved offline).`,
     };
   } catch (err) {
-    const rawMsg =
-      err instanceof Error ? err.message : 'Online synchronization failed.';
-    const friendly =
-      rawMsg.includes('5000ms') || rawMsg.toLowerCase().includes('timeout')
-        ? `${rawMsg} — Verify tablet Wi-Fi has internet access to ${serverUrl} (Render free servers can take ~30s to wake up; try again).`
-        : rawMsg;
-    return {success: false, error: friendly};
+    return {success: false, error: formatSyncError(err, serverUrl)};
   }
 }
 
@@ -421,7 +425,7 @@ export async function autoSyncIfNeeded(
   autoSyncInFlight = true;
   try {
     const netState = await NetInfo.fetch();
-    if (!netState.isConnected || netState.isInternetReachable === false) {
+    if (!netState.isConnected) {
       return null;
     }
 
