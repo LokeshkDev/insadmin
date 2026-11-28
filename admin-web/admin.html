@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard — INS Rajali Navy Aircraft Museum</title>
+  <style>
+    :root {
+      --bg: #f2f6fc;
+      --surface: #ffffff;
+      --surface2: #e6eef8;
+      --border: #c9d8ec;
+      --accent: #0b3d91;
+      --accentGlow: #1d5fd1;
+      --amber: #d97706;
+      --text: #0b1f3a;
+      --muted: #4b6280;
+      --green: #15803d;
+      --red: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      position: relative;
+      min-height: 100vh;
+    }
+    .jet-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.065;
+    }
+    header, .container { position: relative; z-index: 1; }
+    header {
+      background: #ffffff;
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand { color: var(--accent); font-weight: 800; letter-spacing: 1px; font-size: 18px; }
+    .pill {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 13px;
+      color: var(--text);
+    }
+    .btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 16px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .btn:hover { opacity: 0.92; }
+    .btn-amber { background: var(--amber); color: #ffffff; }
+    .btn-green { background: var(--green); color: #ffffff; }
+    .btn-red { background: rgba(220,38,38,0.1); color: var(--red); border: 1px solid var(--red); }
+    .btn-ghost { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+    .container { max-width: 1280px; margin: 0 auto; padding: 20px 24px; }
+    .card {
+      background: rgba(255, 255, 255, 0.94);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 18px;
+      box-shadow: 0 4px 14px rgba(11, 61, 145, 0.05);
+    }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 6px; font-weight: 600; }
+    input, textarea, select {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-family: inherit;
+    }
+    input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
+    textarea { min-height: 86px; resize: vertical; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+    .tab {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 10px 18px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .grid-2 { display: grid; grid-template-columns: 320px 1fr; gap: 18px; }
+    @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+    .list-item {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+      cursor: pointer;
+    }
+    .list-item.active { border-color: var(--amber); background: rgba(255,179,0,0.08); }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .img-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; margin-top: 12px; }
+    .img-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+    .img-card img { width: 100%; height: 140px; object-fit: cover; border-radius: 6px; background: #070b15; }
+    .sync-banner {
+      background: rgba(30,144,255,0.1);
+      border: 1px solid var(--accent);
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .status-msg { padding: 10px 14px; border-radius: 8px; margin-top: 10px; font-size: 13px; }
+    .status-ok { background: rgba(34,197,94,0.14); border: 1px solid var(--green); color: var(--green); }
+    .status-err { background: rgba(239,68,68,0.14); border: 1px solid var(--red); color: var(--red); }
+    .hidden { display: none !important; }
+
+    /* Aviation-Themed Light Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(11, 31, 58, 0.55);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 1000;
+    }
+    .modal-panel {
+      width: 100%;
+      max-width: 600px;
+      background: var(--surface);
+      border: 1px solid var(--accent);
+      border-radius: 14px;
+      box-shadow: 0 24px 60px rgba(11, 61, 145, 0.25);
+      overflow: hidden;
+    }
+    .modal-header {
+      background: #f8fafd;
+      border-bottom: 1px solid var(--border);
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .modal-title {
+      margin: 0;
+      color: var(--accent);
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+    }
+    .modal-body { padding: 18px 20px; }
+    .modal-footer {
+      padding: 14px 20px;
+      border-top: 1px solid var(--border);
+      background: #f8fafd;
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <svg class="jet-bg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">
+    <circle cx="600" cy="360" r="280" fill="none" stroke="#0B3D91" stroke-width="2" stroke-dasharray="10,10" />
+    <g transform="translate(600, 360) rotate(-22) translate(-150, -250) scale(1.25)">
+      <path d="M 150 18 C 164 22, 174 52, 175 96 L 175 348 C 175 372, 168 394, 158 468 C 154 478, 146 478, 142 468 C 132 394, 125 372, 125 348 L 125 96 C 126 52, 136 22, 150 18 Z" fill="#0B3D91" />
+      <path d="M 125 152 L 10 236 L 10 258 L 44 252 L 125 242 Z" fill="#0B3D91" />
+      <path d="M 46 176 C 46 168, 62 168, 62 176 L 63 230 C 63 236, 45 236, 45 230 Z" fill="#0B2545" />
+      <path d="M 86 160 C 86 152, 102 152, 102 160 L 103 216 C 103 222, 85 222, 85 216 Z" fill="#0B2545" />
+      <path d="M 175 152 L 290 236 L 290 258 L 256 252 L 175 242 Z" fill="#0B3D91" />
+      <path d="M 198 160 C 198 152, 214 152, 214 160 L 215 216 C 215 222, 197 222, 197 216 Z" fill="#0B2545" />
+      <path d="M 238 176 C 238 168, 254 168, 254 176 L 255 230 C 255 236, 237 236, 237 230 Z" fill="#0B2545" />
+      <path d="M 138 412 L 76 458 L 76 470 L 143 450 Z" fill="#0B3D91" />
+      <path d="M 162 412 L 224 458 L 224 470 L 157 450 Z" fill="#0B3D91" />
+    </g>
+  </svg>
+  <header>
+    <div class="brand">⚓ INS RAJALI · NAVY RAJALI ADMIN DASHBOARD</div>
+    <div class="row">
+      <span class="pill" id="versionBadge">Published: none</span>
+      <button class="btn btn-amber" onclick="publishUpdate()">🚀 Publish Update for Tablets</button>
+      <a class="btn btn-ghost" id="exportBundleLink" href="/api/sync/bundle" target="_blank" style="text-decoration:none">📦 Export JSON Bundle</a>
+      <button class="btn btn-red" onclick="logout()">Logout</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="sync-banner">
+      <div style="flex:1;min-width:280px">
+        <div>
+          <strong>Connected Backend / Tablet Sync URL:</strong>
+          <code id="publicSyncUrl" style="color:var(--amber);margin-left:8px;font-size:14px"></code>
+        </div>
+        <div class="muted" style="margin-top:4px">
+          Paste this URL into your Huawei Tablet → Admin → Online Sync.
+        </div>
+      </div>
+      <div class="row">
+        <input id="overrideApiUrl" style="width:260px" placeholder="Switch API URL (optional)" />
+        <button class="btn btn-ghost" onclick="switchApiUrl()">Connect URL</button>
+        <button class="btn btn-ghost" onclick="copySyncUrl()">📋 Copy URL</button>
+      </div>
+    </div>
+
+    <div id="globalNotice"></div>
+
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('content', this)">📍 Locations, Sections & Info Points</button>
+      <button class="tab" onclick="switchTab('images', this)">🖼️ Images & Captions</button>
+      <button class="tab" onclick="switchTab('guidance', this)">🧭 Directional Guidance</button>
+    </div>
+
+    <!-- TAB 1: LOCATIONS + SECTIONS + INFO POINTS -->
+    <div id="tab-content" class="grid-2">
+      <div class="card">
+        <h3 style="margin-top:0">6 Aircraft Locations</h3>
+        <div id="locationsList"></div>
+      </div>
+      <div>
+        <div class="card">
+          <div class="row">
+            <h3 style="margin:0" id="selectedLocHeading">Select a Location</h3>
+            <button class="btn btn-green" onclick="saveLocation()">Save Location Info</button>
+          </div>
+          <label>Location Title</label>
+          <input id="locTitle" />
+          <label>Short Introduction</label>
+          <textarea id="locIntro"></textarea>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <h3 style="margin:0">Sections & Info Points</h3>
+            <button class="btn" onclick="openSectionModal()">+ Add Section</button>
+          </div>
+          <div id="sectionsContainer" style="margin-top:14px"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: IMAGES -->
+    <div id="tab-images" class="card hidden">
+      <div class="row">
+        <h3 style="margin:0">Upload & Manage Exhibit Images</h3>
+      </div>
+      <div class="row" style="margin-top:14px;align-items:flex-end">
+        <div style="flex:1;min-width:220px">
+          <label>Target Info Point</label>
+          <select id="imgInfoPointSelect" onchange="loadImagesForSelected()"></select>
+        </div>
+        <div style="flex:1;min-width:200px">
+          <label>Choose Image File (JPG/PNG/WEBP)</label>
+          <input id="imgFileInput" type="file" accept="image/*" />
+        </div>
+        <div style="flex:1;min-width:200px">
+          <label>Caption</label>
+          <input id="imgCaptionInput" placeholder="e.g. Cockpit HUD view" />
+        </div>
+        <button class="btn btn-green" onclick="uploadImage()">⬆ Upload Image</button>
+      </div>
+      <div id="imagesGrid" class="img-grid"></div>
+    </div>
+
+    <!-- TAB 3: GUIDANCE -->
+    <div id="tab-guidance" class="card hidden">
+      <div class="row">
+        <h3 style="margin:0">Spoken Directional Guidance Steps</h3>
+        <select id="guidLocationSelect" style="width:260px" onchange="loadGuidance()"></select>
+      </div>
+      <div style="margin-top:14px" id="guidanceList"></div>
+      <div class="card" style="background:var(--surface2);margin-top:14px">
+        <h4 style="margin-top:0">Add Guidance Step</h4>
+        <div class="row">
+          <div style="flex:2;min-width:260px">
+            <label>Narration Text (use <code>[pause:2s]</code> anywhere to pause on that sentence)</label>
+            <textarea id="newGuidText" placeholder="e.g. On your left under the wing are Engines 1 and 2. [pause:2s] Look closely at the intake cowlings."></textarea>
+            <div class="row" style="justify-content:flex-start;margin-top:6px">
+              <button type="button" class="btn btn-ghost" onclick="insertPauseTag('newGuidText', 1)">+ Pause 1s</button>
+              <button type="button" class="btn btn-ghost" onclick="insertPauseTag('newGuidText', 2)">+ Pause 2s</button>
+              <button type="button" class="btn btn-ghost" onclick="insertPauseTag('newGuidText', 3)">+ Pause 3s</button>
+              <button type="button" class="btn btn-ghost" onclick="insertPauseTag('newGuidText', 5)">+ Pause 5s</button>
+            </div>
+          </div>
+          <div style="flex:1;min-width:200px">
+            <label>Highlight Target on 4-Engine Jet</label>
+            <select id="newGuidTarget">
+              <option value="cockpit">Cockpit</option>
+              <option value="nose">Nose & Radar</option>
+              <option value="wingPort">Port Wing (Engines 1-2)</option>
+              <option value="wingStbd">Starboard Wing (Engines 3-4)</option>
+              <option value="fuselage">Centre Fuselage</option>
+              <option value="tail">Tail & Empennage</option>
+            </select>
+            <button class="btn btn-green" style="margin-top:12px;width:100%" onclick="addGuidanceStep()">+ Add Step</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- THEMED MODAL: SECTION -->
+  <div id="sectionModal" class="modal-backdrop hidden">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h3 class="modal-title" id="sectionModalTitle">Add Section</h3>
+        <button class="btn btn-ghost" onclick="closeModal('sectionModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <label>Section Title</label>
+        <input id="secTitleInput" placeholder="e.g. Flight Controls" />
+        <label>Display Order</label>
+        <input id="secOrderInput" type="number" min="1" value="1" />
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal('sectionModal')">Cancel</button>
+        <button class="btn btn-green" onclick="submitSectionModal()">Save Section</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- THEMED MODAL: INFO POINT -->
+  <div id="infoPointModal" class="modal-backdrop hidden">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h3 class="modal-title" id="ipModalTitle">Add Info Point</h3>
+        <button class="btn btn-ghost" onclick="closeModal('infoPointModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <label>Topic Title</label>
+        <input id="ipTitleInput" placeholder="e.g. Dual Primary Flight Controls" />
+        <label>Description Text</label>
+        <textarea id="ipBodyInput" placeholder="Detailed museum exhibit information..."></textarea>
+        <label>Voiceover (TTS) Script — insert <code>[pause:2s]</code> at any sentence to pause for that duration</label>
+        <textarea id="ipTtsInput" placeholder="Sentence one. [pause:2s] Sentence two."></textarea>
+        <div class="row" style="justify-content:flex-start;margin-top:6px">
+          <button type="button" class="btn btn-ghost" onclick="insertPauseTag('ipTtsInput', 1)">+ Pause 1s</button>
+          <button type="button" class="btn btn-ghost" onclick="insertPauseTag('ipTtsInput', 2)">+ Pause 2s</button>
+          <button type="button" class="btn btn-ghost" onclick="insertPauseTag('ipTtsInput', 3)">+ Pause 3s</button>
+          <button type="button" class="btn btn-ghost" onclick="insertPauseTag('ipTtsInput', 5)">+ Pause 5s</button>
+        </div>
+        <label>Display Order</label>
+        <input id="ipOrderInput" type="number" min="1" value="1" />
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal('infoPointModal')">Cancel</button>
+        <button class="btn btn-green" onclick="submitInfoPointModal()">Save Info Point</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- THEMED MODAL: IMAGE CAPTION -->
+  <div id="captionModal" class="modal-backdrop hidden">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h3 class="modal-title">Edit Image Caption</h3>
+        <button class="btn btn-ghost" onclick="closeModal('captionModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <label>Caption</label>
+        <input id="captionEditInput" placeholder="Enter image caption" />
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal('captionModal')">Cancel</button>
+        <button class="btn btn-green" onclick="submitCaptionModal()">Save Caption</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- THEMED MODAL: CONFIRM DELETE -->
+  <div id="confirmModal" class="modal-backdrop hidden">
+    <div class="modal-panel" style="max-width:440px;border-color:var(--red)">
+      <div class="modal-header">
+        <h3 class="modal-title" style="color:var(--red)" id="confirmTitle">Confirm Action</h3>
+        <button class="btn btn-ghost" onclick="closeModal('confirmModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirmMessage" style="margin:0;line-height:1.5"></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal('confirmModal')">Cancel</button>
+        <button class="btn btn-red" id="confirmActionBtn">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const TOKEN_KEY = 'navy_admin_jwt';
+    const API_URL_KEY = 'navy_admin_api_url';
+
+    function normalizeApiUrl(raw) {
+      let clean = (raw || '').trim().replace(/\/+$/, '');
+      clean = clean.replace(/\/admin(\/(login|dashboard))?$/i, '').replace(/\/api$/i, '');
+      if (clean && !/^https?:\/\//i.test(clean)) {
+        clean = 'https://' + clean;
+      }
+      return clean || window.location.origin;
+    }
+
+    function resolveApiBase() {
+      const params = new URLSearchParams(window.location.search);
+      const q = params.get('api') || params.get('server');
+      if (q) {
+        const normalized = normalizeApiUrl(q);
+        localStorage.setItem(API_URL_KEY, normalized);
+        return normalized;
+      }
+      const saved = localStorage.getItem(API_URL_KEY);
+      if (saved) return normalizeApiUrl(saved);
+      if (window.location.protocol.startsWith('http')) return window.location.origin;
+      return 'http://localhost:3001';
+    }
+
+    let token = localStorage.getItem(TOKEN_KEY) || '';
+    let apiBase = resolveApiBase();
+
+    if (!token) {
+      window.location.replace('/admin/login?api=' + encodeURIComponent(apiBase));
+    }
+
+    let locations = [];
+    let selectedLocationId = 'cockpit';
+    let sectionsCache = [];
+    let pointsCacheBySection = {};
+    let imagesCache = [];
+
+    // Modal context
+    let editingSectionId = null;
+    let editingIpId = null;
+    let editingIpSectionId = null;
+    let editingImageId = null;
+    let pendingConfirmAction = null;
+
+    function openModal(id) {
+      document.getElementById(id).classList.remove('hidden');
+    }
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    function insertPauseTag(textareaId, seconds) {
+      const el = document.getElementById(textareaId);
+      if (!el) return;
+      const tag = ` [pause:${seconds}s] `;
+      const start = el.selectionStart ?? el.value.length;
+      const end = el.selectionEnd ?? el.value.length;
+      el.value = el.value.slice(0, start) + tag + el.value.slice(end);
+      el.focus();
+      el.selectionStart = el.selectionEnd = start + tag.length;
+    }
+
+    function openConfirmModal(title, message, onConfirm) {
+      document.getElementById('confirmTitle').textContent = title;
+      document.getElementById('confirmMessage').textContent = message;
+      pendingConfirmAction = onConfirm;
+      openModal('confirmModal');
+    }
+
+    document.getElementById('confirmActionBtn').onclick = async () => {
+      const fn = pendingConfirmAction;
+      closeModal('confirmModal');
+      if (fn) await fn();
+    };
+
+    function updateUrlUI() {
+      document.getElementById('publicSyncUrl').textContent = apiBase;
+      document.getElementById('overrideApiUrl').value = apiBase;
+      document.getElementById('exportBundleLink').href = apiBase + '/api/sync/bundle';
+    }
+
+    function switchApiUrl() {
+      const next = normalizeApiUrl(document.getElementById('overrideApiUrl').value);
+      localStorage.setItem(API_URL_KEY, next);
+      localStorage.removeItem(TOKEN_KEY);
+      window.location.href = '/admin/login?api=' + encodeURIComponent(next);
+    }
+
+    function headers(json = true) {
+      const h = {
+        Authorization: 'Bearer ' + token,
+        'ngrok-skip-browser-warning': '1'
+      };
+      if (json) h['Content-Type'] = 'application/json';
+      return h;
+    }
+
+    function notice(msg, ok = true) {
+      const el = document.getElementById('globalNotice');
+      el.innerHTML = `<div class="status-msg ${ok ? 'status-ok' : 'status-err'}">${msg}</div>`;
+      setTimeout(() => { el.innerHTML = ''; }, 5000);
+    }
+
+    async function api(path, opts = {}) {
+      const mergedHeaders = {
+        'ngrok-skip-browser-warning': '1',
+        ...(opts.headers || {})
+      };
+      const res = await fetch(apiBase + path, { ...opts, headers: mergedHeaders });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        logout();
+        throw new Error('Session expired, please sign in again.');
+      }
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      return data;
+    }
+
+    function logout() {
+      token = '';
+      localStorage.removeItem(TOKEN_KEY);
+      window.location.replace('/admin/login?api=' + encodeURIComponent(apiBase));
+    }
+
+    function switchTab(name, btn) {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      btn.classList.add('active');
+      ['content', 'images', 'guidance'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+      });
+      if (name === 'images') loadImageInfoPoints();
+      if (name === 'guidance') loadGuidance();
+    }
+
+    async function loadSyncStatus() {
+      try {
+        const st = await api('/api/sync/status');
+        document.getElementById('versionBadge').textContent =
+          st.installedVersion ? `Published: ${st.installedVersion}` : 'Published: live';
+      } catch {}
+    }
+
+    async function loadLocations() {
+      locations = await api('/api/locations');
+      const list = document.getElementById('locationsList');
+      list.innerHTML = '';
+      const guidSel = document.getElementById('guidLocationSelect');
+      guidSel.innerHTML = '';
+
+      locations.forEach(loc => {
+        const div = document.createElement('div');
+        div.className = 'list-item' + (loc._id === selectedLocationId ? ' active' : '');
+        div.innerHTML = `<strong>${loc.displayOrder}. ${loc.title}</strong><div class="muted">${loc._id}</div>`;
+        div.onclick = () => selectLocation(loc._id);
+        list.appendChild(div);
+
+        const opt = document.createElement('option');
+        opt.value = loc._id;
+        opt.textContent = loc.title;
+        guidSel.appendChild(opt);
+      });
+
+      selectLocation(selectedLocationId || locations[0]?._id);
+    }
+
+    async function selectLocation(locId) {
+      selectedLocationId = locId;
+      document.querySelectorAll('#locationsList .list-item').forEach((el, idx) => {
+        el.classList.toggle('active', locations[idx]?._id === locId);
+      });
+      const loc = locations.find(l => l._id === locId);
+      if (loc) {
+        document.getElementById('selectedLocHeading').textContent = loc.title;
+        document.getElementById('locTitle').value = loc.title || '';
+        document.getElementById('locIntro').value = loc.shortIntro || '';
+      }
+      await loadSections();
+    }
+
+    async function saveLocation() {
+      try {
+        await api('/api/locations/' + selectedLocationId, {
+          method: 'PUT',
+          headers: headers(),
+          body: JSON.stringify({
+            title: document.getElementById('locTitle').value.trim(),
+            shortIntro: document.getElementById('locIntro').value.trim()
+          })
+        });
+        notice('Location updated! Click "Publish Update for Tablets" when ready.');
+        await loadLocations();
+      } catch (e) { notice(e.message, false); }
+    }
+
+    async function loadSections() {
+      sectionsCache = await api('/api/sections/location/' + selectedLocationId);
+      pointsCacheBySection = {};
+      const wrap = document.getElementById('sectionsContainer');
+      wrap.innerHTML = '';
+      if (sectionsCache.length === 0) {
+        wrap.innerHTML = '<p class="muted">No sections yet. Click "+ Add Section".</p>';
+        return;
+      }
+      for (const sec of sectionsCache) {
+        const points = await api('/api/info-points/section/' + sec._id);
+        pointsCacheBySection[sec._id] = points;
+
+        const box = document.createElement('div');
+        box.className = 'card';
+        box.style.background = 'var(--surface2)';
+        box.innerHTML = `
+          <div class="row">
+            <strong>${sec.displayOrder}. ${sec.title}</strong>
+            <div class="row">
+              <button class="btn btn-ghost" onclick="openSectionModal('${sec._id}')">Edit</button>
+              <button class="btn btn-red" onclick="deleteSection('${sec._id}')">Delete</button>
+              <button class="btn" onclick="openInfoPointModal('${sec._id}')">+ Info Point</button>
+            </div>
+          </div>
+          <div style="margin-top:10px" id="pts_${sec._id}"></div>
+        `;
+        wrap.appendChild(box);
+        const ptsEl = document.getElementById('pts_' + sec._id);
+        points.forEach(pt => {
+          const pDiv = document.createElement('div');
+          pDiv.className = 'list-item';
+          pDiv.style.background = 'var(--surface)';
+          pDiv.innerHTML = `
+            <div class="row">
+              <strong>${pt.displayOrder}. ${pt.title}</strong>
+              <div class="row">
+                <button class="btn btn-ghost" onclick="openInfoPointModal('${sec._id}', '${pt._id}')">Edit</button>
+                <button class="btn btn-red" onclick="deleteInfoPoint('${pt._id}')">Delete</button>
+              </div>
+            </div>
+            <div class="muted" style="margin-top:6px">${pt.body}</div>
+            <div style="color:var(--amber);font-size:12px;margin-top:6px">🎙 TTS: ${pt.ttsText}</div>
+          `;
+          ptsEl.appendChild(pDiv);
+        });
+      }
+    }
+
+    function openSectionModal(secId = null) {
+      editingSectionId = secId;
+      const existing = secId ? sectionsCache.find(s => s._id === secId) : null;
+      document.getElementById('sectionModalTitle').textContent = existing ? 'Edit Section' : 'Add Section';
+      document.getElementById('secTitleInput').value = existing ? existing.title : '';
+      document.getElementById('secOrderInput').value = existing ? existing.displayOrder : (sectionsCache.length + 1);
+      openModal('sectionModal');
+    }
+
+    async function submitSectionModal() {
+      const title = document.getElementById('secTitleInput').value.trim();
+      const displayOrder = parseInt(document.getElementById('secOrderInput').value, 10) || 1;
+      if (!title) { notice('Section title is required.', false); return; }
+      try {
+        if (editingSectionId) {
+          await api('/api/sections/' + editingSectionId, {
+            method: 'PUT',
+            headers: headers(),
+            body: JSON.stringify({ title, displayOrder })
+          });
+          notice('Section updated.');
+        } else {
+          await api('/api/sections', {
+            method: 'POST',
+            headers: headers(),
+            body: JSON.stringify({ locationId: selectedLocationId, title, displayOrder })
+          });
+          notice('Section added.');
+        }
+        closeModal('sectionModal');
+        await loadSections();
+      } catch (e) { notice(e.message, false); }
+    }
+
+    function deleteSection(id) {
+      const sec = sectionsCache.find(s => s._id === id);
+      openConfirmModal(
+        'Delete Section',
+        `Delete "${sec ? sec.title : 'this section'}" and all of its information points?`,
+        async () => {
+          try {
+            await api('/api/sections/' + id, { method: 'DELETE', headers: headers() });
+            notice('Section deleted.');
+            await loadSections();
+          } catch (e) { notice(e.message, false); }
+        }
+      );
+    }
+
+    function openInfoPointModal(sectionId, ipId = null) {
+      editingIpSectionId = sectionId;
+      editingIpId = ipId;
+      const points = pointsCacheBySection[sectionId] || [];
+      const existing = ipId ? points.find(p => p._id === ipId) : null;
+      document.getElementById('ipModalTitle').textContent = existing ? 'Edit Info Point' : 'Add Info Point';
+      document.getElementById('ipTitleInput').value = existing ? existing.title : '';
+      document.getElementById('ipBodyInput').value = existing ? existing.body : '';
+      document.getElementById('ipTtsInput').value = existing ? existing.ttsText : '';
+      document.getElementById('ipOrderInput').value = existing ? existing.displayOrder : (points.length + 1);
+      openModal('infoPointModal');
+    }
+
+    async function submitInfoPointModal() {
+      const title = document.getElementById('ipTitleInput').value.trim();
+      const body = document.getElementById('ipBodyInput').value.trim();
+      const ttsText = document.getElementById('ipTtsInput').value.trim() || body;
+      const displayOrder = parseInt(document.getElementById('ipOrderInput').value, 10) || 1;
+      if (!title) { notice('Topic title is required.', false); return; }
+      try {
+        if (editingIpId) {
+          await api('/api/info-points/' + editingIpId, {
+            method: 'PUT',
+            headers: headers(),
+            body: JSON.stringify({ title, body, ttsText, displayOrder })
+          });
+          notice('Info point updated.');
+        } else {
+          await api('/api/info-points', {
+            method: 'POST',
+            headers: headers(),
+            body: JSON.stringify({ sectionId: editingIpSectionId, title, body, ttsText, displayOrder })
+          });
+          notice('Info point created.');
+        }
+        closeModal('infoPointModal');
+        await loadSections();
+      } catch (e) { notice(e.message, false); }
+    }
+
+    function deleteInfoPoint(id) {
+      openConfirmModal(
+        'Delete Info Point',
+        'Remove this information point and its attached media links?',
+        async () => {
+          try {
+            await api('/api/info-points/' + id, { method: 'DELETE', headers: headers() });
+            notice('Info point deleted.');
+            await loadSections();
+          } catch (e) { notice(e.message, false); }
+        }
+      );
+    }
+
+    async function loadImageInfoPoints() {
+      const bundle = await api('/api/sync/bundle');
+      const allInfoPoints = bundle.infoPoints || [];
+      const sel = document.getElementById('imgInfoPointSelect');
+      sel.innerHTML = '';
+      allInfoPoints.forEach(ip => {
+        const opt = document.createElement('option');
+        opt.value = ip._id;
+        opt.textContent = ip.title;
+        sel.appendChild(opt);
+      });
+      await loadImagesForSelected();
+    }
+
+    async function loadImagesForSelected() {
+      const ipId = document.getElementById('imgInfoPointSelect').value;
+      if (!ipId) return;
+      imagesCache = await api('/api/images/info-point/' + ipId);
+      const grid = document.getElementById('imagesGrid');
+      grid.innerHTML = '';
+      if (imagesCache.length === 0) {
+        grid.innerHTML = '<p class="muted">No images attached to this topic yet.</p>';
+        return;
+      }
+      imagesCache.forEach(img => {
+        const card = document.createElement('div');
+        card.className = 'img-card';
+        card.innerHTML = `
+          <img src="${apiBase}/uploads/${encodeURIComponent(img.filename)}" alt="${img.caption || ''}" />
+          <div style="margin:8px 0;font-size:13px">${img.caption || 'No caption'}</div>
+          <div class="row">
+            <button class="btn btn-ghost" onclick="openCaptionModal('${img._id}')">Caption</button>
+            <button class="btn btn-red" onclick="deleteImage('${img._id}')">Delete</button>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    async function uploadImage() {
+      const ipId = document.getElementById('imgInfoPointSelect').value;
+      const fileInput = document.getElementById('imgFileInput');
+      const caption = document.getElementById('imgCaptionInput').value.trim();
+      if (!ipId || !fileInput.files[0]) {
+        notice('Select a topic and image file first.', false);
+        return;
+      }
+      const fd = new FormData();
+      fd.append('infoPointId', ipId);
+      fd.append('caption', caption);
+      fd.append('image', fileInput.files[0]);
+      try {
+        await api('/api/images/upload', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + token },
+          body: fd
+        });
+        fileInput.value = '';
+        document.getElementById('imgCaptionInput').value = '';
+        notice('Image uploaded! Click "Publish Update for Tablets" to package it.');
+        await loadImagesForSelected();
+      } catch (e) { notice(e.message, false); }
+    }
+
+    function openCaptionModal(id) {
+      editingImageId = id;
+      const img = imagesCache.find(i => i._id === id);
+      document.getElementById('captionEditInput').value = img ? (img.caption || '') : '';
+      openModal('captionModal');
+    }
+
+    async function submitCaptionModal() {
+      const caption = document.getElementById('captionEditInput').value.trim();
+      try {
+        await api('/api/images/' + editingImageId, {
+          method: 'PUT',
+          headers: headers(),
+          body: JSON.stringify({ caption })
+        });
+        closeModal('captionModal');
+        notice('Caption updated.');
+        await loadImagesForSelected();
+      } catch (e) { notice(e.message, false); }
+    }
+
+    function deleteImage(id) {
+      openConfirmModal(
+        'Delete Image',
+        'Delete this exhibit image permanently?',
+        async () => {
+          try {
+            await api('/api/images/' + id, { method: 'DELETE', headers: headers() });
+            notice('Image deleted.');
+            await loadImagesForSelected();
+          } catch (e) { notice(e.message, false); }
+        }
+      );
+    }
+
+    async function loadGuidance() {
+      const locId = document.getElementById('guidLocationSelect').value || selectedLocationId;
+      const steps = await api('/api/guidance/location/' + locId);
+      const wrap = document.getElementById('guidanceList');
+      wrap.innerHTML = '';
+      if (steps.length === 0) {
+        wrap.innerHTML = '<p class="muted">No guidance steps for this location yet.</p>';
+        return;
+      }
+      steps.forEach(s => {
+        const div = document.createElement('div');
+        div.className = 'list-item';
+        div.innerHTML = `
+          <div class="row">
+            <strong>Step ${s.stepOrder} · Highlight: <span style="color:var(--amber)">${s.highlightTarget}</span></strong>
+            <button class="btn btn-red" onclick="deleteGuidance('${s._id}')">Delete</button>
+          </div>
+          <div style="margin-top:6px">${s.narrationText}</div>
+        `;
+        wrap.appendChild(div);
+      });
+    }
+
+    async function addGuidanceStep() {
+      const locId = document.getElementById('guidLocationSelect').value || selectedLocationId;
+      const narrationText = document.getElementById('newGuidText').value.trim();
+      const highlightTarget = document.getElementById('newGuidTarget').value;
+      if (!narrationText) return;
+      try {
+        await api('/api/guidance', {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({ locationId: locId, narrationText, highlightTarget })
+        });
+        document.getElementById('newGuidText').value = '';
+        notice('Guidance step added.');
+        await loadGuidance();
+      } catch (e) { notice(e.message, false); }
+    }
+
+    function deleteGuidance(id) {
+      openConfirmModal(
+        'Delete Guidance Step',
+        'Remove this spoken directional guidance step?',
+        async () => {
+          try {
+            await api('/api/guidance/' + id, { method: 'DELETE', headers: headers() });
+            notice('Guidance step deleted.');
+            await loadGuidance();
+          } catch (e) { notice(e.message, false); }
+        }
+      );
+    }
+
+    async function publishUpdate() {
+      try {
+        const res = await api('/api/publish', {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({ notes: 'Published from Desktop Admin Dashboard' })
+        });
+        document.getElementById('versionBadge').textContent = 'Published: ' + res.version;
+        notice(`Published ${res.version}! Tablets can now sync from ${apiBase}.`);
+      } catch (e) { notice(e.message, false); }
+    }
+
+    function copySyncUrl() {
+      navigator.clipboard.writeText(apiBase);
+      notice('Copied Sync URL: ' + apiBase);
+    }
+
+    updateUrlUI();
+    Promise.all([loadLocations(), loadSyncStatus()]).catch(err => notice(err.message, false));
+  </script>
+</body>
+</html>

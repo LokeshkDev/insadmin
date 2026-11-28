@@ -1,0 +1,186 @@
+import crypto from 'crypto';
+import { NextFunction, Request, Response, Router } from 'express';
+import fs from 'fs';
+import path from 'path';
+import { ContentVersion } from '../db/models/ContentVersion';
+import { GuidanceStep } from '../db/models/GuidanceStep';
+import { Image } from '../db/models/Image';
+import { InfoPoint } from '../db/models/InfoPoint';
+import { Location } from '../db/models/Location';
+import { Section } from '../db/models/Section';
+import { Translation } from '../db/models/Translation';
+import { getPackagesDir } from '../services/packageService';
+import { SyncCheckResponse } from '../types';
+
+const router = Router();
+
+async function handleCheck(req: Request, res: Response, next: NextFunction) {
+  try {
+    const currentVersion =
+      typeof req.query.version === 'string'
+        ? req.query.version.trim()
+        : typeof req.query.currentVersion === 'string'
+          ? req.query.currentVersion.trim()
+          : '';
+
+    const latest = await ContentVersion.findOne({ isActive: true })
+      .sort({ publishedAt: -1 })
+      .lean();
+
+    if (!latest) {
+      const locCount = await Location.countDocuments();
+      if (locCount === 0) {
+        const response: SyncCheckResponse = {
+          currentVersion,
+          hasUpdate: false,
+        };
+        res.json(response);
+        return;
+      }
+
+      // Live unversioned snapshot fallback so tablets can sync immediately
+      const liveVersion = 'live-1.0.0';
+      const hasUpdate = liveVersion !== currentVersion;
+      res.json({
+        currentVersion,
+        hasUpdate,
+        latestVersion: liveVersion,
+        checksum: 'live-bundle',
+        downloadUrl: '/api/sync/bundle',
+      });
+      return;
+    }
+
+    const hasUpdate = latest.version !== currentVersion;
+    const response: SyncCheckResponse = {
+      currentVersion,
+      hasUpdate,
+      latestVersion: latest.version,
+      checksum: latest.checksum,
+      downloadUrl: '/api/sync/bundle',
+    };
+
+    res.json(response);
+  } catch (error) {
+    next(error);
+  }
+}
+
+router.get('/check', handleCheck);
+router.get('/latest', handleCheck);
+
+router.get(
+  '/bundle',
+  async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const [
+        latest,
+        locations,
+        sections,
+        infoPoints,
+        images,
+        guidanceSteps,
+        translations,
+      ] = await Promise.all([
+        ContentVersion.findOne({ isActive: true })
+          .sort({ publishedAt: -1 })
+          .lean(),
+        Location.find().sort({ displayOrder: 1 }).lean(),
+        Section.find().sort({ displayOrder: 1 }).lean(),
+        InfoPoint.find().sort({ displayOrder: 1 }).lean(),
+        Image.find().sort({ displayOrder: 1 }).lean(),
+        GuidanceStep.find().sort({ stepOrder: 1 }).lean(),
+        Translation.find().lean(),
+      ]);
+
+      const packagedImages = images.map((img) => ({
+        _id: img._id,
+        infoPointId: img.infoPointId,
+        filename: img.filename,
+        originalName: img.originalName,
+        caption: img.caption || '',
+        displayOrder: img.displayOrder ?? 1,
+        localPath: img.filename,
+        downloadUrl: `/uploads/${encodeURIComponent(img.filename)}`,
+      }));
+
+      const version = latest?.version || `live-${Date.now()}`;
+      const generatedAt = new Date().toISOString();
+
+      const payloadWithoutChecksum = {
+        version,
+        generatedAt,
+        locations,
+        sections,
+        infoPoints,
+        images: packagedImages,
+        guidanceSteps,
+        translations,
+      };
+
+      const checksum = crypto
+        .createHash('sha256')
+        .update(JSON.stringify(payloadWithoutChecksum))
+        .digest('hex');
+
+      res.json({
+        ...payloadWithoutChecksum,
+        checksum,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.get(
+  '/package/:version',
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const contentVersion = await ContentVersion.findOne({
+        version: req.params.version,
+      }).lean();
+
+      if (!contentVersion) {
+        res.status(404).json({ error: 'Content version not found' });
+        return;
+      }
+
+      const safeFilename = path.basename(contentVersion.packageFilename);
+      const filePath = path.join(getPackagesDir(), safeFilename);
+
+      if (!fs.existsSync(filePath)) {
+        res.status(404).json({ error: 'Content package file not found' });
+        return;
+      }
+
+      res.download(filePath, safeFilename);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.get(
+  '/status',
+  async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const [latest, tabletCount] = await Promise.all([
+        ContentVersion.findOne({ isActive: true })
+          .sort({ publishedAt: -1 })
+          .lean(),
+        Location.countDocuments(),
+      ]);
+
+      res.json({
+        installedVersion: latest?.version ?? null,
+        lastPublished: latest?.publishedAt ?? null,
+        tabletCount,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+export default router;

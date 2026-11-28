@@ -1,0 +1,492 @@
+import React, {useCallback, useState} from 'react';
+import {
+  Alert,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import {useFocusEffect} from '@react-navigation/native';
+import {StackScreenProps} from '@react-navigation/stack';
+import {AdminStackParamList} from '../navigation/AdminNavigator';
+import {getRealm} from '../services/db/realmConfig';
+import {
+  getContentVersion,
+  getDeviceConfig,
+  getLocations,
+  resetAndReseedDatabase,
+  setDeviceConfig,
+} from '../services/db/realmQueries';
+import {Location} from '../store/contentStore';
+import {useSettingsStore} from '../store/settingsStore';
+import {useTtsStore} from '../store/ttsStore';
+import {ttsService} from '../services/tts/ttsService';
+import {colors, getLocationColor} from '../theme/colors';
+import {typography} from '../theme/typography';
+import {spacing} from '../theme/spacing';
+
+type Props = StackScreenProps<AdminStackParamList, 'KioskInfo'>;
+
+const KioskInfoScreen: React.FC<Props> = () => {
+  const assignedLocation = useSettingsStore(state => state.assignedLocation);
+  const deviceName = useSettingsStore(state => state.deviceName);
+  const kioskMode = useSettingsStore(state => state.kioskMode);
+  const adminPin = useSettingsStore(state => state.adminPin);
+  const voiceoverEffectsEnabled = useSettingsStore(
+    state => state.voiceoverEffectsEnabled,
+  );
+  const sentencePauseMs = useSettingsStore(state => state.sentencePauseMs);
+  const idleTimeoutMinutes = useSettingsStore(
+    state => state.idleTimeoutMinutes,
+  );
+  const speechRate = useTtsStore(state => state.speechRate);
+  const setAssignedLocation = useSettingsStore(
+    state => state.setAssignedLocation,
+  );
+  const setDeviceNameStore = useSettingsStore(state => state.setDeviceName);
+  const setKioskModeStore = useSettingsStore(state => state.setKioskMode);
+  const setAdminPinStore = useSettingsStore(state => state.setAdminPin);
+  const setVoiceoverEffectsEnabled = useSettingsStore(
+    state => state.setVoiceoverEffectsEnabled,
+  );
+  const setSentencePauseMs = useSettingsStore(
+    state => state.setSentencePauseMs,
+  );
+  const setIdleTimeoutMinutes = useSettingsStore(
+    state => state.setIdleTimeoutMinutes,
+  );
+  const resetSettings = useSettingsStore(state => state.resetSettings);
+
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [deviceNameInput, setDeviceNameInput] = useState(deviceName);
+  const [pinInput, setPinInput] = useState(adminPin || '202600');
+  const [contentVersion, setContentVersion] = useState('1.0.0');
+  const [lastUpdated, setLastUpdated] = useState('N/A');
+  const [realmPath, setRealmPath] = useState('');
+
+  const loadInfo = useCallback(() => {
+    setLocations(getLocations());
+    const cfg = getDeviceConfig();
+    if (cfg) {
+      setAssignedLocation(cfg.assignedLocation);
+      if (cfg.deviceName) {
+        setDeviceNameInput(cfg.deviceName);
+        setDeviceNameStore(cfg.deviceName);
+      }
+      setKioskModeStore(cfg.kioskMode);
+    }
+    const ver = getContentVersion();
+    if (ver) {
+      setContentVersion(ver.version);
+      setLastUpdated(ver.appliedAt);
+    }
+    try {
+      setRealmPath(getRealm().path);
+    } catch {
+      setRealmPath('Not initialized');
+    }
+  }, [setAssignedLocation, setDeviceNameStore, setKioskModeStore]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadInfo();
+    }, [loadInfo]),
+  );
+
+  const handleAssignLocation = (locId: string) => {
+    setAssignedLocation(locId);
+    setDeviceConfig(locId, deviceNameInput.trim() || deviceName, kioskMode);
+  };
+
+  const handleSaveDeviceName = () => {
+    const clean = deviceNameInput.trim() || 'Kiosk-Station-01';
+    setDeviceNameStore(clean);
+    setDeviceConfig(assignedLocation, clean, kioskMode);
+    Alert.alert('Saved', `Device name updated to "${clean}".`);
+  };
+
+  const handleToggleKiosk = (value: boolean) => {
+    setKioskModeStore(value);
+    setDeviceConfig(
+      assignedLocation,
+      deviceNameInput.trim() || deviceName,
+      value,
+    );
+  };
+
+  const handleResetDefaults = () => {
+    Alert.alert(
+      'Reset to Defaults',
+      'This will clear all custom Realm edits and re-seed the default museum exhibits. Continue?',
+      [
+        {text: 'Cancel', style: 'cancel'},
+        {
+          text: 'Reset Database',
+          style: 'destructive',
+          onPress: () => {
+            resetAndReseedDatabase();
+            resetSettings();
+            loadInfo();
+            Alert.alert(
+              'Reset Complete',
+              'Database and station settings restored to factory defaults.',
+            );
+          },
+        },
+      ],
+    );
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <View style={styles.columns}>
+        <View style={styles.card}>
+          <Text style={styles.cardHeading}>Tablet Assignment & Identity</Text>
+
+          <Text style={styles.fieldLabel}>Assigned Aircraft Location</Text>
+          <View style={styles.locationGrid}>
+            {locations.map(loc => {
+              const active = loc._id === assignedLocation;
+              return (
+                <TouchableOpacity
+                  key={loc._id}
+                  style={[
+                    styles.locChip,
+                    active && {
+                      borderColor: getLocationColor(loc._id),
+                      backgroundColor: 'rgba(30, 144, 255, 0.18)',
+                    },
+                  ]}
+                  onPress={() => handleAssignLocation(loc._id)}>
+                  <Text style={styles.locChipText}>{loc.title}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <Text style={styles.fieldLabel}>Device Name</Text>
+          <View style={styles.nameRow}>
+            <TextInput
+              value={deviceNameInput}
+              onChangeText={setDeviceNameInput}
+              style={styles.input}
+              placeholder="e.g. Kiosk-Cockpit-01"
+              placeholderTextColor={colors.textMuted}
+            />
+            <TouchableOpacity
+              style={styles.saveBtn}
+              onPress={handleSaveDeviceName}>
+              <Text style={styles.saveBtnText}>Save</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.switchRow}>
+            <View style={styles.switchInfo}>
+              <Text style={styles.fieldLabel}>Kiosk Mode</Text>
+              <Text style={styles.subText}>
+                Restricts navigation for unattended museum display stations.
+              </Text>
+            </View>
+            <Switch
+              value={kioskMode}
+              onValueChange={handleToggleKiosk}
+              trackColor={{false: colors.border, true: colors.accent}}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+
+          <View style={styles.switchRow}>
+            <View style={styles.switchInfo}>
+              <Text style={styles.fieldLabel}>Voiceover Jet Effects (HUD)</Text>
+              <Text style={styles.subText}>
+                Radar sonar ping, engine afterburner glow, and equalizer bars during narration.
+              </Text>
+            </View>
+            <Switch
+              value={voiceoverEffectsEnabled}
+              onValueChange={setVoiceoverEffectsEnabled}
+              trackColor={{false: colors.border, true: colors.accent}}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+
+          <Text style={styles.fieldLabel}>Voiceover Speech Speed</Text>
+          <View style={styles.locationGrid}>
+            {[
+              {label: 'Slow (0.38x)', rate: 0.38},
+              {label: 'Normal (0.5x)', rate: 0.5},
+              {label: 'Fast (0.65x)', rate: 0.65},
+            ].map(opt => {
+              const active = Math.abs(speechRate - opt.rate) < 0.05;
+              return (
+                <TouchableOpacity
+                  key={opt.label}
+                  style={[
+                    styles.locChip,
+                    active && {
+                      borderColor: colors.accent,
+                      backgroundColor: 'rgba(30, 144, 255, 0.22)',
+                    },
+                  ]}
+                  onPress={() => ttsService.setRate(opt.rate)}>
+                  <Text style={styles.locChipText}>{opt.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <Text style={styles.fieldLabel}>Pause Between Sentences (Voiceover)</Text>
+          <View style={styles.locationGrid}>
+            {[
+              {label: 'No Pause (0s)', ms: 0},
+              {label: '1 Second', ms: 1000},
+              {label: '2 Seconds', ms: 2000},
+              {label: '3 Seconds', ms: 3000},
+            ].map(opt => {
+              const active = sentencePauseMs === opt.ms;
+              return (
+                <TouchableOpacity
+                  key={opt.label}
+                  style={[
+                    styles.locChip,
+                    active && {
+                      borderColor: colors.highlight,
+                      backgroundColor: 'rgba(255, 179, 0, 0.2)',
+                    },
+                  ]}
+                  onPress={() => setSentencePauseMs(opt.ms)}>
+                  <Text style={styles.locChipText}>{opt.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <Text style={styles.fieldLabel}>Idle Auto-Return to Navy Rajali Home</Text>
+          <View style={styles.locationGrid}>
+            {[
+              {label: '5 Mins', mins: 5},
+              {label: '15 Mins', mins: 15},
+              {label: '30 Mins', mins: 30},
+              {label: '60 Mins', mins: 60},
+            ].map(opt => {
+              const active = idleTimeoutMinutes === opt.mins;
+              return (
+                <TouchableOpacity
+                  key={opt.label}
+                  style={[
+                    styles.locChip,
+                    active && {
+                      borderColor: colors.accent,
+                      backgroundColor: 'rgba(11, 61, 145, 0.16)',
+                    },
+                  ]}
+                  onPress={() => setIdleTimeoutMinutes(opt.mins)}>
+                  <Text style={styles.locChipText}>{opt.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <Text style={styles.fieldLabel}>Offline Admin PIN</Text>
+          <View style={styles.nameRow}>
+            <TextInput
+              value={pinInput}
+              onChangeText={setPinInput}
+              style={styles.input}
+              keyboardType="numeric"
+              secureTextEntry={true}
+              maxLength={12}
+              placeholder="6-digit admin PIN"
+              placeholderTextColor={colors.textMuted}
+            />
+            <TouchableOpacity
+              style={styles.saveBtn}
+              onPress={() => {
+                const clean = pinInput.trim();
+                if (clean.length < 4) {
+                  Alert.alert('Invalid PIN', 'PIN must be at least 4 digits.');
+                  return;
+                }
+                setAdminPinStore(clean);
+                Alert.alert('Saved', 'Offline Admin PIN updated.');
+              }}>
+              <Text style={styles.saveBtnText}>Save PIN</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.cardHeading}>System Diagnostics</Text>
+
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Assigned Station ID</Text>
+            <Text style={styles.infoValue}>{assignedLocation}</Text>
+          </View>
+
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Device Name</Text>
+            <Text style={styles.infoValue}>{deviceName}</Text>
+          </View>
+
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Content Version</Text>
+            <Text style={styles.infoValue}>v{contentVersion}</Text>
+          </View>
+
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Last Updated</Text>
+            <Text style={styles.infoValue}>{lastUpdated}</Text>
+          </View>
+
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Realm Database Path</Text>
+            <Text style={styles.infoValueSmall} selectable={true}>
+              {realmPath}
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            style={styles.resetBtn}
+            onPress={handleResetDefaults}>
+            <Text style={styles.resetBtnText}>Reset to Defaults</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </ScrollView>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flexGrow: 1,
+    backgroundColor: 'transparent',
+    padding: spacing.lg,
+  },
+  columns: {
+    flexDirection: 'row',
+    gap: spacing.lg,
+    alignItems: 'flex-start',
+  },
+  card: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  cardHeading: {
+    color: colors.accent,
+    fontSize: typography.headingMD,
+    fontWeight: typography.fontWeightBold,
+  },
+  fieldLabel: {
+    color: colors.text,
+    fontSize: typography.bodySM,
+    fontWeight: typography.fontWeightSemibold,
+  },
+  subText: {
+    color: colors.textMuted,
+    fontSize: typography.caption,
+  },
+  locationGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  locChip: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1.5,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  locChipText: {
+    color: colors.text,
+    fontSize: typography.caption,
+    fontWeight: typography.fontWeightSemibold,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    alignItems: 'center',
+  },
+  input: {
+    flex: 1,
+    height: 46,
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: spacing.md,
+    color: colors.text,
+    fontSize: typography.bodyMD,
+  },
+  saveBtn: {
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: colors.accent,
+    paddingHorizontal: spacing.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveBtnText: {
+    color: '#FFFFFF',
+    fontSize: typography.bodyMD,
+    fontWeight: typography.fontWeightBold,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: 10,
+    padding: spacing.md,
+    gap: spacing.md,
+  },
+  switchInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  infoRow: {
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: 10,
+    padding: spacing.md,
+    gap: 4,
+  },
+  infoLabel: {
+    color: colors.textMuted,
+    fontSize: typography.caption,
+  },
+  infoValue: {
+    color: colors.text,
+    fontSize: typography.bodyMD,
+    fontWeight: typography.fontWeightSemibold,
+  },
+  infoValueSmall: {
+    color: colors.text,
+    fontSize: typography.caption,
+  },
+  resetBtn: {
+    height: 46,
+    borderRadius: 23,
+    borderColor: colors.error,
+    borderWidth: 1,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: spacing.xs,
+  },
+  resetBtnText: {
+    color: colors.error,
+    fontSize: typography.bodyMD,
+    fontWeight: typography.fontWeightBold,
+  },
+});
+
+export default KioskInfoScreen;

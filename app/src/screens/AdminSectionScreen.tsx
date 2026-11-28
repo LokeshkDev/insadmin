@@ -1,0 +1,729 @@
+import React, {useCallback, useState} from 'react';
+import {
+  Alert,
+  FlatList,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import {useFocusEffect} from '@react-navigation/native';
+import {StackScreenProps} from '@react-navigation/stack';
+import {AdminStackParamList} from '../navigation/AdminNavigator';
+import {
+  deleteInfoPoint,
+  deleteSection,
+  getInfoPoints,
+  getLocationById,
+  getLocations,
+  getSections,
+  upsertInfoPoint,
+  upsertSection,
+} from '../services/db/realmQueries';
+import {ttsService} from '../services/tts/ttsService';
+import {InfoPoint, Location, Section} from '../store/contentStore';
+import {useSettingsStore} from '../store/settingsStore';
+import {colors} from '../theme/colors';
+import {typography} from '../theme/typography';
+import {spacing} from '../theme/spacing';
+
+type Props = StackScreenProps<AdminStackParamList, 'AdminSection'>;
+
+const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
+  const assignedLocation = useSettingsStore(state => state.assignedLocation);
+  const language = useSettingsStore(state => state.language);
+
+  const [locationId, setLocationId] = useState(
+    route.params?.locationId || assignedLocation || 'cockpit',
+  );
+  const [allLocations, setAllLocations] = useState<Location[]>([]);
+  const [locationTitle, setLocationTitle] = useState('');
+  const [sections, setSections] = useState<Section[]>([]);
+  const [pointsBySection, setPointsBySection] = useState<
+    Record<string, InfoPoint[]>
+  >({});
+  const [expandedSectionId, setExpandedSectionId] = useState<string | null>(
+    null,
+  );
+
+  // Section modal state
+  const [sectionModalOpen, setSectionModalOpen] = useState(false);
+  const [editingSectionId, setEditingSectionId] = useState<string | undefined>(
+    undefined,
+  );
+  const [sectionTitleInput, setSectionTitleInput] = useState('');
+  const [sectionOrderInput, setSectionOrderInput] = useState('1');
+
+  // InfoPoint modal state
+  const [ipModalOpen, setIpModalOpen] = useState(false);
+  const [ipTargetSectionId, setIpTargetSectionId] = useState('');
+  const [editingIpId, setEditingIpId] = useState<string | undefined>(undefined);
+  const [ipTitleInput, setIpTitleInput] = useState('');
+  const [ipBodyInput, setIpBodyInput] = useState('');
+  const [ipTtsInput, setIpTtsInput] = useState('');
+  const [ipOrderInput, setIpOrderInput] = useState('1');
+
+  const refreshData = useCallback(() => {
+    setAllLocations(getLocations());
+    const loc = getLocationById(locationId);
+    setLocationTitle(loc?.title || locationId);
+
+    const secs = getSections(locationId);
+    setSections(secs);
+
+    const grouped: Record<string, InfoPoint[]> = {};
+    for (const s of secs) {
+      grouped[s._id] = getInfoPoints(s._id);
+    }
+    setPointsBySection(grouped);
+
+    setExpandedSectionId(prev =>
+      prev && secs.some(s => s._id === prev) ? prev : secs[0]?._id ?? null,
+    );
+  }, [locationId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshData();
+    }, [refreshData]),
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        ttsService.stop();
+      };
+    }, []),
+  );
+
+  const openAddSection = () => {
+    setEditingSectionId(undefined);
+    setSectionTitleInput('');
+    setSectionOrderInput(String(sections.length + 1));
+    setSectionModalOpen(true);
+  };
+
+  const openEditSection = (sec: Section) => {
+    setEditingSectionId(sec._id);
+    setSectionTitleInput(sec.title);
+    setSectionOrderInput(String(sec.displayOrder));
+    setSectionModalOpen(true);
+  };
+
+  const saveSection = () => {
+    if (!sectionTitleInput.trim()) {
+      return;
+    }
+    const saved = upsertSection({
+      _id: editingSectionId,
+      locationId,
+      title: sectionTitleInput.trim(),
+      displayOrder: parseInt(sectionOrderInput, 10) || 1,
+    });
+    setSectionModalOpen(false);
+    setExpandedSectionId(saved._id);
+    refreshData();
+  };
+
+  const confirmDeleteSection = (sec: Section) => {
+    Alert.alert(
+      'Delete Section',
+      `Delete "${sec.title}" and all of its information points?`,
+      [
+        {text: 'Cancel', style: 'cancel'},
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            deleteSection(sec._id);
+            refreshData();
+          },
+        },
+      ],
+    );
+  };
+
+  const openAddInfoPoint = (secId: string) => {
+    const count = pointsBySection[secId]?.length ?? 0;
+    setIpTargetSectionId(secId);
+    setEditingIpId(undefined);
+    setIpTitleInput('');
+    setIpBodyInput('');
+    setIpTtsInput('');
+    setIpOrderInput(String(count + 1));
+    setIpModalOpen(true);
+  };
+
+  const openEditInfoPoint = (ip: InfoPoint) => {
+    setIpTargetSectionId(ip.sectionId);
+    setEditingIpId(ip._id);
+    setIpTitleInput(ip.title);
+    setIpBodyInput(ip.body);
+    setIpTtsInput(ip.ttsText);
+    setIpOrderInput(String(ip.displayOrder));
+    setIpModalOpen(true);
+  };
+
+  const saveInfoPoint = () => {
+    if (!ipTitleInput.trim() || !ipBodyInput.trim()) {
+      return;
+    }
+    upsertInfoPoint({
+      _id: editingIpId,
+      sectionId: ipTargetSectionId,
+      title: ipTitleInput.trim(),
+      body: ipBodyInput.trim(),
+      ttsText: ipTtsInput.trim() || ipBodyInput.trim(),
+      displayOrder: parseInt(ipOrderInput, 10) || 1,
+    });
+    setIpModalOpen(false);
+    refreshData();
+  };
+
+  const confirmDeleteInfoPoint = (ip: InfoPoint) => {
+    Alert.alert('Delete Info Point', `Delete "${ip.title}"?`, [
+      {text: 'Cancel', style: 'cancel'},
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          deleteInfoPoint(ip._id);
+          refreshData();
+        },
+      },
+    ]);
+  };
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.topStrip}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.locTabs}>
+          {allLocations.map(loc => {
+            const active = loc._id === locationId;
+            return (
+              <TouchableOpacity
+                key={loc._id}
+                onPress={() => setLocationId(loc._id)}
+                style={[styles.locPill, active && styles.locPillActive]}>
+                <Text
+                  style={[
+                    styles.locPillText,
+                    active && styles.locPillTextActive,
+                  ]}>
+                  {loc.title}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+        <TouchableOpacity style={styles.addBtn} onPress={openAddSection}>
+          <Text style={styles.addBtnText}>+ Add Section</Text>
+        </TouchableOpacity>
+      </View>
+
+      <Text style={styles.heading}>Sections for {locationTitle}</Text>
+
+      <FlatList
+        data={sections}
+        keyExtractor={item => item._id}
+        contentContainerStyle={styles.listContent}
+        renderItem={({item}) => {
+          const isExpanded = expandedSectionId === item._id;
+          const points = pointsBySection[item._id] ?? [];
+          return (
+            <View style={styles.sectionCard}>
+              <View style={styles.sectionHeader}>
+                <TouchableOpacity
+                  style={styles.sectionTitleBtn}
+                  onPress={() =>
+                    setExpandedSectionId(isExpanded ? null : item._id)
+                  }>
+                  <Text style={styles.expandIcon}>
+                    {isExpanded ? '▼' : '▶'}
+                  </Text>
+                  <Text style={styles.sectionTitle}>
+                    {item.displayOrder}. {item.title} ({points.length})
+                  </Text>
+                </TouchableOpacity>
+                <View style={styles.rowActions}>
+                  <TouchableOpacity
+                    style={styles.smallBtn}
+                    onPress={() => openEditSection(item)}>
+                    <Text style={styles.smallBtnText}>Edit</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.smallBtn, styles.deleteBtn]}
+                    onPress={() => confirmDeleteSection(item)}>
+                    <Text style={styles.deleteBtnText}>Delete</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {isExpanded ? (
+                <View style={styles.pointsContainer}>
+                  {points.map(ip => (
+                    <View key={ip._id} style={styles.ipRow}>
+                      <View style={styles.ipInfo}>
+                        <Text style={styles.ipTitle}>{ip.title}</Text>
+                        <Text style={styles.ipBody} numberOfLines={2}>
+                          {ip.body}
+                        </Text>
+                      </View>
+                      <View style={styles.rowActions}>
+                        <TouchableOpacity
+                          style={styles.smallBtn}
+                          onPress={() =>
+                            ttsService.speak(ip.ttsText, language)
+                          }>
+                          <Text style={styles.smallBtnText}>▶ TTS</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.smallBtn}
+                          onPress={() =>
+                            navigation.navigate('AdminImages', {
+                              infoPointId: ip._id,
+                            })
+                          }>
+                          <Text style={styles.smallBtnText}>Images</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.smallBtn}
+                          onPress={() => openEditInfoPoint(ip)}>
+                          <Text style={styles.smallBtnText}>Edit</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.smallBtn, styles.deleteBtn]}
+                          onPress={() => confirmDeleteInfoPoint(ip)}>
+                          <Text style={styles.deleteBtnText}>Delete</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ))}
+
+                  <TouchableOpacity
+                    style={styles.addIpBtn}
+                    onPress={() => openAddInfoPoint(item._id)}>
+                    <Text style={styles.addIpBtnText}>+ Add Info Point</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+            </View>
+          );
+        }}
+      />
+
+      {/* Section Modal */}
+      <Modal
+        visible={sectionModalOpen}
+        transparent={true}
+        animationType="fade"
+        supportedOrientations={['landscape']}
+        onRequestClose={() => setSectionModalOpen(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>
+              {editingSectionId ? 'Edit Section' : 'Add Section'}
+            </Text>
+            <Text style={styles.fieldLabel}>Section Title</Text>
+            <TextInput
+              value={sectionTitleInput}
+              onChangeText={setSectionTitleInput}
+              style={styles.input}
+              placeholder="e.g. Flight Controls"
+              placeholderTextColor={colors.textMuted}
+            />
+            <Text style={styles.fieldLabel}>Display Order</Text>
+            <TextInput
+              value={sectionOrderInput}
+              onChangeText={setSectionOrderInput}
+              keyboardType="numeric"
+              style={styles.input}
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setSectionModalOpen(false)}>
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.saveBtn} onPress={saveSection}>
+                <Text style={styles.saveBtnText}>Save</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Info Point Modal */}
+      <Modal
+        visible={ipModalOpen}
+        transparent={true}
+        animationType="fade"
+        supportedOrientations={['landscape']}
+        onRequestClose={() => setIpModalOpen(false)}>
+        <View style={styles.modalOverlay}>
+          <ScrollView contentContainerStyle={styles.modalScrollCenter}>
+            <View style={styles.modalCardWide}>
+              <Text style={styles.modalTitle}>
+                {editingIpId ? 'Edit Info Point' : 'Add Info Point'}
+              </Text>
+
+              <Text style={styles.fieldLabel}>Title</Text>
+              <TextInput
+                value={ipTitleInput}
+                onChangeText={setIpTitleInput}
+                style={styles.input}
+                placeholder="Topic title"
+                placeholderTextColor={colors.textMuted}
+              />
+
+              <Text style={styles.fieldLabel}>Body Text</Text>
+              <TextInput
+                value={ipBodyInput}
+                onChangeText={setIpBodyInput}
+                style={[styles.input, styles.textArea]}
+                multiline={true}
+                placeholder="Detailed museum exhibit information..."
+                placeholderTextColor={colors.textMuted}
+              />
+
+              <Text style={styles.fieldLabel}>
+                TTS Narration Script (insert [pause:2s] where reader should pause)
+              </Text>
+              <TextInput
+                value={ipTtsInput}
+                onChangeText={setIpTtsInput}
+                style={[styles.input, styles.textArea]}
+                multiline={true}
+                placeholder="e.g. Look at the HUD. [pause:2s] Now observe the throttle quadrant."
+                placeholderTextColor={colors.textMuted}
+              />
+
+              <View style={styles.ttsPreviewRow}>
+                {[1, 2, 3, 5].map(sec => (
+                  <TouchableOpacity
+                    key={sec}
+                    style={styles.smallBtn}
+                    onPress={() =>
+                      setIpTtsInput(prev => {
+                        const base = prev.trimEnd();
+                        return base ? `${base} [pause:${sec}s] ` : `[pause:${sec}s] `;
+                      })
+                    }>
+                    <Text style={styles.smallBtnText}>+ Pause {sec}s</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <View style={styles.ttsPreviewRow}>
+                <TouchableOpacity
+                  style={styles.previewTtsBtn}
+                  onPress={() =>
+                    ttsService.speak(ipTtsInput || ipBodyInput, language)
+                  }>
+                  <Text style={styles.previewTtsText}>▶ Preview TTS</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.stopTtsBtn}
+                  onPress={() => ttsService.stop()}>
+                  <Text style={styles.smallBtnText}>⏹ Stop TTS</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.modalActions}>
+                <TouchableOpacity
+                  style={styles.cancelBtn}
+                  onPress={() => {
+                    ttsService.stop();
+                    setIpModalOpen(false);
+                  }}>
+                  <Text style={styles.cancelBtnText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.saveBtn}
+                  onPress={saveInfoPoint}>
+                  <Text style={styles.saveBtnText}>Save Info Point</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </ScrollView>
+        </View>
+      </Modal>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: 'transparent',
+    padding: spacing.md,
+  },
+  topStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  locTabs: {
+    gap: spacing.sm,
+    paddingRight: spacing.md,
+  },
+  locPill: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  locPillActive: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accentGlow,
+  },
+  locPillText: {
+    color: colors.textMuted,
+    fontSize: typography.bodySM,
+    fontWeight: typography.fontWeightSemibold,
+  },
+  locPillTextActive: {
+    color: '#FFFFFF',
+  },
+  addBtn: {
+    backgroundColor: colors.accent,
+    borderRadius: 20,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+  },
+  addBtnText: {
+    color: '#FFFFFF',
+    fontSize: typography.bodySM,
+    fontWeight: typography.fontWeightBold,
+  },
+  heading: {
+    color: colors.text,
+    fontSize: typography.headingMD,
+    fontWeight: typography.fontWeightBold,
+    marginBottom: spacing.sm,
+  },
+  listContent: {
+    gap: spacing.md,
+    paddingBottom: spacing.lg,
+  },
+  sectionCard: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: spacing.md,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  sectionTitleBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  expandIcon: {
+    color: colors.accent,
+    fontSize: 16,
+  },
+  sectionTitle: {
+    color: colors.text,
+    fontSize: typography.headingSM,
+    fontWeight: typography.fontWeightBold,
+  },
+  rowActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  smallBtn: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  smallBtnText: {
+    color: colors.text,
+    fontSize: typography.caption,
+    fontWeight: typography.fontWeightSemibold,
+  },
+  deleteBtn: {
+    borderColor: colors.error,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+  },
+  deleteBtnText: {
+    color: colors.error,
+    fontSize: typography.caption,
+    fontWeight: typography.fontWeightBold,
+  },
+  pointsContainer: {
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    gap: spacing.sm,
+  },
+  ipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: 10,
+    padding: spacing.md,
+    gap: spacing.md,
+  },
+  ipInfo: {
+    flex: 1,
+    gap: 4,
+  },
+  ipTitle: {
+    color: colors.text,
+    fontSize: typography.bodyMD,
+    fontWeight: typography.fontWeightBold,
+  },
+  ipBody: {
+    color: colors.textMuted,
+    fontSize: typography.bodySM,
+  },
+  addIpBtn: {
+    alignSelf: 'flex-start',
+    borderColor: colors.accent,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderRadius: 16,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    marginTop: spacing.xs,
+  },
+  addIpBtnText: {
+    color: colors.accentGlow,
+    fontSize: typography.bodySM,
+    fontWeight: typography.fontWeightSemibold,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(5, 8, 16, 0.82)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: spacing.lg,
+  },
+  modalScrollCenter: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalCard: {
+    width: 480,
+    maxWidth: '92%',
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  modalCardWide: {
+    width: 640,
+    maxWidth: '94%',
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  modalTitle: {
+    color: colors.accent,
+    fontSize: typography.headingMD,
+    fontWeight: typography.fontWeightBold,
+  },
+  fieldLabel: {
+    color: colors.text,
+    fontSize: typography.bodySM,
+    fontWeight: typography.fontWeightSemibold,
+  },
+  input: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    color: colors.text,
+    fontSize: typography.bodyMD,
+  },
+  textArea: {
+    minHeight: 74,
+    textAlignVertical: 'top',
+  },
+  ttsPreviewRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  previewTtsBtn: {
+    backgroundColor: colors.accent,
+    borderRadius: 18,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 9,
+  },
+  previewTtsText: {
+    color: '#FFFFFF',
+    fontSize: typography.bodySM,
+    fontWeight: typography.fontWeightBold,
+  },
+  stopTtsBtn: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 18,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 9,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.md,
+    marginTop: spacing.sm,
+  },
+  cancelBtn: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 20,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 10,
+  },
+  cancelBtnText: {
+    color: colors.textMuted,
+    fontSize: typography.bodyMD,
+  },
+  saveBtn: {
+    backgroundColor: colors.accent,
+    borderRadius: 20,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 10,
+  },
+  saveBtnText: {
+    color: '#FFFFFF',
+    fontSize: typography.bodyMD,
+    fontWeight: typography.fontWeightBold,
+  },
+});
+
+export default AdminSectionScreen;

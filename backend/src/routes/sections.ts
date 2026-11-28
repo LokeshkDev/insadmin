@@ -1,0 +1,208 @@
+import { NextFunction, Request, Response, Router } from 'express';
+import fs from 'fs';
+import { v4 as uuidv4 } from 'uuid';
+import { Image } from '../db/models/Image';
+import { InfoPoint } from '../db/models/InfoPoint';
+import { Location } from '../db/models/Location';
+import { Section } from '../db/models/Section';
+import { verifyToken } from '../middleware/auth';
+
+const router = Router();
+
+async function unlinkIfExists(filepath: string): Promise<void> {
+  try {
+    await fs.promises.unlink(filepath);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT') {
+      console.error(`Failed to remove file ${filepath}:`, err);
+    }
+  }
+}
+
+router.get(
+  '/location/:locationId',
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const sections = await Section.find({
+        locationId: req.params.locationId,
+      }).sort({ displayOrder: 1 });
+      res.json(sections);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.post(
+  '/',
+  verifyToken,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { locationId, title, displayOrder } = req.body ?? {};
+
+      if (
+        typeof locationId !== 'string' ||
+        !locationId.trim() ||
+        typeof title !== 'string' ||
+        !title.trim()
+      ) {
+        res
+          .status(400)
+          .json({ error: 'locationId and title are required strings' });
+        return;
+      }
+
+      if (
+        displayOrder !== undefined &&
+        (typeof displayOrder !== 'number' || !Number.isFinite(displayOrder))
+      ) {
+        res.status(400).json({ error: 'displayOrder must be a finite number' });
+        return;
+      }
+
+      const locationExists = await Location.exists({ _id: locationId });
+      if (!locationExists) {
+        res.status(404).json({ error: 'Location not found' });
+        return;
+      }
+
+      const section = await Section.create({
+        _id: uuidv4(),
+        locationId,
+        title: title.trim(),
+        displayOrder: displayOrder ?? 0,
+      });
+
+      res.status(201).json(section);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.put(
+  '/:id',
+  verifyToken,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { locationId, title, displayOrder } = req.body ?? {};
+      const updates: Record<string, unknown> = {};
+
+      if (locationId !== undefined) {
+        if (typeof locationId !== 'string' || !locationId.trim()) {
+          res
+            .status(400)
+            .json({ error: 'locationId must be a non-empty string' });
+          return;
+        }
+        const locationExists = await Location.exists({ _id: locationId });
+        if (!locationExists) {
+          res.status(404).json({ error: 'Target location not found' });
+          return;
+        }
+        updates.locationId = locationId;
+      }
+
+      if (title !== undefined) {
+        if (typeof title !== 'string' || !title.trim()) {
+          res.status(400).json({ error: 'title must be a non-empty string' });
+          return;
+        }
+        updates.title = title.trim();
+      }
+
+      if (displayOrder !== undefined) {
+        if (typeof displayOrder !== 'number' || !Number.isFinite(displayOrder)) {
+          res
+            .status(400)
+            .json({ error: 'displayOrder must be a finite number' });
+          return;
+        }
+        updates.displayOrder = displayOrder;
+      }
+
+      const section = await Section.findByIdAndUpdate(
+        req.params.id,
+        { $set: updates },
+        { new: true, runValidators: true }
+      );
+
+      if (!section) {
+        res.status(404).json({ error: 'Section not found' });
+        return;
+      }
+
+      res.json(section);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.delete(
+  '/:id',
+  verifyToken,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const section = await Section.findById(req.params.id);
+      if (!section) {
+        res.status(404).json({ error: 'Section not found' });
+        return;
+      }
+
+      const infoPoints = await InfoPoint.find({ sectionId: section._id }).lean();
+      const infoPointIds = infoPoints.map((ip) => ip._id);
+
+      if (infoPointIds.length > 0) {
+        const images = await Image.find({
+          infoPointId: { $in: infoPointIds },
+        }).lean();
+
+        await Promise.all(images.map((img) => unlinkIfExists(img.localPath)));
+        await Image.deleteMany({ infoPointId: { $in: infoPointIds } });
+        await InfoPoint.deleteMany({ sectionId: section._id });
+      }
+
+      await Section.deleteOne({ _id: section._id });
+
+      res.json({
+        message: 'Section and associated content deleted',
+        id: section._id,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.put(
+  '/:id/reorder',
+  verifyToken,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { displayOrder } = req.body ?? {};
+      if (typeof displayOrder !== 'number' || !Number.isFinite(displayOrder)) {
+        res.status(400).json({ error: 'displayOrder must be a finite number' });
+        return;
+      }
+
+      const section = await Section.findByIdAndUpdate(
+        req.params.id,
+        { $set: { displayOrder } },
+        { new: true, runValidators: true }
+      );
+
+      if (!section) {
+        res.status(404).json({ error: 'Section not found' });
+        return;
+      }
+
+      res.json(section);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+export default router;

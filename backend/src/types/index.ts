@@ -1,0 +1,118 @@
+export const LOCATION_IDS = [
+  'cockpit',
+  'nose',
+  'wingPort',
+  'wingStbd',
+  'fuselage',
+  'tail',
+] as const;
+
+export type LocationId = (typeof LOCATION_IDS)[number];
+
+export interface ILocation {
+  _id: LocationId;
+  title: string;
+  shortIntro: string;
+  displayOrder: number;
+  updatedAt: Date;
+}
+
+export interface ISection {
+  _id: string;
+  locationId: string;
+  title: string;
+  displayOrder: number;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+export interface IInfoPoint {
+  _id: string;
+  sectionId: string;
+  title: string;
+  body: string;
+  ttsText: string;
+  displayOrder: number;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+export interface IImage {
+  _id: string;
+  infoPointId: string;
+  filename: string;
+  originalName: string;
+  localPath: string;
+  caption: string;
+  displayOrder: number;
+  mimeType?: string;
+  data?: unknown;
+  createdAt?: Date;
+}
+
+export interface IGuidanceStep {
+  _id: string;
+  locationId: string;
+  stepOrder: number;
+  narrationText: string;
+  highlightTarget: LocationId;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+export interface ITranslation {
+  _id: string;
+  entityType: string;
+  entityId: string;
+  field: string;
+  language: string;
+  value: string;
+}
+
+export interface IContentVersion {
+  version: string;
+  publishedAt: Date;
+  checksum: string;
+  packageFilename: string;
+  isActive: boolean;
+  notes: string;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+export interface IAdminUser {
+  email: string;
+  passwordHash: string;
+  createdAt: Date;
+}
+
+export interface SyncCheckResponse {
+  currentVersion: string;
+  hasUpdate: boolean;
+  latestVersion?: string;
+  downloadUrl?: string;
+  checksum?: string;
+}
+
+export interface ContentPackageManifest {
+  version: string;
+  generatedAt: string;
+  files: string[];
+  locationCount: number;
+  checksum: string;
+}
+
+export interface JwtPayload {
+  userId: string;
+  email: string;
+  iat?: number;
+  exp?: number;
+}
+
+declare global {
+  namespace Express {
+    interface Request {
+      user?: JwtPayload;
+    }
+  }
+}

@@ -1,0 +1,134 @@
+import Realm from 'realm';
+
+export const DeviceConfigSchema: Realm.ObjectSchema = {
+  name: 'DeviceConfig',
+  primaryKey: '_id',
+  properties: {
+    _id: 'objectId',
+    assignedLocation: 'string',
+    deviceName: 'string?',
+    kioskMode: {type: 'bool', default: false},
+  },
+};
+
+export const LocationSchema: Realm.ObjectSchema = {
+  name: 'LocationObj',
+  primaryKey: '_id',
+  properties: {
+    _id: 'string',
+    title: 'string',
+    shortIntro: 'string?',
+    displayOrder: 'int',
+    updatedAt: 'string',
+  },
+};
+
+export const SectionSchema: Realm.ObjectSchema = {
+  name: 'SectionObj',
+  primaryKey: '_id',
+  properties: {
+    _id: 'string',
+    locationId: 'string',
+    title: 'string',
+    displayOrder: 'int',
+  },
+};
+
+export const InfoPointSchema: Realm.ObjectSchema = {
+  name: 'InfoPointObj',
+  primaryKey: '_id',
+  properties: {
+    _id: 'string',
+    sectionId: 'string',
+    title: 'string',
+    body: 'string',
+    ttsText: 'string',
+    displayOrder: 'int',
+  },
+};
+
+export const ImageSchema: Realm.ObjectSchema = {
+  name: 'ImageObj',
+  primaryKey: '_id',
+  properties: {
+    _id: 'string',
+    infoPointId: 'string',
+    localPath: 'string',
+    caption: 'string?',
+    displayOrder: 'int',
+  },
+};
+
+export const GuidanceStepSchema: Realm.ObjectSchema = {
+  name: 'GuidanceStepObj',
+  primaryKey: '_id',
+  properties: {
+    _id: 'string',
+    locationId: 'string',
+    stepOrder: 'int',
+    narrationText: 'string',
+    highlightTarget: 'string',
+  },
+};
+
+export const TranslationSchema: Realm.ObjectSchema = {
+  name: 'TranslationObj',
+  primaryKey: '_id',
+  properties: {
+    _id: 'string',
+    entityType: 'string',
+    entityId: 'string',
+    field: 'string',
+    language: 'string',
+    value: 'string',
+  },
+};
+
+export const ContentVersionSchema: Realm.ObjectSchema = {
+  name: 'ContentVersionObj',
+  primaryKey: '_id',
+  properties: {
+    _id: 'objectId',
+    version: 'string',
+    appliedAt: 'string',
+    checksum: 'string',
+  },
+};
+
+export const ALL_REALM_SCHEMAS: Realm.ObjectSchema[] = [
+  DeviceConfigSchema,
+  LocationSchema,
+  SectionSchema,
+  InfoPointSchema,
+  ImageSchema,
+  GuidanceStepSchema,
+  TranslationSchema,
+  ContentVersionSchema,
+];
+
+let realmInstance: Realm | null = null;
+
+export async function openRealm(): Promise<Realm> {
+  if (realmInstance && !realmInstance.isClosed) {
+    return realmInstance;
+  }
+  realmInstance = await Realm.open({
+    schema: ALL_REALM_SCHEMAS,
+    schemaVersion: 1,
+  });
+  return realmInstance;
+}
+
+export function getRealm(): Realm {
+  if (!realmInstance || realmInstance.isClosed) {
+    throw new Error('Realm database is not open. Call openRealm() first.');
+  }
+  return realmInstance;
+}
+
+export function closeRealm(): void {
+  if (realmInstance && !realmInstance.isClosed) {
+    realmInstance.close();
+  }
+  realmInstance = null;
+}

@@ -1,0 +1,10 @@
+{
+  "editor.formatOnSave": true,
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "typescript.tsdk": "app/node_modules/typescript/lib",
+  "files.exclude": {
+    "**/node_modules": true,
+    "app/android/.gradle": true,
+    "app/android/app/build": true
+  }
+}

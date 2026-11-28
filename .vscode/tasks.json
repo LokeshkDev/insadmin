@@ -1,0 +1,57 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Backend: Start Dev Server",
+      "type": "shell",
+      "command": "npm run dev",
+      "options": {
+        "cwd": "${workspaceFolder}/backend"
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "App: Start Metro Bundler",
+      "type": "shell",
+      "command": "npx react-native start --reset-cache",
+      "options": {
+        "cwd": "${workspaceFolder}/app"
+      },
+      "isBackground": true,
+      "problemMatcher": "$react-native-metro"
+    },
+    {
+      "label": "App: Run on Android (USB / Emulator)",
+      "type": "shell",
+      "command": "npx react-native run-android",
+      "options": {
+        "cwd": "${workspaceFolder}/app"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "App: Build Debug APK",
+      "type": "shell",
+      "command": ".\\gradlew.bat assembleDebug --max-workers=1",
+      "options": {
+        "cwd": "${workspaceFolder}/app/android"
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Verify: TypeScript (App + Backend)",
+      "type": "shell",
+      "command": "cd app && npx tsc --noEmit && cd ../backend && npm run build",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": "test",
+      "problemMatcher": "$tsc"
+    }
+  ]
+}

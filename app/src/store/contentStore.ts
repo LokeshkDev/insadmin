@@ -1,0 +1,87 @@
+import {create} from 'zustand';
+
+export interface Location {
+  _id: string;
+  title: string;
+  shortIntro?: string;
+  displayOrder: number;
+  updatedAt: string;
+}
+
+export interface Section {
+  _id: string;
+  locationId: string;
+  title: string;
+  displayOrder: number;
+}
+
+export interface InfoPoint {
+  _id: string;
+  sectionId: string;
+  title: string;
+  body: string;
+  ttsText: string;
+  displayOrder: number;
+}
+
+export interface ImageItem {
+  _id: string;
+  infoPointId: string;
+  localPath: string;
+  caption?: string;
+  displayOrder: number;
+}
+
+export interface GuidanceStep {
+  _id: string;
+  locationId: string;
+  stepOrder: number;
+  narrationText: string;
+  highlightTarget: string;
+}
+
+export interface ContentState {
+  locations: Location[];
+  sections: Section[];
+  infoPoints: InfoPoint[];
+  imagesByInfoPoint: Record<string, ImageItem[]>;
+  selectedLocationId: string;
+  selectedSectionId: string | null;
+  selectedInfoPointId: string | null;
+  setLocations: (locations: Location[]) => void;
+  setSections: (sections: Section[]) => void;
+  setInfoPoints: (infoPoints: InfoPoint[]) => void;
+  setImagesByInfoPoint: (imagesByInfoPoint: Record<string, ImageItem[]>) => void;
+  setSelectedLocation: (locationId: string) => void;
+  setSelectedSection: (sectionId: string | null) => void;
+  setSelectedInfoPoint: (infoPointId: string | null) => void;
+}
+
+export const useContentStore = create<ContentState>(set => ({
+  locations: [],
+  sections: [],
+  infoPoints: [],
+  imagesByInfoPoint: {},
+  selectedLocationId: 'cockpit',
+  selectedSectionId: null,
+  selectedInfoPointId: null,
+  setLocations: locations => set({locations}),
+  setSections: sections => set({sections}),
+  setInfoPoints: infoPoints => set({infoPoints}),
+  setImagesByInfoPoint: imagesByInfoPoint => set({imagesByInfoPoint}),
+  setSelectedLocation: selectedLocationId =>
+    set({
+      selectedLocationId,
+      selectedSectionId: null,
+      selectedInfoPointId: null,
+    }),
+  setSelectedSection: selectedSectionId =>
+    set({
+      selectedSectionId,
+      selectedInfoPointId: null,
+    }),
+  setSelectedInfoPoint: selectedInfoPointId => set({selectedInfoPointId}),
+}));
+
+export const contentStore = useContentStore;
+export default useContentStore;

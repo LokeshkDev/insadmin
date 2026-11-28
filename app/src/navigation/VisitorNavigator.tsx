@@ -1,0 +1,79 @@
+import React from 'react';
+import {
+  createStackNavigator,
+  StackScreenProps,
+} from '@react-navigation/stack';
+import SplashScreen from '../screens/SplashScreen';
+import HomeScreen from '../screens/HomeScreen';
+import MainScreen from '../screens/MainScreen';
+import GuidanceScreen from '../screens/GuidanceScreen';
+import LanguageScreen from '../screens/LanguageScreen';
+import AdminLoginScreen from '../screens/AdminLoginScreen';
+import ImageViewerModal, {
+  ImageViewerItem,
+} from '../components/ImageViewer/ImageViewer';
+import {colors} from '../theme/colors';
+
+export type VisitorStackParamList = {
+  Splash: undefined;
+  Home: undefined;
+  Main: undefined;
+  Guidance: undefined;
+  ImageViewer: {images: ImageViewerItem[]; initialIndex?: number};
+  Language: undefined;
+  AdminLogin: undefined;
+};
+
+const Stack = createStackNavigator<VisitorStackParamList>();
+
+type ImageViewerScreenProps = StackScreenProps<
+  VisitorStackParamList,
+  'ImageViewer'
+>;
+
+const ImageViewerScreen: React.FC<ImageViewerScreenProps> = ({
+  route,
+  navigation,
+}) => {
+  const images = route.params?.images ?? [];
+  const initialIndex = route.params?.initialIndex ?? 0;
+
+  return (
+    <ImageViewerModal
+      visible={true}
+      images={images}
+      initialIndex={initialIndex}
+      onClose={() => navigation.goBack()}
+    />
+  );
+};
+
+const VisitorNavigator: React.FC = () => {
+  return (
+    <Stack.Navigator
+      initialRouteName="Splash"
+      screenOptions={{
+        headerShown: false,
+        gestureEnabled: false,
+        cardStyle: {backgroundColor: colors.background},
+      }}>
+      <Stack.Screen name="Splash" component={SplashScreen} />
+      <Stack.Screen name="Home" component={HomeScreen} />
+      <Stack.Screen name="Main" component={MainScreen} />
+      <Stack.Screen name="Guidance" component={GuidanceScreen} />
+      <Stack.Screen
+        name="ImageViewer"
+        component={ImageViewerScreen}
+        options={{presentation: 'transparentModal'}}
+      />
+      <Stack.Screen
+        name="Language"
+        component={LanguageScreen}
+        options={{presentation: 'transparentModal'}}
+      />
+      <Stack.Screen name="AdminLogin" component={AdminLoginScreen} />
+    </Stack.Navigator>
+  );
+};
+
+export default VisitorNavigator;

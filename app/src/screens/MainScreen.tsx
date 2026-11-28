@@ -1,0 +1,471 @@
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {Alert, StyleSheet, View} from 'react-native';
+import {useFocusEffect} from '@react-navigation/native';
+import {StackScreenProps} from '@react-navigation/stack';
+import NetInfo from '@react-native-community/netinfo';
+import {VisitorStackParamList} from '../navigation/VisitorNavigator';
+import Header from '../components/Header/Header';
+import NavalJetBackdrop from '../components/NavalJetBackdrop/NavalJetBackdrop';
+import AircraftOutline from '../components/AircraftOutline/AircraftOutline';
+import ContentPanel from '../components/ContentPanel/ContentPanel';
+import TTSControls from '../components/TTSControls/TTSControls';
+import ImageViewer, {
+  ImageViewerItem,
+} from '../components/ImageViewer/ImageViewer';
+import {openRealm} from '../services/db/realmConfig';
+import {seedInitialData} from '../services/db/realmQueries';
+import {contentService} from '../services/content/contentService';
+import {ttsService} from '../services/tts/ttsService';
+import {useSettingsStore} from '../store/settingsStore';
+import {
+  ImageItem,
+  InfoPoint,
+  useContentStore,
+} from '../store/contentStore';
+import {useTtsStore} from '../store/ttsStore';
+import {colors} from '../theme/colors';
+
+type Props = StackScreenProps<VisitorStackParamList, 'Main'>;
+
+const MainScreen: React.FC<Props> = ({navigation}) => {
+  const assignedLocation = useSettingsStore(state => state.assignedLocation);
+  const language = useSettingsStore(state => state.language);
+
+  const locations = useContentStore(state => state.locations);
+  const sections = useContentStore(state => state.sections);
+  const infoPoints = useContentStore(state => state.infoPoints);
+  const imagesByInfoPoint = useContentStore(state => state.imagesByInfoPoint);
+  const selectedLocationId = useContentStore(state => state.selectedLocationId);
+  const selectedSectionId = useContentStore(state => state.selectedSectionId);
+  const selectedInfoPointId = useContentStore(
+    state => state.selectedInfoPointId,
+  );
+  const setLocations = useContentStore(state => state.setLocations);
+  const setSections = useContentStore(state => state.setSections);
+  const setInfoPoints = useContentStore(state => state.setInfoPoints);
+  const setImagesByInfoPoint = useContentStore(
+    state => state.setImagesByInfoPoint,
+  );
+  const setSelectedLocation = useContentStore(
+    state => state.setSelectedLocation,
+  );
+  const setSelectedSection = useContentStore(state => state.setSelectedSection);
+  const setSelectedInfoPoint = useContentStore(
+    state => state.setSelectedInfoPoint,
+  );
+
+  const ttsStatus = useTtsStore(state => state.status);
+  const setCurrentInfoPointId = useTtsStore(
+    state => state.setCurrentInfoPointId,
+  );
+
+  const [isOnline, setIsOnline] = useState(false);
+  const [isSyncing] = useState(false);
+  const [viewerVisible, setViewerVisible] = useState(false);
+  const [viewerImages, setViewerImages] = useState<ImageViewerItem[]>([]);
+  const [viewerIndex, setViewerIndex] = useState(0);
+  const [viewerTitle, setViewerTitle] = useState<string | undefined>(undefined);
+  const [viewerAutoOpenedByTts, setViewerAutoOpenedByTts] = useState(false);
+  const autoOpenedByTtsRef = useRef(false);
+  autoOpenedByTtsRef.current = viewerAutoOpenedByTts;
+
+  const loadContentForLocation = useCallback(
+    (locId: string, lang: string) => {
+      const loaded = contentService.loadLocationContent(locId, lang);
+      setSections(loaded.sections);
+      setInfoPoints(loaded.infoPoints);
+      setImagesByInfoPoint(loaded.imagesByInfoPoint);
+
+      if (loaded.sections.length > 0) {
+        const firstSectionId = loaded.sections[0]._id;
+        setSelectedSection(firstSectionId);
+        const firstPoint = loaded.infoPointsBySection[firstSectionId]?.[0];
+        if (firstPoint) {
+          setSelectedInfoPoint(firstPoint._id);
+        }
+      } else {
+        setSelectedSection(null);
+        setSelectedInfoPoint(null);
+      }
+    },
+    [
+      setImagesByInfoPoint,
+      setInfoPoints,
+      setSections,
+      setSelectedInfoPoint,
+      setSelectedSection,
+    ],
+  );
+
+  useEffect(() => {
+    let mounted = true;
+
+    const init = async () => {
+      await openRealm();
+      seedInitialData();
+      await ttsService.init();
+
+      if (!mounted) {
+        return;
+      }
+      const allLocs = contentService.getAllLocations(language);
+      setLocations(allLocs);
+      const startLoc = assignedLocation || allLocs[0]?._id || 'cockpit';
+      setSelectedLocation(startLoc);
+      loadContentForLocation(startLoc, language);
+    };
+
+    init();
+
+    const unsubscribeNet = NetInfo.addEventListener(state => {
+      setIsOnline(Boolean(state.isConnected));
+    });
+
+    const unsubscribeTtsFinish = ttsService.onFinish(() => {
+      if (autoOpenedByTtsRef.current) {
+        setViewerVisible(false);
+        setViewerAutoOpenedByTts(false);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribeNet();
+      unsubscribeTtsFinish();
+    };
+  }, [assignedLocation, language, loadContentForLocation, setLocations, setSelectedLocation]);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const refresh = async () => {
+        try {
+          await openRealm();
+          if (!active) {
+            return;
+          }
+          const currentLang = useSettingsStore.getState().language;
+          const currentAssigned = useSettingsStore.getState().assignedLocation;
+          const contentState = useContentStore.getState();
+
+          const allLocs = contentService.getAllLocations(currentLang);
+          contentState.setLocations(allLocs);
+          const targetLoc =
+            contentState.selectedLocationId || currentAssigned || 'cockpit';
+          const loaded = contentService.loadLocationContent(
+            targetLoc,
+            currentLang,
+          );
+          contentState.setSections(loaded.sections);
+          contentState.setInfoPoints(loaded.infoPoints);
+          contentState.setImagesByInfoPoint(loaded.imagesByInfoPoint);
+          const nextSectionId =
+            loaded.sections.length > 0 &&
+            (!contentState.selectedSectionId ||
+              !loaded.sections.some(
+                s => s._id === contentState.selectedSectionId,
+              ))
+              ? loaded.sections[0]._id
+              : contentState.selectedSectionId;
+
+          if (nextSectionId !== contentState.selectedSectionId) {
+            contentState.setSelectedSection(nextSectionId);
+          }
+
+          if (
+            nextSectionId &&
+            (!contentState.selectedInfoPointId ||
+              !loaded.infoPoints.some(
+                ip => ip._id === contentState.selectedInfoPointId,
+              ))
+          ) {
+            const firstPt = loaded.infoPointsBySection[nextSectionId]?.[0];
+            contentState.setSelectedInfoPoint(firstPt ? firstPt._id : null);
+          }
+        } catch {
+          // Realm may still be initializing on very first frame
+        }
+      };
+      refresh();
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
+
+  const handleLocationPress = (locationId: string) => {
+    if (locationId === selectedLocationId) {
+      return;
+    }
+    ttsService.stop();
+    setCurrentInfoPointId(null);
+    if (autoOpenedByTtsRef.current) {
+      setViewerVisible(false);
+      setViewerAutoOpenedByTts(false);
+    }
+    setSelectedLocation(locationId);
+    loadContentForLocation(locationId, language);
+  };
+
+  const handleSectionChange = (sectionId: string) => {
+    setSelectedSection(sectionId);
+    const firstInSection = infoPoints.find(ip => ip.sectionId === sectionId);
+    if (firstInSection) {
+      setSelectedInfoPoint(firstInSection._id);
+    }
+  };
+
+  const handleInfoPointSelect = (infoPoint: InfoPoint) => {
+    setSelectedInfoPoint(infoPoint._id);
+    contentService.buildTTSQueue(selectedLocationId, language);
+    setCurrentInfoPointId(infoPoint._id);
+  };
+
+  const handleTTSPlayForPoint = (infoPoint: InfoPoint) => {
+    setSelectedInfoPoint(infoPoint._id);
+    setCurrentInfoPointId(infoPoint._id);
+
+    const pointImages = imagesByInfoPoint[infoPoint._id] ?? [];
+    if (pointImages.length > 0) {
+      setViewerImages(pointImages);
+      setViewerIndex(0);
+      setViewerTitle(`🎙️ ${infoPoint.title}`);
+      setViewerAutoOpenedByTts(true);
+      setViewerVisible(true);
+    } else if (autoOpenedByTtsRef.current) {
+      setViewerVisible(false);
+      setViewerAutoOpenedByTts(false);
+    }
+
+    ttsService.speak(infoPoint.ttsText, language);
+  };
+
+  const handleStopTTS = () => {
+    ttsService.stop();
+    if (autoOpenedByTtsRef.current) {
+      setViewerVisible(false);
+      setViewerAutoOpenedByTts(false);
+    }
+  };
+
+  const handleImagePress = (images: ImageItem[], index: number) => {
+    setViewerAutoOpenedByTts(false);
+    setViewerTitle(currentLocation?.title || 'Exhibit Gallery');
+    setViewerImages(images);
+    setViewerIndex(index);
+    setViewerVisible(true);
+  };
+
+  const openSectionImagesGallery = (
+    targetLocationId: string,
+    preferredSectionId?: string | null,
+  ) => {
+    const loaded = contentService.loadLocationContent(targetLocationId, language);
+    const targetSection =
+      loaded.sections.find(s => s._id === preferredSectionId) ||
+      loaded.sections[0];
+
+    const collected: ImageViewerItem[] = [];
+    if (targetSection) {
+      const secPoints = loaded.infoPointsBySection[targetSection._id] ?? [];
+      for (const pt of secPoints) {
+        const ptImgs = loaded.imagesByInfoPoint[pt._id] ?? [];
+        collected.push(...ptImgs);
+      }
+    }
+
+    // Fallback to all images across the location if the active section has none
+    let galleryTitle = targetSection
+      ? `${loaded.location?.title || targetLocationId} — ${targetSection.title}`
+      : loaded.location?.title || targetLocationId;
+
+    if (collected.length === 0) {
+      for (const pt of loaded.infoPoints) {
+        const ptImgs = loaded.imagesByInfoPoint[pt._id] ?? [];
+        collected.push(...ptImgs);
+      }
+      galleryTitle = `${loaded.location?.title || targetLocationId} — All Section Images`;
+    }
+
+    if (collected.length === 0) {
+      Alert.alert(
+        'No Images Yet',
+        `No images have been attached to ${galleryTitle}. Add images in Admin → Manage Images or Desktop Admin.`,
+      );
+      return;
+    }
+
+    setViewerAutoOpenedByTts(false);
+    setViewerTitle(`${galleryTitle} (${collected.length})`);
+    setViewerImages(collected);
+    setViewerIndex(0);
+    setViewerVisible(true);
+  };
+
+  const handleLocationDoublePress = (locationId: string) => {
+    const activeSecForLoc =
+      locationId === selectedLocationId ? selectedSectionId : null;
+    openSectionImagesGallery(locationId, activeSecForLoc);
+  };
+
+  const handleSectionDoublePress = (sectionId: string) => {
+    openSectionImagesGallery(selectedLocationId, sectionId);
+  };
+
+  const sectionPoints = selectedSectionId
+    ? infoPoints.filter(ip => ip.sectionId === selectedSectionId)
+    : infoPoints;
+
+  const activePointIndex = Math.max(
+    0,
+    sectionPoints.findIndex(ip => ip._id === selectedInfoPointId),
+  );
+  const activePoint = sectionPoints[activePointIndex] || infoPoints[0] || null;
+  const canPrev = activePointIndex > 0;
+  const canNext = activePointIndex < sectionPoints.length - 1;
+
+  const handleGlobalPlay = () => {
+    if (ttsStatus === 'paused') {
+      ttsService.resume();
+      return;
+    }
+    if (activePoint) {
+      handleTTSPlayForPoint(activePoint);
+    } else {
+      const queue = contentService.buildTTSQueue(selectedLocationId, language);
+      if (queue.length > 0) {
+        ttsService.speak(queue[0], language);
+      }
+    }
+  };
+
+  const handleGlobalReplay = () => {
+    if (activePoint) {
+      handleTTSPlayForPoint(activePoint);
+    } else {
+      const current = useTtsStore.getState().currentText;
+      if (current) {
+        ttsService.speak(current, language);
+      }
+    }
+  };
+
+  const handlePrevPoint = () => {
+    if (!canPrev) {
+      return;
+    }
+    const prevPoint = sectionPoints[activePointIndex - 1];
+    if (prevPoint) {
+      handleTTSPlayForPoint(prevPoint);
+    }
+  };
+
+  const handleNextPoint = () => {
+    if (!canNext) {
+      return;
+    }
+    const nextPoint = sectionPoints[activePointIndex + 1];
+    if (nextPoint) {
+      handleTTSPlayForPoint(nextPoint);
+    }
+  };
+
+  const currentLocation = locations.find(l => l._id === selectedLocationId);
+
+  return (
+    <View style={styles.container}>
+      <NavalJetBackdrop opacity={0.055} />
+      <Header
+        locationTitle={currentLocation?.title || 'Aircraft Station'}
+        language={language}
+        onLanguagePress={() => navigation.navigate('Language')}
+        onHomePress={() => {
+          ttsService.stop();
+          navigation.navigate('Home');
+        }}
+        onGuidancePress={() => navigation.navigate('Guidance')}
+        onAdminLongPress={() => {
+          ttsService.stop();
+          navigation.navigate('AdminLogin');
+        }}
+        isSyncing={isSyncing}
+        isOnline={isOnline}
+      />
+
+      <View style={styles.splitRow}>
+        <View style={styles.leftPanel}>
+          <AircraftOutline
+            selectedLocation={selectedLocationId}
+            assignedLocation={assignedLocation}
+            onLocationPress={handleLocationPress}
+            onLocationDoublePress={handleLocationDoublePress}
+            isSpeaking={ttsStatus === 'playing'}
+          />
+        </View>
+
+        <View style={styles.rightPanel}>
+          <ContentPanel
+            locationId={selectedLocationId}
+            locationTitle={currentLocation?.title}
+            locationIntro={currentLocation?.shortIntro}
+            sections={sections}
+            infoPoints={infoPoints}
+            images={imagesByInfoPoint}
+            selectedSectionId={selectedSectionId}
+            selectedInfoPointId={selectedInfoPointId}
+            onSectionChange={handleSectionChange}
+            onSectionDoublePress={handleSectionDoublePress}
+            onInfoPointSelect={handleInfoPointSelect}
+            onImagePress={handleImagePress}
+            onTTSPlay={handleTTSPlayForPoint}
+          />
+        </View>
+      </View>
+
+      <TTSControls
+        onPlay={handleGlobalPlay}
+        onPause={() => ttsService.pause()}
+        onStop={handleStopTTS}
+        onReplay={handleGlobalReplay}
+        onPrev={handlePrevPoint}
+        onNext={handleNextPoint}
+        canPrev={canPrev}
+        canNext={canNext}
+      />
+
+      <ImageViewer
+        visible={viewerVisible}
+        images={viewerImages}
+        initialIndex={viewerIndex}
+        title={viewerTitle}
+        isAutoReading={viewerAutoOpenedByTts && ttsStatus === 'playing'}
+        onStopAudio={handleStopTTS}
+        onClose={() => {
+          setViewerVisible(false);
+          setViewerAutoOpenedByTts(false);
+        }}
+      />
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  splitRow: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  leftPanel: {
+    width: '37%',
+    height: '100%',
+  },
+  rightPanel: {
+    flex: 1,
+    height: '100%',
+  },
+});
+
+export default MainScreen;

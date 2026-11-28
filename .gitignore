@@ -1,0 +1,12 @@
+node_modules/
+.env
+dist/
+uploads/
+packages/
+*.log
+.gradle/
+app/android/app/build/
+app/android/.cxx/
+app/android/local.properties
+*.apk
+.vercel/
