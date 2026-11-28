@@ -7,6 +7,7 @@ import React, {
   useState,
 } from 'react';
 import {ActivityIndicator, StyleSheet, Text, View} from 'react-native';
+import NetInfo from '@react-native-community/netinfo';
 import {
   CommonActions,
   createNavigationContainerRef,
@@ -16,6 +17,7 @@ import {createStackNavigator} from '@react-navigation/stack';
 import EncryptedStorage from 'react-native-encrypted-storage';
 import VisitorNavigator, {VisitorStackParamList} from './VisitorNavigator';
 import AdminNavigator, {AdminStackParamList} from './AdminNavigator';
+import {autoSyncIfNeeded} from '../services/sync/onlineSyncService';
 import {ttsService} from '../services/tts/ttsService';
 import {useSettingsStore} from '../store/settingsStore';
 import {useTtsStore} from '../store/ttsStore';
@@ -150,6 +152,29 @@ const RootNavigator: React.FC = () => {
       }
     };
   }, [scheduleIdleTimer, ttsStatus]);
+
+  useEffect(() => {
+    let wasConnected = false;
+    const unsubNet = NetInfo.addEventListener(state => {
+      const online = Boolean(
+        state.isConnected && state.isInternetReachable !== false,
+      );
+      if (online && !wasConnected) {
+        autoSyncIfNeeded();
+      }
+      wasConnected = online;
+    });
+
+    // Periodic check while connected so newly published updates pull automatically
+    const pollInterval = setInterval(() => {
+      autoSyncIfNeeded();
+    }, 60000);
+
+    return () => {
+      unsubNet();
+      clearInterval(pollInterval);
+    };
+  }, []);
 
   if (checkingAuth) {
     return (

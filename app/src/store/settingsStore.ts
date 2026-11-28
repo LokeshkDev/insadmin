@@ -31,7 +31,7 @@ const DEFAULT_SETTINGS = {
   language: 'en',
   kioskMode: false,
   deviceName: 'Kiosk-Station-01',
-  serverUrl: 'https://museum-sync.local',
+  serverUrl: 'https://insadminbak.onrender.com',
   lastSyncAt: null as string | null,
   adminPin: '202600',
   voiceoverEffectsEnabled: true,

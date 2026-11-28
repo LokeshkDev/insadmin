@@ -12,6 +12,7 @@ import NavalJetBackdrop from '../components/NavalJetBackdrop/NavalJetBackdrop';
 import NavyRajaliLogo from '../components/NavyRajaliLogo/NavyRajaliLogo';
 import {openRealm} from '../services/db/realmConfig';
 import {getLocationById, seedInitialData} from '../services/db/realmQueries';
+import {useContentStore} from '../store/contentStore';
 import {useSettingsStore} from '../store/settingsStore';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
@@ -21,6 +22,7 @@ type Props = StackScreenProps<VisitorStackParamList, 'Home'>;
 
 const HomeScreen: React.FC<Props> = ({navigation}) => {
   const assignedLocation = useSettingsStore(state => state.assignedLocation);
+  const contentRevision = useContentStore(state => state.contentRevision);
   const [stationTitle, setStationTitle] = useState('Flight Cockpit');
   const tapCountRef = useRef(0);
   const lastTapRef = useRef(0);
@@ -44,7 +46,7 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
       return () => {
         active = false;
       };
-    }, [assignedLocation]),
+    }, [assignedLocation, contentRevision]),
   );
 
   const handleAdminSecret = () => {

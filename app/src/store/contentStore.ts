@@ -48,6 +48,8 @@ export interface ContentState {
   selectedLocationId: string;
   selectedSectionId: string | null;
   selectedInfoPointId: string | null;
+  contentRevision: number;
+  isAutoSyncing: boolean;
   setLocations: (locations: Location[]) => void;
   setSections: (sections: Section[]) => void;
   setInfoPoints: (infoPoints: InfoPoint[]) => void;
@@ -55,6 +57,8 @@ export interface ContentState {
   setSelectedLocation: (locationId: string) => void;
   setSelectedSection: (sectionId: string | null) => void;
   setSelectedInfoPoint: (infoPointId: string | null) => void;
+  bumpContentRevision: () => void;
+  setIsAutoSyncing: (syncing: boolean) => void;
 }
 
 export const useContentStore = create<ContentState>(set => ({
@@ -65,6 +69,8 @@ export const useContentStore = create<ContentState>(set => ({
   selectedLocationId: 'cockpit',
   selectedSectionId: null,
   selectedInfoPointId: null,
+  contentRevision: 0,
+  isAutoSyncing: false,
   setLocations: locations => set({locations}),
   setSections: sections => set({sections}),
   setInfoPoints: infoPoints => set({infoPoints}),
@@ -81,6 +87,9 @@ export const useContentStore = create<ContentState>(set => ({
       selectedInfoPointId: null,
     }),
   setSelectedInfoPoint: selectedInfoPointId => set({selectedInfoPointId}),
+  bumpContentRevision: () =>
+    set(state => ({contentRevision: state.contentRevision + 1})),
+  setIsAutoSyncing: isAutoSyncing => set({isAutoSyncing}),
 }));
 
 export const contentStore = useContentStore;

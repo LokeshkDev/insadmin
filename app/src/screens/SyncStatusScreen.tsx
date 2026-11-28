@@ -14,11 +14,19 @@ import {StackScreenProps} from '@react-navigation/stack';
 import {AdminStackParamList} from '../navigation/AdminNavigator';
 import {getRealm} from '../services/db/realmConfig';
 import {getContentVersion} from '../services/db/realmQueries';
-import {checkForUpdates, syncNow} from '../services/sync/onlineSyncService';
+import {
+  appendSyncLog,
+  checkForUpdates,
+  formatVersion,
+  SYNC_LOG_KEY,
+  SyncLogEntry,
+  syncNow,
+} from '../services/sync/onlineSyncService';
 import {
   hasContentBackup,
   rollbackContent,
 } from '../services/sync/packageValidator';
+import {useContentStore} from '../store/contentStore';
 import {useSettingsStore} from '../store/settingsStore';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
@@ -26,19 +34,12 @@ import {spacing} from '../theme/spacing';
 
 type Props = StackScreenProps<AdminStackParamList, 'SyncStatus'>;
 
-interface SyncLogItem {
-  id: string;
-  timestamp: string;
-  event: string;
-  status: 'info' | 'success' | 'error';
-}
-
-const SYNC_LOG_KEY = 'navy_museum_sync_logs';
-
 const SyncStatusScreen: React.FC<Props> = () => {
   const serverUrl = useSettingsStore(state => state.serverUrl);
   const setServerUrl = useSettingsStore(state => state.setServerUrl);
   const setLastSyncAt = useSettingsStore(state => state.setLastSyncAt);
+  const contentRevision = useContentStore(state => state.contentRevision);
+  const isAutoSyncing = useContentStore(state => state.isAutoSyncing);
 
   const [urlInput, setUrlInput] = useState(serverUrl);
   const [installedVersion, setInstalledVersion] = useState('1.0.0');
@@ -48,23 +49,12 @@ const SyncStatusScreen: React.FC<Props> = () => {
   const [isSyncing, setIsSyncing] = useState(false);
   const [progress, setProgress] = useState(0);
   const [backupExists, setBackupExists] = useState(false);
-  const [logs, setLogs] = useState<SyncLogItem[]>([]);
+  const [logs, setLogs] = useState<SyncLogEntry[]>([]);
 
   const appendLog = useCallback(
-    async (event: string, status: SyncLogItem['status']) => {
-      const entry: SyncLogItem = {
-        id: `${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-        timestamp: new Date().toLocaleTimeString(),
-        event,
-        status,
-      };
-      setLogs(prev => {
-        const next = [entry, ...prev].slice(0, 10);
-        AsyncStorage.setItem(SYNC_LOG_KEY, JSON.stringify(next)).catch(
-          () => undefined,
-        );
-        return next;
-      });
+    async (event: string, status: SyncLogEntry['status']) => {
+      const next = await appendSyncLog(event, status);
+      setLogs(next);
     },
     [],
   );
@@ -97,8 +87,8 @@ const SyncStatusScreen: React.FC<Props> = () => {
         setHasUpdate(res.hasUpdate);
         await appendLog(
           res.hasUpdate
-            ? `Update v${res.latestVersion} available.`
-            : `Already on latest version v${currentVer}.`,
+            ? `Update ${formatVersion(res.latestVersion)} available.`
+            : `Already on latest version ${formatVersion(currentVer)}.`,
           'info',
         );
       } catch (err) {
@@ -115,13 +105,26 @@ const SyncStatusScreen: React.FC<Props> = () => {
     AsyncStorage.getItem(SYNC_LOG_KEY)
       .then(raw => {
         if (raw) {
-          setLogs(JSON.parse(raw) as SyncLogItem[]);
+          setLogs(JSON.parse(raw) as SyncLogEntry[]);
         }
       })
       .catch(() => undefined);
 
     const unsub = NetInfo.addEventListener(state => {
       setIsOnline(Boolean(state.isConnected));
+      if (state.isConnected) {
+        const targetUrl = useSettingsStore.getState().serverUrl;
+        refreshMetadata().then(currentVer => {
+          checkForUpdates(targetUrl, currentVer)
+            .then(res => {
+              setLatestVersion(res.latestVersion);
+              setHasUpdate(res.hasUpdate);
+            })
+            .catch(() => setLatestVersion('Unreachable'));
+        });
+      } else {
+        setLatestVersion('Offline');
+      }
     });
 
     const initialUrl = useSettingsStore.getState().serverUrl;
@@ -144,7 +147,7 @@ const SyncStatusScreen: React.FC<Props> = () => {
     return () => {
       unsub();
     };
-  }, [refreshMetadata]);
+  }, [refreshMetadata, contentRevision]);
 
   const handleDownloadAndInstall = async () => {
     if (isSyncing) {
@@ -225,16 +228,14 @@ const SyncStatusScreen: React.FC<Props> = () => {
           <View style={styles.versionsGrid}>
             <View style={styles.versionBox}>
               <Text style={styles.versionLabel}>Installed Version</Text>
-              <Text style={styles.versionValue}>v{installedVersion}</Text>
+              <Text style={styles.versionValue}>
+                {formatVersion(installedVersion)}
+              </Text>
             </View>
             <View style={styles.versionBox}>
               <Text style={styles.versionLabel}>Latest Server Version</Text>
               <Text style={styles.versionValue}>
-                {latestVersion === 'Unknown' ||
-                latestVersion === 'Offline' ||
-                latestVersion === 'Unreachable'
-                  ? latestVersion
-                  : `v${latestVersion}`}
+                {formatVersion(latestVersion)}
               </Text>
             </View>
           </View>
@@ -254,7 +255,11 @@ const SyncStatusScreen: React.FC<Props> = () => {
             <View style={[styles.progressFill, {width: `${progress}%`}]} />
           </View>
           <Text style={styles.progressLabel}>
-            {isSyncing ? `Syncing... ${progress}%` : `Progress: ${progress}%`}
+            {isAutoSyncing
+              ? 'Auto-syncing update from server...'
+              : isSyncing
+                ? `Syncing... ${progress}%`
+                : `Progress: ${progress}%`}
           </Text>
 
           <View style={styles.actionsRow}>

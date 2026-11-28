@@ -1,8 +1,11 @@
 import axios from 'axios';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import RNFS from 'react-native-fs';
 import NetInfo from '@react-native-community/netinfo';
-import {getRealm} from '../db/realmConfig';
-import {getContentVersion} from '../db/realmQueries';
+import {openRealm} from '../db/realmConfig';
+import {getContentVersion, seedInitialData} from '../db/realmQueries';
+import {useContentStore} from '../../store/contentStore';
+import {useSettingsStore} from '../../store/settingsStore';
 import {
   backupCurrentContent,
   replaceContentFromBundle,
@@ -25,18 +28,89 @@ export interface SyncResult {
   error?: string;
 }
 
+export interface SyncLogEntry {
+  id: string;
+  timestamp: string;
+  event: string;
+  status: 'info' | 'success' | 'error';
+}
+
+export const SYNC_LOG_KEY = 'navy_museum_sync_logs';
+
+const REQUEST_TIMEOUT_MS = 60000;
+
 const COMMON_HEADERS = {
   'ngrok-skip-browser-warning': '1',
   Accept: 'application/json',
 };
 
+let autoSyncInFlight = false;
+
+export function formatVersion(version?: string | null): string {
+  if (!version) {
+    return 'v1.0.0';
+  }
+  const clean = version.trim();
+  if (
+    clean === 'Unknown' ||
+    clean === 'Offline' ||
+    clean === 'Unreachable' ||
+    clean === 'N/A'
+  ) {
+    return clean;
+  }
+  return /^v/i.test(clean) ? clean : `v${clean}`;
+}
+
+export async function appendSyncLog(
+  event: string,
+  status: SyncLogEntry['status'],
+): Promise<SyncLogEntry[]> {
+  try {
+    const raw = await AsyncStorage.getItem(SYNC_LOG_KEY);
+    const prev = raw ? (JSON.parse(raw) as SyncLogEntry[]) : [];
+    const entry: SyncLogEntry = {
+      id: `${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      timestamp: new Date().toLocaleTimeString(),
+      event,
+      status,
+    };
+    const next = [entry, ...prev].slice(0, 10);
+    await AsyncStorage.setItem(SYNC_LOG_KEY, JSON.stringify(next));
+    return next;
+  } catch {
+    return [];
+  }
+}
+
 function normalizeBaseUrl(serverUrl: string): string {
   let clean = serverUrl.trim().replace(/\/+$/, '');
-  clean = clean.replace(/\/admin$/i, '').replace(/\/api$/i, '');
+  clean = clean
+    .replace(/\/admin(\/(login|dashboard))?$/i, '')
+    .replace(/\/api$/i, '');
   if (clean && !/^https?:\/\//i.test(clean)) {
     clean = `https://${clean}`;
   }
   return clean;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function withRetry<T>(fn: () => Promise<T>, attempts = 2): Promise<T> {
+  let lastError: unknown;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err;
+      if (i < attempts - 1) {
+        await delay(2000);
+      }
+    }
+  }
+  throw lastError;
 }
 
 export async function checkForUpdates(
@@ -44,17 +118,19 @@ export async function checkForUpdates(
   currentVersion: string,
 ): Promise<UpdateCheckResult> {
   const baseUrl = normalizeBaseUrl(serverUrl);
-  const response = await axios.get<{
-    hasUpdate?: boolean;
-    latestVersion?: string;
-    version?: string;
-    downloadUrl?: string;
-    checksum?: string;
-  }>(`${baseUrl}/api/sync/check`, {
-    params: {version: currentVersion},
-    headers: COMMON_HEADERS,
-    timeout: 12000,
-  });
+  const response = await withRetry(() =>
+    axios.get<{
+      hasUpdate?: boolean;
+      latestVersion?: string;
+      version?: string;
+      downloadUrl?: string;
+      checksum?: string;
+    }>(`${baseUrl}/api/sync/check`, {
+      params: {version: currentVersion},
+      headers: COMMON_HEADERS,
+      timeout: REQUEST_TIMEOUT_MS,
+    }),
+  );
 
   const data = response.data;
   const latestVersion = data.latestVersion || data.version || currentVersion;
@@ -83,10 +159,32 @@ export async function downloadPackage(
   onProgress: (pct: number) => void,
 ): Promise<void> {
   onProgress(0);
+  try {
+    const response = await withRetry(() =>
+      axios.get(url, {
+        headers: COMMON_HEADERS,
+        timeout: REQUEST_TIMEOUT_MS,
+        responseType: 'text',
+        transformResponse: [data => data],
+      }),
+    );
+    const bodyText =
+      typeof response.data === 'string'
+        ? response.data
+        : JSON.stringify(response.data);
+    await RNFS.writeFile(destPath, bodyText, 'utf8');
+    onProgress(100);
+    return;
+  } catch {
+    // Fall back to RNFS native downloader with 60s timeouts
+  }
+
   const downloadTask = RNFS.downloadFile({
     fromUrl: url,
     toFile: destPath,
     headers: COMMON_HEADERS,
+    connectionTimeout: REQUEST_TIMEOUT_MS,
+    readTimeout: REQUEST_TIMEOUT_MS,
     progressDivider: 5,
     begin: () => {
       onProgress(5);
@@ -145,24 +243,39 @@ async function downloadBundleImages(
         : `${baseUrl}${img.downloadUrl.startsWith('/') ? '' : '/'}${img.downloadUrl}`
       : `${baseUrl}/uploads/${encodeURIComponent(safeFilename)}`;
 
-    const dl = RNFS.downloadFile({
-      fromUrl: remoteUrl,
-      toFile: localDest,
-      headers: {
-        'ngrok-skip-browser-warning': '1',
-      },
-    });
-    const res = await dl.promise;
-    if (res.statusCode >= 200 && res.statusCode < 300) {
-      resolved.push({
-        ...img,
-        localPath: localDest,
+    try {
+      const res = await withRetry(async () => {
+        const dl = RNFS.downloadFile({
+          fromUrl: remoteUrl,
+          toFile: localDest,
+          connectionTimeout: REQUEST_TIMEOUT_MS,
+          readTimeout: REQUEST_TIMEOUT_MS,
+          headers: {
+            'ngrok-skip-browser-warning': '1',
+          },
+        });
+        const dlRes = await dl.promise;
+        if (dlRes.statusCode < 200 || dlRes.statusCode >= 300) {
+          throw new Error(`Image HTTP ${dlRes.statusCode}`);
+        }
+        return dlRes;
       });
-    } else if (await RNFS.exists(localDest)) {
-      resolved.push({
-        ...img,
-        localPath: localDest,
-      });
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        const stat = await RNFS.stat(localDest).catch(() => null);
+        if (stat && Number(stat.size) > 0) {
+          resolved.push({
+            ...img,
+            localPath: localDest,
+          });
+        }
+      }
+    } catch {
+      if (await RNFS.exists(localDest)) {
+        resolved.push({
+          ...img,
+          localPath: localDest,
+        });
+      }
     }
     onProgress(Math.round(((i + 1) / images.length) * 100));
   }
@@ -198,10 +311,22 @@ export async function syncNow(
       };
     }
 
+    await openRealm();
+    seedInitialData();
+
     report(5);
+    await withRetry(() =>
+      axios.get(`${baseUrl}/health`, {
+        headers: COMMON_HEADERS,
+        timeout: REQUEST_TIMEOUT_MS,
+      }),
+    ).catch(() => undefined);
+
     const current = getContentVersion();
     const currentVersion = current?.version ?? '1.0.0';
-    await checkForUpdates(baseUrl, currentVersion).catch(() => undefined);
+    const checkInfo = await checkForUpdates(baseUrl, currentVersion).catch(
+      () => null,
+    );
 
     await backupCurrentContent();
     report(15);
@@ -233,13 +358,17 @@ export async function syncNow(
       },
     );
 
+    const authoritativeVersion =
+      checkInfo?.latestVersion || validation.version || `v${Date.now()}`;
+
     const finalBundle: Record<string, unknown> = {
       ...validation.contentData,
+      version: authoritativeVersion,
       images: downloadedImages,
     };
 
     report(90);
-    const realm = getRealm();
+    const realm = await openRealm();
     try {
       replaceContentFromBundle(finalBundle, realm);
     } catch (applyErr) {
@@ -249,17 +378,85 @@ export async function syncNow(
       await RNFS.unlink(tempPath).catch(() => undefined);
     }
 
+    const now = new Date().toISOString();
+    useSettingsStore.getState().setLastSyncAt(now);
+    useContentStore.getState().bumpContentRevision();
+
     report(100);
-    const syncedVersion = validation.version || `live-${Date.now()}`;
     return {
       success: true,
-      version: syncedVersion,
+      version: authoritativeVersion,
       imageCount: downloadedImages.length,
-      message: `Synced v${syncedVersion} (${downloadedImages.length} images saved offline).`,
+      message: `Synced ${formatVersion(authoritativeVersion)} (${downloadedImages.length} images saved offline).`,
     };
   } catch (err) {
-    const message =
+    const rawMsg =
       err instanceof Error ? err.message : 'Online synchronization failed.';
-    return {success: false, error: message};
+    const friendly =
+      rawMsg.includes('5000ms') || rawMsg.toLowerCase().includes('timeout')
+        ? `${rawMsg} — Verify tablet Wi-Fi has internet access to ${serverUrl} (Render free servers can take ~30s to wake up; try again).`
+        : rawMsg;
+    return {success: false, error: friendly};
+  }
+}
+
+/**
+ * Checks the configured sync URL whenever Wi-Fi / internet connects and
+ * automatically downloads + applies any newly published version in the background.
+ */
+export async function autoSyncIfNeeded(
+  serverUrl?: string,
+): Promise<SyncResult | null> {
+  if (autoSyncInFlight) {
+    return null;
+  }
+
+  const targetUrl = (
+    serverUrl || useSettingsStore.getState().serverUrl || ''
+  ).trim();
+  if (!targetUrl) {
+    return null;
+  }
+
+  autoSyncInFlight = true;
+  try {
+    const netState = await NetInfo.fetch();
+    if (!netState.isConnected || netState.isInternetReachable === false) {
+      return null;
+    }
+
+    await openRealm();
+    seedInitialData();
+
+    const currentVersion = getContentVersion()?.version ?? '1.0.0';
+    const check = await checkForUpdates(targetUrl, currentVersion);
+    if (!check.hasUpdate) {
+      return null;
+    }
+
+    useContentStore.getState().setIsAutoSyncing(true);
+    await appendSyncLog(
+      `Auto-sync detected update ${formatVersion(check.latestVersion)}...`,
+      'info',
+    );
+
+    const res = await syncNow(targetUrl);
+    if (res.success) {
+      await appendSyncLog(
+        res.message || `Auto-synced ${formatVersion(res.version)}.`,
+        'success',
+      );
+    } else {
+      await appendSyncLog(
+        `Auto-sync failed: ${res.error || 'Unknown error'}`,
+        'error',
+      );
+    }
+    return res;
+  } catch {
+    return null;
+  } finally {
+    useContentStore.getState().setIsAutoSyncing(false);
+    autoSyncInFlight = false;
   }
 }

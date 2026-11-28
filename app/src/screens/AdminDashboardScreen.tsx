@@ -22,6 +22,8 @@ import {
   getContentVersion,
   seedInitialData,
 } from '../services/db/realmQueries';
+import {formatVersion} from '../services/sync/onlineSyncService';
+import {useContentStore} from '../store/contentStore';
 import {useSettingsStore} from '../store/settingsStore';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
@@ -40,6 +42,7 @@ const AdminDashboardScreen: React.FC<Props> = ({navigation}) => {
   const {clearAdminToken} = useAdminAuth();
   const assignedLocation = useSettingsStore(state => state.assignedLocation);
   const lastSyncAt = useSettingsStore(state => state.lastSyncAt);
+  const contentRevision = useContentStore(state => state.contentRevision);
 
   const [version, setVersion] = useState('1.0.0');
   const [appliedAt, setAppliedAt] = useState<string | null>(null);
@@ -64,7 +67,7 @@ const AdminDashboardScreen: React.FC<Props> = ({navigation}) => {
       return () => {
         active = false;
       };
-    }, []),
+    }, [contentRevision]),
   );
 
   const handleLogout = async () => {
@@ -169,7 +172,9 @@ const AdminDashboardScreen: React.FC<Props> = ({navigation}) => {
             </Text>
           </TouchableOpacity>
           <View style={styles.versionBadge}>
-            <Text style={styles.versionText}>Version v{version}</Text>
+            <Text style={styles.versionText}>
+              Version {formatVersion(version)}
+            </Text>
           </View>
           <Text style={styles.syncTimestamp} numberOfLines={1}>
             Last Sync: {displayTimestamp}

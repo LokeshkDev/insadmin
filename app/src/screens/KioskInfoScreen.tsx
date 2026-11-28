@@ -21,6 +21,7 @@ import {
   setDeviceConfig,
 } from '../services/db/realmQueries';
 import {Location} from '../store/contentStore';
+import {formatVersion} from '../services/sync/onlineSyncService';
 import {useSettingsStore} from '../store/settingsStore';
 import {useTtsStore} from '../store/ttsStore';
 import {ttsService} from '../services/tts/ttsService';
@@ -333,7 +334,7 @@ const KioskInfoScreen: React.FC<Props> = () => {
 
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>Content Version</Text>
-            <Text style={styles.infoValue}>v{contentVersion}</Text>
+            <Text style={styles.infoValue}>{formatVersion(contentVersion)}</Text>
           </View>
 
           <View style={styles.infoRow}>

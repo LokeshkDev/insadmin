@@ -89,7 +89,23 @@ export async function buildPackage(
     sections: sectionsByLocation.get(loc._id) ?? [],
   }));
 
-  const version = `v${Date.now()}`;
+  const prevActive = await ContentVersion.findOne({ isActive: true })
+    .sort({ publishedAt: -1 })
+    .lean();
+
+  let version = '1.0.1';
+  if (prevActive?.version) {
+    const semverMatch = prevActive.version.match(/^v?(\d+)\.(\d+)\.(\d+)$/i);
+    if (semverMatch) {
+      const major = Number(semverMatch[1]);
+      const minor = Number(semverMatch[2]);
+      const patch = Number(semverMatch[3]) + 1;
+      version = `${major}.${minor}.${patch}`;
+    } else {
+      const totalCount = await ContentVersion.countDocuments();
+      version = `1.0.${totalCount + 1}`;
+    }
+  }
   const generatedAt = new Date().toISOString();
 
   const contentPayload = JSON.stringify(

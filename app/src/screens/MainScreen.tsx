@@ -40,6 +40,8 @@ const MainScreen: React.FC<Props> = ({navigation}) => {
   const selectedInfoPointId = useContentStore(
     state => state.selectedInfoPointId,
   );
+  const contentRevision = useContentStore(state => state.contentRevision);
+  const isAutoSyncing = useContentStore(state => state.isAutoSyncing);
   const setLocations = useContentStore(state => state.setLocations);
   const setSections = useContentStore(state => state.setSections);
   const setInfoPoints = useContentStore(state => state.setInfoPoints);
@@ -134,6 +136,27 @@ const MainScreen: React.FC<Props> = ({navigation}) => {
       unsubscribeTtsFinish();
     };
   }, [assignedLocation, language, loadContentForLocation, setLocations, setSelectedLocation]);
+
+  useEffect(() => {
+    if (contentRevision === 0) {
+      return;
+    }
+    try {
+      const allLocs = contentService.getAllLocations(language);
+      setLocations(allLocs);
+      const targetLoc = selectedLocationId || assignedLocation || 'cockpit';
+      loadContentForLocation(targetLoc, language);
+    } catch {
+      // Ignore if Realm not ready
+    }
+  }, [
+    contentRevision,
+    assignedLocation,
+    language,
+    loadContentForLocation,
+    selectedLocationId,
+    setLocations,
+  ]);
 
   useFocusEffect(
     useCallback(() => {
@@ -388,7 +411,7 @@ const MainScreen: React.FC<Props> = ({navigation}) => {
           ttsService.stop();
           navigation.navigate('AdminLogin');
         }}
-        isSyncing={isSyncing}
+        isSyncing={isSyncing || isAutoSyncing}
         isOnline={isOnline}
       />
 
