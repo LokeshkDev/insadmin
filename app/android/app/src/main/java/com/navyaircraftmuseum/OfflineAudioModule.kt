@@ -15,6 +15,8 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
   private var mediaPlayer: MediaPlayer? = null
   private val lock = Any()
   private var currentGeneration: Long = 0
+  private var pendingPause: Boolean = false
+  private var isPrepared: Boolean = false
 
   override fun getName(): String = "OfflineAudioPlayer"
 
@@ -30,6 +32,8 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
   }
 
   private fun releasePlayerLocked() {
+    isPrepared = false
+    pendingPause = false
     val player = mediaPlayer
     mediaPlayer = null
     if (player != null) {
@@ -55,6 +59,8 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
     synchronized(lock) {
       currentGeneration += 1
       val gen = currentGeneration
+      pendingPause = false
+      isPrepared = false
       releasePlayerLocked()
 
       val player = MediaPlayer()
@@ -82,13 +88,16 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
             if (gen != currentGeneration || mediaPlayer !== mp) {
               return@setOnPreparedListener
             }
+            isPrepared = true
             try {
               val params = PlaybackParams().setSpeed(normalizedSpeed)
               mp.playbackParams = params
             } catch (_: Exception) {
             }
-            mp.start()
-            emitEvent("offline-audio-start")
+            if (!pendingPause) {
+              mp.start()
+              emitEvent("offline-audio-start")
+            }
           }
         }
 
@@ -128,8 +137,9 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
   fun pause(promise: Promise) {
     synchronized(lock) {
       try {
+        pendingPause = true
         val player = mediaPlayer
-        if (player != null && player.isPlaying) {
+        if (player != null && isPrepared && player.isPlaying) {
           player.pause()
         }
         promise.resolve(true)
@@ -143,10 +153,13 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
   fun resume(promise: Promise) {
     synchronized(lock) {
       try {
+        pendingPause = false
         val player = mediaPlayer
-        if (player != null && !player.isPlaying) {
+        if (player != null && isPrepared && !player.isPlaying) {
           player.start()
           emitEvent("offline-audio-start")
+          promise.resolve(true)
+        } else if (player != null && !isPrepared) {
           promise.resolve(true)
         } else {
           promise.resolve(false)
@@ -161,6 +174,8 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
   fun stop(promise: Promise) {
     synchronized(lock) {
       currentGeneration += 1
+      pendingPause = false
+      isPrepared = false
       releasePlayerLocked()
       promise.resolve(true)
     }

@@ -11,19 +11,48 @@ export interface AudioClipManifestEntry {
   downloadUrl: string;
 }
 
-export function splitScriptSentences(rawText: string): string[] {
-  const withoutTags = (rawText || '')
-    .replace(/(?:\[|\{\{)\s*pause\s*:\s*[^\]\}]*(?:\]|\}\})/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!withoutTags) {
+function splitPlainSentences(text: string): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) {
     return [];
   }
-  const matches = withoutTags.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g);
+  const matches = clean.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g);
   if (!matches) {
-    return [withoutTags];
+    return [clean];
   }
   return matches.map((s) => s.trim()).filter((s) => s.length > 0);
+}
+
+/**
+ * Splits scripts using the exact same boundary logic as frontend `parseScriptToChunks`
+ * so every `[pause:...]` sub-chunk maps 1-to-1 to a synthesized MP3 clip.
+ */
+export function splitScriptSentences(rawText: string): string[] {
+  const normalized = (rawText || '').replace(/\s+/g, ' ').trim();
+  if (!normalized) {
+    return [];
+  }
+
+  const tagRegex =
+    /(?:\[|\{\{)\s*pause\s*:\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds)?\s*(?:\]|\}\})/gi;
+  const result: string[] = [];
+  let lastIdx = 0;
+  let match: RegExpExecArray | null = null;
+
+  while ((match = tagRegex.exec(normalized)) !== null) {
+    const beforeText = normalized.slice(lastIdx, match.index).trim();
+    if (beforeText.length > 0) {
+      result.push(...splitPlainSentences(beforeText));
+    }
+    lastIdx = tagRegex.lastIndex;
+  }
+
+  const tail = normalized.slice(lastIdx).trim();
+  if (tail.length > 0) {
+    result.push(...splitPlainSentences(tail));
+  }
+
+  return result;
 }
 
 export function voiceHashForSentence(sentenceText: string): string {
