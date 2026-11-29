@@ -95,10 +95,74 @@ const OfflineAudioPlayer = NativeModules.OfflineAudioPlayer as
   | OfflineAudioNativeModule
   | undefined;
 
-const VOICE_CACHE_INDEX_PATH = `${RNFS.DocumentDirectoryPath}/museum_voice/voice_index.json`;
-let mergedVoiceIndex: Record<string, string> = {
-  ...(seedVoiceIndex as Record<string, string>),
-};
+const VOICE_CACHE_DIR = `${RNFS.DocumentDirectoryPath}/museum_voice`;
+const VOICE_CACHE_INDEX_PATH = `${VOICE_CACHE_DIR}/voice_index.json`;
+
+function normalizeVoiceKey(text: string): string {
+  return (text || '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[’‘]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[–—]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function looseVoiceKey(text: string): string {
+  return normalizeVoiceKey(text)
+    .toLowerCase()
+    .replace(/^[,.;:!?\-\s]+|[,.;:!?\-\s]+$/g, '');
+}
+
+function simpleTextHash(text: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return (
+    (h1 >>> 0).toString(16).padStart(8, '0') +
+    (h2 >>> 0).toString(16).padStart(8, '0')
+  );
+}
+
+let mergedVoiceIndex: Record<string, string> = {};
+let normalizedVoiceIndex: Record<string, string> = {};
+let looseVoiceIndex: Record<string, string> = {};
+
+function rebuildVoiceLookupTables(sourceMap: Record<string, string>): void {
+  const nextExact: Record<string, string> = {};
+  const nextNorm: Record<string, string> = {};
+  const nextLoose: Record<string, string> = {};
+  for (const [rawKey, src] of Object.entries(sourceMap)) {
+    if (typeof src !== 'string' || src.trim().length === 0) {
+      continue;
+    }
+    const clean = rawKey.replace(/\s+/g, ' ').trim();
+    if (!clean) {
+      continue;
+    }
+    nextExact[clean] = src;
+    const norm = normalizeVoiceKey(clean);
+    if (norm) {
+      nextNorm[norm] = src;
+    }
+    const loose = looseVoiceKey(clean);
+    if (loose && !nextLoose[loose]) {
+      nextLoose[loose] = src;
+    }
+  }
+  mergedVoiceIndex = nextExact;
+  normalizedVoiceIndex = nextNorm;
+  looseVoiceIndex = nextLoose;
+}
+
+rebuildVoiceLookupTables(seedVoiceIndex as Record<string, string>);
 
 function isEnglishLanguage(language?: string): boolean {
   if (!language) {
@@ -123,7 +187,102 @@ function findVoiceClipForText(text: string): string | null {
   if (!clean) {
     return null;
   }
-  return mergedVoiceIndex[clean] || null;
+  if (mergedVoiceIndex[clean]) {
+    return mergedVoiceIndex[clean];
+  }
+  const norm = normalizeVoiceKey(clean);
+  if (norm && normalizedVoiceIndex[norm]) {
+    return normalizedVoiceIndex[norm];
+  }
+  const loose = looseVoiceKey(clean);
+  if (loose && looseVoiceIndex[loose]) {
+    return looseVoiceIndex[loose];
+  }
+  return null;
+}
+
+function findSeedFallbackClip(text: string): string | null {
+  const seed = seedVoiceIndex as Record<string, string>;
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (seed[clean]) {
+    return seed[clean];
+  }
+  const norm = normalizeVoiceKey(clean);
+  for (const [k, v] of Object.entries(seed)) {
+    if (normalizeVoiceKey(k) === norm) {
+      return v;
+    }
+  }
+  return null;
+}
+
+async function fetchAndCacheNeuralClip(text: string): Promise<string | null> {
+  const clean = normalizeVoiceKey(text);
+  if (!clean) {
+    return null;
+  }
+  const rawServerUrl =
+    useSettingsStore.getState().serverUrl || 'https://insadminbak.onrender.com';
+  const baseUrl = rawServerUrl.trim().replace(/\/+$/, '');
+  if (!baseUrl) {
+    return null;
+  }
+
+  try {
+    await RNFS.mkdir(VOICE_CACHE_DIR);
+    const localPath = `${VOICE_CACHE_DIR}/dyn_${simpleTextHash(clean)}.mp3`;
+    if (await RNFS.exists(localPath)) {
+      const existingStat = await RNFS.stat(localPath).catch(() => null);
+      if (existingStat && Number(existingStat.size) > 0) {
+        rebuildVoiceLookupTables({
+          ...mergedVoiceIndex,
+          [clean]: localPath,
+        });
+        return localPath;
+      }
+    }
+
+    const remoteUrl = `${baseUrl}/api/voice/speak?text=${encodeURIComponent(clean)}`;
+    const dl = RNFS.downloadFile({
+      fromUrl: remoteUrl,
+      toFile: localPath,
+      connectionTimeout: 5000,
+      readTimeout: 12000,
+      headers: {
+        'ngrok-skip-browser-warning': '1',
+      },
+    });
+    const res = await dl.promise;
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      const stat = await RNFS.stat(localPath).catch(() => null);
+      if (stat && Number(stat.size) > 0) {
+        const updatedMap = {
+          ...mergedVoiceIndex,
+          [clean]: localPath,
+        };
+        rebuildVoiceLookupTables(updatedMap);
+        try {
+          let persisted: Record<string, string> = {};
+          if (await RNFS.exists(VOICE_CACHE_INDEX_PATH)) {
+            const rawIdx = await RNFS.readFile(VOICE_CACHE_INDEX_PATH, 'utf8');
+            persisted = JSON.parse(rawIdx) as Record<string, string>;
+          }
+          persisted[clean] = localPath;
+          await RNFS.writeFile(
+            VOICE_CACHE_INDEX_PATH,
+            JSON.stringify(persisted),
+            'utf8',
+          );
+        } catch {
+          // Ignore non-fatal cache index write failure
+        }
+        return localPath;
+      }
+    }
+  } catch {
+    // Offline or timeout — caller decides fallback
+  }
+  return null;
 }
 
 async function loadVoiceIndexFromDisk(): Promise<void> {
@@ -136,15 +295,26 @@ async function loadVoiceIndexFromDisk(): Promise<void> {
       const raw = await RNFS.readFile(VOICE_CACHE_INDEX_PATH, 'utf8');
       const parsed = JSON.parse(raw) as Record<string, unknown>;
       for (const [k, v] of Object.entries(parsed)) {
-        if (typeof v === 'string' && v.trim().length > 0) {
+        if (typeof v !== 'string' || v.trim().length === 0) {
+          continue;
+        }
+        if (v.startsWith('asset://')) {
           nextIndex[k] = v;
+          continue;
+        }
+        const fileExists = await RNFS.exists(v).catch(() => false);
+        if (fileExists) {
+          const stat = await RNFS.stat(v).catch(() => null);
+          if (stat && Number(stat.size) > 0) {
+            nextIndex[k] = v;
+          }
         }
       }
     }
   } catch {
     // Keep bundled seed voice index if synced index is unreadable
   }
-  mergedVoiceIndex = nextIndex;
+  rebuildVoiceLookupTables(nextIndex);
 }
 
 let activeVoiceLabel = 'Neerja Neural · Indian Lady (en-IN Offline)';
@@ -374,6 +544,51 @@ async function applyPreferredVoice(language?: string): Promise<string> {
   return activeVoiceLabel;
 }
 
+function speakWithNativeFallback(chunkText: string) {
+  activePlaybackMode = 'native';
+  try {
+    ttsNative.speak(chunkText);
+  } catch {
+    useTtsStore.getState().setStatus('stopped');
+  }
+}
+
+function playOfflineClipOrFallback(
+  clipSource: string,
+  chunkText: string,
+  generation: number,
+  speedRate: number,
+) {
+  if (!OfflineAudioPlayer) {
+    speakWithNativeFallback(chunkText);
+    return;
+  }
+  activePlaybackMode = 'offline_mp3';
+  OfflineAudioPlayer.playSource(clipSource, speedRate).catch(() => {
+    if (
+      generation !== playbackGeneration ||
+      useTtsStore.getState().status !== 'playing'
+    ) {
+      return;
+    }
+    const seedAlt = !clipSource.startsWith('asset://')
+      ? findSeedFallbackClip(chunkText)
+      : null;
+    if (seedAlt && OfflineAudioPlayer) {
+      OfflineAudioPlayer.playSource(seedAlt, speedRate).catch(() => {
+        if (
+          generation === playbackGeneration &&
+          useTtsStore.getState().status === 'playing'
+        ) {
+          speakWithNativeFallback(chunkText);
+        }
+      });
+      return;
+    }
+    speakWithNativeFallback(chunkText);
+  });
+}
+
 function speakCurrentChunk(generation: number) {
   if (generation !== playbackGeneration) {
     return;
@@ -391,39 +606,62 @@ function speakCurrentChunk(generation: number) {
   store.setSentenceProgress(chunkIndex + 1, chunkQueue.length, false, 0);
 
   if (shouldUseNeuralIndianVoice(activeLanguage)) {
+    const speedRate = Math.max(
+      0.6,
+      Math.min(1.6, (store.speechRate || 0.5) * 2.0),
+    );
     const clipSource = findVoiceClipForText(chunk.text);
     if (clipSource && OfflineAudioPlayer) {
-      activePlaybackMode = 'offline_mp3';
-      const speedRate = Math.max(
-        0.6,
-        Math.min(1.6, (store.speechRate || 0.5) * 2.0),
-      );
-      OfflineAudioPlayer.playSource(clipSource, speedRate).catch(() => {
+      playOfflineClipOrFallback(clipSource, chunk.text, generation, speedRate);
+      return;
+    }
+
+    activePlaybackMode = 'offline_mp3';
+    fetchAndCacheNeuralClip(chunk.text)
+      .then(fetchedSource => {
+        if (
+          generation !== playbackGeneration ||
+          useTtsStore.getState().status !== 'playing'
+        ) {
+          return;
+        }
+        if (fetchedSource) {
+          playOfflineClipOrFallback(
+            fetchedSource,
+            chunk.text,
+            generation,
+            speedRate,
+          );
+        } else {
+          speakWithNativeFallback(chunk.text);
+        }
+      })
+      .catch(() => {
         if (
           generation === playbackGeneration &&
           useTtsStore.getState().status === 'playing'
         ) {
-          activePlaybackMode = 'native';
-          try {
-            ttsNative.speak(chunk.text);
-          } catch {
-            store.setStatus('stopped');
-          }
+          speakWithNativeFallback(chunk.text);
         }
       });
-      return;
-    }
+    return;
   }
 
-  activePlaybackMode = 'native';
-  try {
-    ttsNative.speak(chunk.text);
-  } catch {
-    store.setStatus('stopped');
-  }
+  speakWithNativeFallback(chunk.text);
 }
 
-const handleTtsStart = () => {
+const handleNativeTtsStart = () => {
+  if (activePlaybackMode !== 'native') {
+    return;
+  }
+  nativePaused = false;
+  useTtsStore.getState().setStatus('playing');
+};
+
+const handleOfflineAudioStart = () => {
+  if (activePlaybackMode !== 'offline_mp3') {
+    return;
+  }
   nativePaused = false;
   useTtsStore.getState().setStatus('playing');
 };
@@ -503,11 +741,30 @@ const handleTtsFinish = () => {
   }
 };
 
+const handleNativeTtsFinish = () => {
+  if (activePlaybackMode !== 'native') {
+    return;
+  }
+  handleTtsFinish();
+};
+
+const handleOfflineAudioFinish = () => {
+  if (activePlaybackMode !== 'offline_mp3') {
+    return;
+  }
+  handleTtsFinish();
+};
+
 const handleTtsCancel = () => {
-  nativePaused = false;
+  if (activePlaybackMode === 'native') {
+    nativePaused = false;
+  }
 };
 
 const handleTtsError = () => {
+  if (activePlaybackMode !== 'native') {
+    return;
+  }
   clearPauseTimer();
   nativePaused = false;
   useTtsStore.getState().setStatus('stopped');
@@ -516,25 +773,39 @@ const handleTtsError = () => {
 };
 
 const handleOfflineAudioError = () => {
+  if (activePlaybackMode !== 'offline_mp3') {
+    return;
+  }
   const store = useTtsStore.getState();
   const chunk = chunkQueue[chunkIndex];
-  if (
-    activePlaybackMode === 'offline_mp3' &&
-    store.status === 'playing' &&
-    chunk
-  ) {
-    activePlaybackMode = 'native';
-    try {
-      ttsNative.speak(chunk.text);
+  if (store.status === 'playing' && chunk) {
+    const seedAlt = findSeedFallbackClip(chunk.text);
+    if (seedAlt && OfflineAudioPlayer) {
+      const speedRate = Math.max(
+        0.6,
+        Math.min(1.6, (store.speechRate || 0.5) * 2.0),
+      );
+      OfflineAudioPlayer.playSource(seedAlt, speedRate).catch(() => {
+        if (useTtsStore.getState().status === 'playing') {
+          speakWithNativeFallback(chunk.text);
+        }
+      });
       return;
-    } catch {
-      // Fall through to stopped state below
     }
+    speakWithNativeFallback(chunk.text);
+    return;
   }
-  handleTtsError();
+  clearPauseTimer();
+  nativePaused = false;
+  store.setStatus('stopped');
+  store.setCurrentChunkText('');
+  store.setSentenceProgress(0, 0, false, 0);
 };
 
 const handleTtsProgress = (_event: Record<string, unknown>) => {
+  if (activePlaybackMode !== 'native') {
+    return;
+  }
   if (useTtsStore.getState().status !== 'playing') {
     useTtsStore.getState().setStatus('playing');
   }
@@ -552,6 +823,28 @@ function registerListener(
   });
 }
 
+function attachPlaybackListeners(): void {
+  if (eventSubscriptions.length === 0) {
+    registerListener('tts-start', handleNativeTtsStart);
+    registerListener('tts-finish', handleNativeTtsFinish);
+    registerListener('tts-cancel', handleTtsCancel);
+    registerListener('tts-error', handleTtsError);
+    registerListener('tts-progress', handleTtsProgress);
+  }
+  if (
+    offlineAudioSubs.length === 0 &&
+    OfflineAudioPlayer &&
+    NativeModules.OfflineAudioPlayer
+  ) {
+    const emitter = new NativeEventEmitter(NativeModules.OfflineAudioPlayer);
+    offlineAudioSubs = [
+      emitter.addListener('offline-audio-start', handleOfflineAudioStart),
+      emitter.addListener('offline-audio-finish', handleOfflineAudioFinish),
+      emitter.addListener('offline-audio-error', handleOfflineAudioError),
+    ];
+  }
+}
+
 export const ttsService = {
   async reloadVoiceIndex(): Promise<void> {
     await loadVoiceIndexFromDisk();
@@ -560,6 +853,7 @@ export const ttsService = {
 
   async init(): Promise<void> {
     if (initialized) {
+      attachPlaybackListeners();
       return;
     }
 
@@ -586,20 +880,7 @@ export const ttsService = {
     }
 
     this.removeListeners();
-    registerListener('tts-start', handleTtsStart);
-    registerListener('tts-finish', handleTtsFinish);
-    registerListener('tts-cancel', handleTtsCancel);
-    registerListener('tts-error', handleTtsError);
-    registerListener('tts-progress', handleTtsProgress);
-
-    if (OfflineAudioPlayer && NativeModules.OfflineAudioPlayer) {
-      const emitter = new NativeEventEmitter(NativeModules.OfflineAudioPlayer);
-      offlineAudioSubs = [
-        emitter.addListener('offline-audio-start', handleTtsStart),
-        emitter.addListener('offline-audio-finish', handleTtsFinish),
-        emitter.addListener('offline-audio-error', handleOfflineAudioError),
-      ];
-    }
+    attachPlaybackListeners();
 
     initialized = true;
   },
@@ -608,6 +889,11 @@ export const ttsService = {
     const chunks = parseScriptToChunks(text);
     if (chunks.length === 0) {
       return;
+    }
+
+    attachPlaybackListeners();
+    if (!initialized) {
+      loadVoiceIndexFromDisk().catch(() => undefined);
     }
 
     playbackGeneration += 1;
@@ -677,6 +963,7 @@ export const ttsService = {
   },
 
   resume(): void {
+    attachPlaybackListeners();
     const store = useTtsStore.getState();
     if (activePlaybackMode === 'offline_mp3' && nativePaused && OfflineAudioPlayer) {
       nativePaused = false;

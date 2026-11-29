@@ -17,6 +17,7 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
   private var currentGeneration: Long = 0
   private var pendingPause: Boolean = false
   private var isPrepared: Boolean = false
+  private var targetSpeed: Float = 1.0f
 
   override fun getName(): String = "OfflineAudioPlayer"
 
@@ -82,6 +83,7 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
         }
 
         val normalizedSpeed = rate.toFloat().coerceIn(0.6f, 1.6f)
+        targetSpeed = normalizedSpeed
 
         player.setOnPreparedListener { mp ->
           synchronized(lock) {
@@ -89,13 +91,18 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
               return@setOnPreparedListener
             }
             isPrepared = true
-            try {
-              val params = PlaybackParams().setSpeed(normalizedSpeed)
-              mp.playbackParams = params
-            } catch (_: Exception) {
-            }
             if (!pendingPause) {
-              mp.start()
+              try {
+                val params = PlaybackParams().setSpeed(targetSpeed)
+                mp.playbackParams = params
+              } catch (_: Exception) {
+              }
+              try {
+                if (!mp.isPlaying) {
+                  mp.start()
+                }
+              } catch (_: Exception) {
+              }
               emitEvent("offline-audio-start")
             }
           }
@@ -156,7 +163,14 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
         pendingPause = false
         val player = mediaPlayer
         if (player != null && isPrepared && !player.isPlaying) {
-          player.start()
+          try {
+            val params = PlaybackParams().setSpeed(targetSpeed)
+            player.playbackParams = params
+          } catch (_: Exception) {
+          }
+          if (!player.isPlaying) {
+            player.start()
+          }
           emitEvent("offline-audio-start")
           promise.resolve(true)
         } else if (player != null && !isPrepared) {
@@ -185,9 +199,10 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
   fun setRate(rate: Double, promise: Promise) {
     synchronized(lock) {
       try {
+        val speed = rate.toFloat().coerceIn(0.6f, 1.6f)
+        targetSpeed = speed
         val player = mediaPlayer
-        if (player != null) {
-          val speed = rate.toFloat().coerceIn(0.6f, 1.6f)
+        if (player != null && isPrepared && player.isPlaying) {
           player.playbackParams = PlaybackParams().setSpeed(speed)
         }
         promise.resolve(true)

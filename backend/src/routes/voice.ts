@@ -1,7 +1,69 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import { VoiceClip } from '../db/models/VoiceClip';
+import {
+  INDIAN_FEMALE_VOICE,
+  synthesizeSentenceMp3,
+  voiceHashForSentence,
+} from '../services/voiceSynthService';
 
 const router = Router();
+
+router.get('/speak', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const rawText = typeof req.query.text === 'string' ? req.query.text : '';
+    const clean = rawText.replace(/\s+/g, ' ').trim();
+    if (!clean) {
+      res.status(400).json({ error: 'text query parameter is required' });
+      return;
+    }
+    if (clean.length > 1000) {
+      res.status(400).json({ error: 'text is too long' });
+      return;
+    }
+
+    const hash = voiceHashForSentence(clean);
+    const existing = await VoiceClip.findById(hash)
+      .select('+data +mimeType')
+      .lean();
+
+    if (existing && existing.data) {
+      const rawData = existing.data as unknown;
+      const existingBuf = Buffer.isBuffer(rawData)
+        ? rawData
+        : Buffer.from(
+            (rawData as { buffer?: Uint8Array }).buffer ||
+              (rawData as Uint8Array)
+          );
+      if (existingBuf.length > 0) {
+        res.setHeader('Content-Type', existing.mimeType || 'audio/mpeg');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.send(existingBuf);
+        return;
+      }
+    }
+
+    const mp3Buffer = await synthesizeSentenceMp3(clean);
+    await VoiceClip.updateOne(
+      { _id: hash },
+      {
+        $setOnInsert: {
+          text: clean,
+          voice: INDIAN_FEMALE_VOICE,
+          mimeType: 'audio/mpeg',
+          data: mp3Buffer,
+          createdAt: new Date(),
+        },
+      },
+      { upsert: true }
+    );
+
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(mp3Buffer);
+  } catch (error) {
+    next(error);
+  }
+});
 
 router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
