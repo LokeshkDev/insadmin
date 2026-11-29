@@ -240,18 +240,82 @@
           <h3 style="margin:0">Aircraft Locations</h3>
           <button class="btn" onclick="openAddLocationModal()">+ Add Location</button>
         </div>
+        <div style="text-align:center;margin-bottom:12px">
+          <svg id="sidebarJetMap" width="180" height="300" viewBox="0 0 300 500"
+               style="background:#0B1F3A;border:1px solid var(--border);border-radius:12px;cursor:pointer">
+            <line x1="150" y1="14" x2="150" y2="486" stroke="rgba(255,255,255,0.12)" stroke-width="1" stroke-dasharray="4,6" />
+            <g id="jetRegion_nose" onclick="selectLocation('nose')" style="cursor:pointer">
+              <path d="M 150 22 C 162 24, 171 48, 173 82 L 127 82 C 129 48, 138 24, 150 22 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+              <circle cx="150" cy="52" r="13" fill="#1E293B" stroke="#FFFFFF" stroke-width="1.5" />
+              <text x="150" y="55" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">NOS</text>
+            </g>
+            <g id="jetRegion_cockpit" onclick="selectLocation('cockpit')" style="cursor:pointer">
+              <path d="M 127 82 L 173 82 C 176 105, 176 128, 175 148 L 125 148 C 124 128, 124 105, 127 82 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+              <circle cx="150" cy="118" r="13" fill="#1E293B" stroke="#FFFFFF" stroke-width="1.5" />
+              <text x="150" y="121" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">CPT</text>
+            </g>
+            <g id="jetRegion_wingPort" onclick="selectLocation('wingPort')" style="cursor:pointer">
+              <path d="M 125 150 L 14 234 L 14 256 L 44 252 L 125 242 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+              <circle cx="66" cy="204" r="13" fill="#1E293B" stroke="#FFFFFF" stroke-width="1.5" />
+              <text x="66" y="207" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">PRT</text>
+            </g>
+            <g id="jetRegion_wingStbd" onclick="selectLocation('wingStbd')" style="cursor:pointer">
+              <path d="M 175 150 L 286 234 L 286 256 L 256 252 L 175 242 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+              <circle cx="234" cy="204" r="13" fill="#1E293B" stroke="#FFFFFF" stroke-width="1.5" />
+              <text x="234" y="207" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">STB</text>
+            </g>
+            <g id="jetRegion_fuselage" onclick="selectLocation('fuselage')" style="cursor:pointer">
+              <path d="M 125 148 L 175 148 L 175 338 C 175 358, 170 374, 165 386 L 135 386 C 130 374, 125 358, 125 338 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+              <circle cx="150" cy="272" r="13" fill="#1E293B" stroke="#FFFFFF" stroke-width="1.5" />
+              <text x="150" y="275" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">FUS</text>
+            </g>
+            <g id="jetRegion_tail" onclick="selectLocation('tail')" style="cursor:pointer">
+              <path d="M 135 386 L 165 386 L 156 468 C 154 476, 146 476, 144 468 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+              <path d="M 139 412 L 80 456 L 80 468 L 143 450 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+              <path d="M 161 412 L 220 456 L 220 468 L 157 450 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+              <circle cx="150" cy="432" r="13" fill="#1E293B" stroke="#FFFFFF" stroke-width="1.5" />
+              <text x="150" y="435" fill="#FFFFFF" font-size="7.5" font-weight="700" text-anchor="middle">TAIL</text>
+            </g>
+            <g id="sidebarCustomPinsLayer"></g>
+          </svg>
+          <div class="muted" style="font-size:11px;margin-top:4px">Click any station or pin on the jet to edit</div>
+        </div>
         <div id="locationsList"></div>
       </div>
       <div>
         <div class="card">
           <div class="row">
             <h3 style="margin:0" id="selectedLocHeading">Select a Location</h3>
-            <button class="btn btn-green" onclick="saveLocation()">Save Location Info</button>
+            <div class="row">
+              <button class="btn btn-red hidden" id="deleteLocationBtn" onclick="deleteSelectedLocation()">Delete Location</button>
+              <button class="btn btn-green" onclick="saveLocation()">Save Location Info</button>
+            </div>
           </div>
-          <label>Location Title</label>
-          <input id="locTitle" />
-          <label>Short Introduction</label>
-          <textarea id="locIntro"></textarea>
+          <div class="row" style="align-items:flex-start;margin-top:6px">
+            <div style="flex:2;min-width:220px">
+              <label>Location Title</label>
+              <input id="locTitle" />
+              <label>Short Introduction</label>
+              <textarea id="locIntro"></textarea>
+              <label>Display Order</label>
+              <input id="locOrder" type="number" min="1" value="1" />
+            </div>
+            <div id="editPinWrap" class="hidden" style="text-align:center;min-width:150px">
+              <label style="text-align:center">Jet Pin Position (click to move)</label>
+              <svg id="editLocJetSvg" width="120" height="200" viewBox="0 0 300 500"
+                   style="background:#0B1F3A;border:1px solid var(--border);border-radius:10px;cursor:crosshair"
+                   onclick="moveSelectedLocationPin(event)">
+                <path d="M 150 22 C 164 24, 174 52, 175 96 L 175 348 C 175 372, 168 394, 158 468 C 154 476, 146 476, 142 468 C 132 394, 125 372, 125 348 L 125 96 C 126 52, 136 22, 150 22 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+                <path d="M 125 150 L 14 234 L 14 256 L 44 252 L 125 242 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+                <path d="M 175 150 L 286 234 L 286 256 L 256 252 L 175 242 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+                <path d="M 139 412 L 80 456 L 80 468 L 143 450 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+                <path d="M 161 412 L 220 456 L 220 468 L 157 450 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+                <circle id="editLocPinRing" cx="-50" cy="-50" r="18" fill="rgba(245,158,11,0.3)" stroke="#F59E0B" stroke-width="2.5" />
+                <circle id="editLocPinDot" cx="-50" cy="-50" r="9" fill="#F59E0B" stroke="#FFFFFF" stroke-width="2.5" />
+              </svg>
+              <div id="editLocCoordHint" class="muted" style="font-size:11px;color:var(--amber)">Not pinned</div>
+            </div>
+          </div>
         </div>
 
         <div class="card">
@@ -270,6 +334,12 @@
         <h3 style="margin:0">Upload & Manage Exhibit Images</h3>
       </div>
       <div class="row" style="margin-top:14px;align-items:flex-end">
+        <div style="flex:1;min-width:180px">
+          <label>Filter by Location</label>
+          <select id="imgLocationFilter" onchange="filterImageInfoPoints()">
+            <option value="">All Locations</option>
+          </select>
+        </div>
         <div style="flex:1;min-width:220px">
           <label>Target Info Point</label>
           <select id="imgInfoPointSelect" onchange="loadImagesForSelected()"></select>
@@ -492,14 +562,18 @@
       window.location.replace('/admin/login?api=' + encodeURIComponent(apiBase));
     }
 
+    const BUILTIN_LOC_IDS = ['cockpit', 'nose', 'wingPort', 'wingStbd', 'fuselage', 'tail'];
     let locations = [];
     let allInfoPointsCache = [];
+    let allSectionsCache = [];
     let selectedLocationId = 'cockpit';
     let sectionsCache = [];
     let pointsCacheBySection = {};
     let imagesCache = [];
     let pickedMapX = null;
     let pickedMapY = null;
+    let editMapX = null;
+    let editMapY = null;
 
     // Modal context
     let editingSectionId = null;
@@ -612,11 +686,18 @@
       list.innerHTML = '';
       const guidSel = document.getElementById('guidLocationSelect');
       guidSel.innerHTML = '';
+      const guidTargetSel = document.getElementById('newGuidTarget');
+      const prevTarget = guidTargetSel ? guidTargetSel.value : '';
+      if (guidTargetSel) guidTargetSel.innerHTML = '';
 
       locations.forEach(loc => {
+        const isCustom = !BUILTIN_LOC_IDS.includes(loc._id);
         const div = document.createElement('div');
         div.className = 'list-item' + (loc._id === selectedLocationId ? ' active' : '');
-        div.innerHTML = `<strong>${loc.displayOrder}. ${loc.title}</strong><div class="muted">${loc._id}</div>`;
+        const pinTag = isCustom && typeof loc.mapX === 'number'
+          ? ` · 📍 (${Math.round(loc.mapX)}, ${Math.round(loc.mapY)})`
+          : isCustom ? ' · custom' : '';
+        div.innerHTML = `<strong>${loc.displayOrder}. ${loc.title}</strong><div class="muted">${loc._id}${pinTag}</div>`;
         div.onclick = () => selectLocation(loc._id);
         list.appendChild(div);
 
@@ -624,38 +705,168 @@
         opt.value = loc._id;
         opt.textContent = loc.title;
         guidSel.appendChild(opt);
+
+        if (guidTargetSel) {
+          const tOpt = document.createElement('option');
+          tOpt.value = loc._id;
+          tOpt.textContent = loc.title;
+          if (loc._id === prevTarget) tOpt.selected = true;
+          guidTargetSel.appendChild(tOpt);
+        }
       });
 
-      selectLocation(selectedLocationId || locations[0]?._id);
+      renderSidebarJetMap();
+      const validSelection = locations.some(l => l._id === selectedLocationId)
+        ? selectedLocationId
+        : locations[0]?._id;
+      await selectLocation(validSelection);
+    }
+
+    function renderSidebarJetMap() {
+      BUILTIN_LOC_IDS.forEach(id => {
+        const g = document.getElementById('jetRegion_' + id);
+        if (!g) return;
+        const active = id === selectedLocationId;
+        g.querySelectorAll('path').forEach(p => {
+          p.setAttribute('fill', active ? 'rgba(245, 158, 11, 0.55)' : 'rgba(59, 130, 246, 0.25)');
+          p.setAttribute('stroke', active ? '#F59E0B' : '#60A5FA');
+          p.setAttribute('stroke-width', active ? '3.5' : '1.8');
+        });
+        g.querySelectorAll('circle').forEach(c => {
+          c.setAttribute('fill', active ? '#D97706' : '#1E293B');
+          c.setAttribute('r', active ? '16' : '13');
+          c.setAttribute('stroke-width', active ? '2.5' : '1.5');
+        });
+      });
+
+      const customLayer = document.getElementById('sidebarCustomPinsLayer');
+      if (!customLayer) return;
+      customLayer.innerHTML = '';
+      locations
+        .filter(l => !BUILTIN_LOC_IDS.includes(l._id) && typeof l.mapX === 'number' && typeof l.mapY === 'number')
+        .forEach(loc => {
+          const active = loc._id === selectedLocationId;
+          const ns = 'http://www.w3.org/2000/svg';
+          const g = document.createElementNS(ns, 'g');
+          g.style.cursor = 'pointer';
+          g.onclick = () => selectLocation(loc._id);
+
+          if (active) {
+            const ring = document.createElementNS(ns, 'circle');
+            ring.setAttribute('cx', loc.mapX);
+            ring.setAttribute('cy', loc.mapY);
+            ring.setAttribute('r', '22');
+            ring.setAttribute('fill', 'rgba(245, 158, 11, 0.28)');
+            ring.setAttribute('stroke', '#F59E0B');
+            ring.setAttribute('stroke-width', '2.5');
+            g.appendChild(ring);
+          }
+
+          const dot = document.createElementNS(ns, 'circle');
+          dot.setAttribute('cx', loc.mapX);
+          dot.setAttribute('cy', loc.mapY);
+          dot.setAttribute('r', active ? '14' : '11');
+          dot.setAttribute('fill', active ? '#D97706' : '#0B3D91');
+          dot.setAttribute('stroke', '#FFFFFF');
+          dot.setAttribute('stroke-width', active ? '2.5' : '1.5');
+          g.appendChild(dot);
+
+          const txt = document.createElementNS(ns, 'text');
+          txt.setAttribute('x', loc.mapX);
+          txt.setAttribute('y', Number(loc.mapY) + 3);
+          txt.setAttribute('fill', '#FFFFFF');
+          txt.setAttribute('font-size', '7.5');
+          txt.setAttribute('font-weight', '700');
+          txt.setAttribute('text-anchor', 'middle');
+          txt.textContent = (loc.title || '').slice(0, 3).toUpperCase();
+          g.appendChild(txt);
+
+          customLayer.appendChild(g);
+        });
     }
 
     async function selectLocation(locId) {
+      if (!locId) return;
       selectedLocationId = locId;
       document.querySelectorAll('#locationsList .list-item').forEach((el, idx) => {
         el.classList.toggle('active', locations[idx]?._id === locId);
       });
+      renderSidebarJetMap();
+
       const loc = locations.find(l => l._id === locId);
+      const isCustom = !BUILTIN_LOC_IDS.includes(locId);
+      document.getElementById('deleteLocationBtn').classList.toggle('hidden', !isCustom);
+      document.getElementById('editPinWrap').classList.toggle('hidden', !isCustom);
+
       if (loc) {
         document.getElementById('selectedLocHeading').textContent = loc.title;
         document.getElementById('locTitle').value = loc.title || '';
         document.getElementById('locIntro').value = loc.shortIntro || '';
+        document.getElementById('locOrder').value = loc.displayOrder || 1;
+        editMapX = typeof loc.mapX === 'number' ? loc.mapX : null;
+        editMapY = typeof loc.mapY === 'number' ? loc.mapY : null;
+        document.getElementById('editLocPinRing').setAttribute('cx', editMapX !== null ? editMapX : '-50');
+        document.getElementById('editLocPinRing').setAttribute('cy', editMapY !== null ? editMapY : '-50');
+        document.getElementById('editLocPinDot').setAttribute('cx', editMapX !== null ? editMapX : '-50');
+        document.getElementById('editLocPinDot').setAttribute('cy', editMapY !== null ? editMapY : '-50');
+        document.getElementById('editLocCoordHint').textContent = editMapX !== null
+          ? `Pinned (${Math.round(editMapX)}, ${Math.round(editMapY)})`
+          : 'Click aircraft to pin';
       }
       await loadSections();
     }
 
+    function moveSelectedLocationPin(evt) {
+      const svg = document.getElementById('editLocJetSvg');
+      const rect = svg.getBoundingClientRect();
+      const x = Math.round((((evt.clientX - rect.left) / rect.width) * 300) * 10) / 10;
+      const y = Math.round((((evt.clientY - rect.top) / rect.height) * 500) * 10) / 10;
+      editMapX = Math.max(0, Math.min(300, x));
+      editMapY = Math.max(0, Math.min(500, y));
+      document.getElementById('editLocPinRing').setAttribute('cx', editMapX);
+      document.getElementById('editLocPinRing').setAttribute('cy', editMapY);
+      document.getElementById('editLocPinDot').setAttribute('cx', editMapX);
+      document.getElementById('editLocPinDot').setAttribute('cy', editMapY);
+      document.getElementById('editLocCoordHint').textContent = `Pinned (${Math.round(editMapX)}, ${Math.round(editMapY)})`;
+    }
+
     async function saveLocation() {
+      const isCustom = !BUILTIN_LOC_IDS.includes(selectedLocationId);
+      const displayOrder = parseInt(document.getElementById('locOrder').value, 10) || 1;
+      const body = {
+        title: document.getElementById('locTitle').value.trim(),
+        shortIntro: document.getElementById('locIntro').value.trim(),
+        displayOrder
+      };
+      if (isCustom) {
+        body.mapX = editMapX;
+        body.mapY = editMapY;
+      }
       try {
         await api('/api/locations/' + selectedLocationId, {
           method: 'PUT',
           headers: headers(),
-          body: JSON.stringify({
-            title: document.getElementById('locTitle').value.trim(),
-            shortIntro: document.getElementById('locIntro').value.trim()
-          })
+          body: JSON.stringify(body)
         });
         notice('Location updated! Click "Publish Update for Tablets" when ready.');
         await loadLocations();
       } catch (e) { notice(e.message, false); }
+    }
+
+    function deleteSelectedLocation() {
+      const loc = locations.find(l => l._id === selectedLocationId);
+      openConfirmModal(
+        'Delete Custom Location',
+        `Delete "${loc ? loc.title : selectedLocationId}" and all of its sections & info points?`,
+        async () => {
+          try {
+            await api('/api/locations/' + selectedLocationId, { method: 'DELETE', headers: headers() });
+            selectedLocationId = 'cockpit';
+            notice('Custom location deleted.');
+            await loadLocations();
+          } catch (e) { notice(e.message, false); }
+        }
+      );
     }
 
     function openAddLocationModal() {
@@ -881,14 +1092,50 @@
     async function loadImageInfoPoints() {
       const bundle = await api('/api/sync/bundle');
       allInfoPointsCache = bundle.infoPoints || [];
+      allSectionsCache = bundle.sections || [];
+      const locFilter = document.getElementById('imgLocationFilter');
+      if (locFilter) {
+        const prevLoc = locFilter.value;
+        locFilter.innerHTML = '<option value="">All Locations</option>';
+        locations.forEach(loc => {
+          const opt = document.createElement('option');
+          opt.value = loc._id;
+          opt.textContent = loc.title;
+          if (loc._id === prevLoc) opt.selected = true;
+          locFilter.appendChild(opt);
+        });
+      }
+      await filterImageInfoPoints();
+    }
+
+    async function filterImageInfoPoints() {
+      const locFilter = document.getElementById('imgLocationFilter');
+      const targetLocId = locFilter ? locFilter.value : '';
       const sel = document.getElementById('imgInfoPointSelect');
+      const prevIp = sel.value;
       sel.innerHTML = '';
-      allInfoPointsCache.forEach(ip => {
+
+      const filtered = allInfoPointsCache.filter(ip => {
+        if (!targetLocId) return true;
+        const sec = allSectionsCache.find(s => s._id === ip.sectionId);
+        return sec && sec.locationId === targetLocId;
+      });
+
+      filtered.forEach(ip => {
+        const sec = allSectionsCache.find(s => s._id === ip.sectionId);
+        const loc = sec ? locations.find(l => l._id === sec.locationId) : null;
+        const prefix = [loc?.title, sec?.title].filter(Boolean).join(' › ');
         const opt = document.createElement('option');
         opt.value = ip._id;
-        opt.textContent = ip.title;
+        opt.textContent = prefix ? `${prefix} › ${ip.title}` : ip.title;
+        if (ip._id === prevIp) opt.selected = true;
         sel.appendChild(opt);
       });
+
+      if (filtered.length === 0) {
+        document.getElementById('imagesGrid').innerHTML = '<p class="muted">No topics found for this location yet.</p>';
+        return;
+      }
       await loadImagesForSelected();
     }
 

@@ -1,7 +1,12 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
+import { GuidanceStep } from '../db/models/GuidanceStep';
+import { Image } from '../db/models/Image';
+import { InfoPoint } from '../db/models/InfoPoint';
 import { Location } from '../db/models/Location';
+import { Section } from '../db/models/Section';
 import { verifyToken } from '../middleware/auth';
+import { LOCATION_IDS } from '../types';
 
 const router = Router();
 
@@ -143,5 +148,47 @@ async function handleUpdateLocation(
 
 router.put('/:id', verifyToken, handleUpdateLocation);
 router.patch('/:id', verifyToken, handleUpdateLocation);
+
+router.delete(
+  '/:id',
+  verifyToken,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const targetId = req.params.id;
+      if ((LOCATION_IDS as readonly string[]).includes(targetId)) {
+        res.status(400).json({
+          error: 'Built-in aircraft stations cannot be deleted.',
+        });
+        return;
+      }
+
+      const loc = await Location.findById(targetId);
+      if (!loc) {
+        res.status(404).json({ error: 'Location not found' });
+        return;
+      }
+
+      const sections = await Section.find({ locationId: targetId }).lean();
+      const secIds = sections.map((s) => s._id);
+      if (secIds.length > 0) {
+        const points = await InfoPoint.find({
+          sectionId: { $in: secIds },
+        }).lean();
+        const ipIds = points.map((p) => p._id);
+        if (ipIds.length > 0) {
+          await Image.deleteMany({ infoPointId: { $in: ipIds } });
+          await InfoPoint.deleteMany({ _id: { $in: ipIds } });
+        }
+        await Section.deleteMany({ _id: { $in: secIds } });
+      }
+      await GuidanceStep.deleteMany({ locationId: targetId });
+      await Location.deleteOne({ _id: targetId });
+
+      res.json({ message: 'Location deleted', id: targetId });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 export default router;
