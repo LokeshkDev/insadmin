@@ -1,6 +1,7 @@
 import React, {useEffect, useRef} from 'react';
 import {
   Animated,
+  Image,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -9,6 +10,8 @@ import {
 import {colors} from '../../theme/colors';
 import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
+
+const RAJALI_CREST = require('../../assets/ins-rajali.png');
 
 export interface HeaderProps {
   locationTitle: string;
@@ -75,10 +78,16 @@ const Header: React.FC<HeaderProps> = ({
           onLongPress={onAdminLongPress}
           delayLongPress={1000}
           activeOpacity={0.8}
+          style={styles.brandRow}
           accessibilityRole="button"
           accessibilityLabel="Navy Aircraft Museum branding. Long press or tap 5 times for admin access.">
+          <Image
+            source={RAJALI_CREST}
+            style={styles.brandLogo}
+            resizeMode="contain"
+          />
           <Text style={styles.brandText} numberOfLines={1}>
-            ⚓ INS RAJALI · NAVY MUSEUM
+            INS RAJALI · NAVY MUSEUM
           </Text>
         </TouchableOpacity>
       </View>
@@ -126,6 +135,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-start',
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  brandLogo: {
+    width: 30,
+    height: 30,
   },
   brandText: {
     color: colors.accent,

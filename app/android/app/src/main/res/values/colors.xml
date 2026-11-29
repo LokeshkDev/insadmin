@@ -4,4 +4,5 @@
     <color name="navy_dark">#0B3D91</color>
     <color name="accent_blue">#0B3D91</color>
     <color name="surface">#FFFFFF</color>
+    <color name="ic_launcher_background">#FFFFFF</color>
 </resources>
