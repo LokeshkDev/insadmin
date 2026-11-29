@@ -11,6 +11,7 @@ export interface TtsState {
   totalSentences: number;
   isBetweenSentences: boolean;
   activePauseMs: number;
+  currentChunkText: string;
   setStatus: (status: TtsStatus) => void;
   setCurrentText: (text: string) => void;
   setCurrentInfoPointId: (infoPointId: string | null) => void;
@@ -21,6 +22,7 @@ export interface TtsState {
     betweenSentences: boolean,
     activePauseMs?: number,
   ) => void;
+  setCurrentChunkText: (text: string) => void;
 }
 
 export const useTtsStore = create<TtsState>(set => ({
@@ -32,6 +34,7 @@ export const useTtsStore = create<TtsState>(set => ({
   totalSentences: 0,
   isBetweenSentences: false,
   activePauseMs: 0,
+  currentChunkText: '',
   setStatus: status => set({status}),
   setCurrentText: currentText => set({currentText}),
   setCurrentInfoPointId: currentInfoPointId => set({currentInfoPointId}),
@@ -48,6 +51,7 @@ export const useTtsStore = create<TtsState>(set => ({
       isBetweenSentences,
       activePauseMs,
     }),
+  setCurrentChunkText: currentChunkText => set({currentChunkText}),
 }));
 
 export const ttsStore = useTtsStore;

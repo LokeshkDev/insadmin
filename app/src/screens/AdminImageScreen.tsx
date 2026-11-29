@@ -22,12 +22,21 @@ import {
   getImages,
   upsertImage,
 } from '../services/db/realmQueries';
-import {ImageItem, InfoPoint} from '../store/contentStore';
+import {ImageItem, InfoPoint, useContentStore} from '../store/contentStore';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
 import {spacing} from '../theme/spacing';
 
 type Props = StackScreenProps<AdminStackParamList, 'AdminImages'>;
+
+function splitPreviewSentences(text: string): string[] {
+  const clean = (text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) {
+    return [];
+  }
+  const matches = clean.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g);
+  return matches ? matches.map(s => s.trim()).filter(Boolean) : [clean];
+}
 
 function normalizeImageUri(localPath: string): string {
   if (
@@ -51,6 +60,10 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
   const [captionModalOpen, setCaptionModalOpen] = useState(false);
   const [editingImage, setEditingImage] = useState<ImageItem | null>(null);
   const [captionInput, setCaptionInput] = useState('');
+  const [linkedSentenceInput, setLinkedSentenceInput] = useState('');
+  const bumpContentRevision = useContentStore(
+    state => state.bumpContentRevision,
+  );
 
   const refreshImages = useCallback(() => {
     const allPts = getAllInfoPoints();
@@ -113,7 +126,9 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
 
       setEditingImage(created);
       setCaptionInput(created.caption || '');
+      setLinkedSentenceInput('');
       setCaptionModalOpen(true);
+      bumpContentRevision();
       refreshImages();
     } catch (err) {
       const msg =
@@ -125,6 +140,9 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
   const openCaptionEditor = (img: ImageItem) => {
     setEditingImage(img);
     setCaptionInput(img.caption || '');
+    setLinkedSentenceInput(
+      img.linkedSentenceIndex ? String(img.linkedSentenceIndex) : '',
+    );
     setCaptionModalOpen(true);
   };
 
@@ -132,17 +150,30 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
     if (!editingImage) {
       return;
     }
+    const parsedSentence = parseInt(linkedSentenceInput.trim(), 10);
+    const linkedIdx =
+      !Number.isNaN(parsedSentence) && parsedSentence > 0
+        ? parsedSentence
+        : null;
+
     upsertImage({
       _id: editingImage._id,
       infoPointId: editingImage.infoPointId,
       localPath: editingImage.localPath,
       caption: captionInput.trim(),
       displayOrder: editingImage.displayOrder,
+      linkedSentenceIndex: linkedIdx,
     });
+    bumpContentRevision();
     setCaptionModalOpen(false);
     setEditingImage(null);
     refreshImages();
   };
+
+  const selectedPoint = infoPoints.find(ip => ip._id === selectedInfoPointId);
+  const selectedPointSentences = splitPreviewSentences(
+    selectedPoint?.ttsText || selectedPoint?.body || '',
+  );
 
   const confirmDelete = (img: ImageItem) => {
     Alert.alert('Delete Image', 'Remove this image from the exhibit?', [
@@ -214,6 +245,13 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
             <Text style={styles.caption} numberOfLines={2}>
               {item.caption || 'No caption'}
             </Text>
+            {item.linkedSentenceIndex ? (
+              <View style={styles.sentenceLinkBadge}>
+                <Text style={styles.sentenceLinkBadgeText}>
+                  🎙 Show at Sentence #{item.linkedSentenceIndex}
+                </Text>
+              </View>
+            ) : null}
             <View style={styles.cardActions}>
               <TouchableOpacity
                 style={styles.smallBtn}
@@ -238,7 +276,8 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
         onRequestClose={() => setCaptionModalOpen(false)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Edit Image Caption</Text>
+            <Text style={styles.modalTitle}>Edit Image Details</Text>
+            <Text style={styles.fieldLabel}>Caption</Text>
             <TextInput
               value={captionInput}
               onChangeText={setCaptionInput}
@@ -246,6 +285,69 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
               placeholder="Enter exhibit image caption"
               placeholderTextColor={colors.textMuted}
             />
+
+            <Text style={styles.fieldLabel}>
+              Show Only While Sentence # Is Spoken (optional)
+            </Text>
+            <View style={styles.sentencePickerRow}>
+              <TextInput
+                value={linkedSentenceInput}
+                onChangeText={setLinkedSentenceInput}
+                keyboardType="numeric"
+                style={[styles.input, styles.sentenceNumInput]}
+                placeholder="Any"
+                placeholderTextColor={colors.textMuted}
+              />
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.sentenceChipsRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.sentenceChip,
+                    linkedSentenceInput === '' && styles.sentenceChipActive,
+                  ]}
+                  onPress={() => setLinkedSentenceInput('')}>
+                  <Text
+                    style={[
+                      styles.sentenceChipText,
+                      linkedSentenceInput === '' &&
+                        styles.sentenceChipTextActive,
+                    ]}>
+                    Always
+                  </Text>
+                </TouchableOpacity>
+                {selectedPointSentences.map((_, idx) => {
+                  const num = String(idx + 1);
+                  const active = linkedSentenceInput.trim() === num;
+                  return (
+                    <TouchableOpacity
+                      key={num}
+                      style={[
+                        styles.sentenceChip,
+                        active && styles.sentenceChipActive,
+                      ]}
+                      onPress={() => setLinkedSentenceInput(num)}>
+                      <Text
+                        style={[
+                          styles.sentenceChipText,
+                          active && styles.sentenceChipTextActive,
+                        ]}>
+                        #{num}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+
+            {linkedSentenceInput &&
+            selectedPointSentences[parseInt(linkedSentenceInput, 10) - 1] ? (
+              <Text style={styles.sentencePreview} numberOfLines={2}>
+                "{selectedPointSentences[parseInt(linkedSentenceInput, 10) - 1]}"
+              </Text>
+            ) : null}
+
             <View style={styles.modalActions}>
               <TouchableOpacity
                 style={styles.cancelBtn}
@@ -253,7 +355,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.saveBtn} onPress={saveCaption}>
-                <Text style={styles.saveBtnText}>Save Caption</Text>
+                <Text style={styles.saveBtnText}>Save Details</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -401,6 +503,63 @@ const styles = StyleSheet.create({
     color: colors.accent,
     fontSize: typography.headingMD,
     fontWeight: typography.fontWeightBold,
+  },
+  fieldLabel: {
+    color: colors.text,
+    fontSize: typography.caption,
+    fontWeight: typography.fontWeightSemibold,
+  },
+  sentenceLinkBadge: {
+    backgroundColor: 'rgba(217, 119, 6, 0.14)',
+    borderColor: colors.highlight,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    alignSelf: 'flex-start',
+  },
+  sentenceLinkBadgeText: {
+    color: colors.highlight,
+    fontSize: 11,
+    fontWeight: typography.fontWeightBold,
+  },
+  sentencePickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  sentenceNumInput: {
+    width: 72,
+    textAlign: 'center',
+  },
+  sentenceChipsRow: {
+    gap: 6,
+    alignItems: 'center',
+  },
+  sentenceChip: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  sentenceChipActive: {
+    backgroundColor: colors.highlight,
+    borderColor: colors.highlight,
+  },
+  sentenceChipText: {
+    color: colors.text,
+    fontSize: typography.caption,
+    fontWeight: typography.fontWeightSemibold,
+  },
+  sentenceChipTextActive: {
+    color: '#FFFFFF',
+  },
+  sentencePreview: {
+    color: colors.textMuted,
+    fontSize: typography.caption,
+    fontStyle: 'italic',
   },
   input: {
     backgroundColor: colors.surfaceAlt,

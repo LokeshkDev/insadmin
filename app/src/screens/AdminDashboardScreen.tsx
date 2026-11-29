@@ -160,7 +160,7 @@ const AdminDashboardScreen: React.FC<Props> = ({navigation}) => {
 
   return (
     <View style={styles.container}>
-      <NavalJetBackdrop opacity={0.075} />
+      <NavalJetBackdrop opacity={0.1} />
       <View style={styles.header}>
         <Text style={styles.headerTitle}>⚓ INS RAJALI · ADMIN PANEL</Text>
         <View style={styles.headerRight}>

@@ -1,22 +1,28 @@
 import React, {useCallback, useState} from 'react';
 import {
+  Alert,
   FlatList,
   Modal,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
+  TouchableWithoutFeedback,
   View,
 } from 'react-native';
+import Svg, {Circle, Path} from 'react-native-svg';
+import EncryptedStorage from 'react-native-encrypted-storage';
 import {useFocusEffect} from '@react-navigation/native';
 import {StackScreenProps} from '@react-navigation/stack';
 import {AdminStackParamList} from '../navigation/AdminNavigator';
+import {ADMIN_TOKEN_STORAGE_KEY} from '../navigation/RootNavigator';
 import {
   getLocations,
   setDeviceConfig,
   updateLocation,
+  upsertLocation,
 } from '../services/db/realmQueries';
-import {Location} from '../store/contentStore';
+import {Location, useContentStore} from '../store/contentStore';
 import {useSettingsStore} from '../store/settingsStore';
 import {colors, getLocationColor} from '../theme/colors';
 import {typography} from '../theme/typography';
@@ -24,12 +30,19 @@ import {spacing} from '../theme/spacing';
 
 type Props = StackScreenProps<AdminStackParamList, 'AdminLocation'>;
 
+const MAP_BOX_WIDTH = 180;
+const MAP_BOX_HEIGHT = 300;
+
 const AdminLocationScreen: React.FC<Props> = ({navigation}) => {
   const assignedLocation = useSettingsStore(state => state.assignedLocation);
   const deviceName = useSettingsStore(state => state.deviceName);
   const kioskMode = useSettingsStore(state => state.kioskMode);
+  const serverUrl = useSettingsStore(state => state.serverUrl);
   const setAssignedLocation = useSettingsStore(
     state => state.setAssignedLocation,
+  );
+  const bumpContentRevision = useContentStore(
+    state => state.bumpContentRevision,
   );
 
   const [locations, setLocations] = useState<Location[]>([]);
@@ -37,6 +50,15 @@ const AdminLocationScreen: React.FC<Props> = ({navigation}) => {
   const [titleInput, setTitleInput] = useState('');
   const [introInput, setIntroInput] = useState('');
   const [orderInput, setOrderInput] = useState('1');
+
+  // Add New Location modal state
+  const [addModalVisible, setAddModalVisible] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newIntro, setNewIntro] = useState('');
+  const [newOrder, setNewOrder] = useState('');
+  const [newMapX, setNewMapX] = useState<number | null>(null);
+  const [newMapY, setNewMapY] = useState<number | null>(null);
+  const [addSaving, setAddSaving] = useState(false);
 
   const handleSetDefault = (locId: string) => {
     setAssignedLocation(locId);
@@ -72,12 +94,94 @@ const AdminLocationScreen: React.FC<Props> = ({navigation}) => {
         ? editing.displayOrder
         : parsedOrder,
     });
+    bumpContentRevision();
     setEditing(null);
     refreshLocations();
   };
 
+  const openAddModal = () => {
+    setNewName('');
+    setNewIntro('');
+    setNewOrder(String(locations.length + 1));
+    setNewMapX(null);
+    setNewMapY(null);
+    setAddModalVisible(true);
+  };
+
+  const handleAddLocation = async () => {
+    if (!newName.trim()) {
+      Alert.alert('Name Required', 'Please enter a name for the new location.');
+      return;
+    }
+    setAddSaving(true);
+    try {
+      const parsedOrder = parseInt(newOrder, 10);
+      const displayOrder = Number.isNaN(parsedOrder)
+        ? locations.length + 1
+        : parsedOrder;
+
+      const created = upsertLocation({
+        title: newName.trim(),
+        shortIntro: newIntro.trim(),
+        displayOrder,
+        mapX: newMapX ?? undefined,
+        mapY: newMapY ?? undefined,
+      });
+
+      // Also push to backend if authenticated with a real server JWT
+      try {
+        const token = await EncryptedStorage.getItem(ADMIN_TOKEN_STORAGE_KEY);
+        const cleanUrl = (serverUrl || '').trim().replace(/\/+$/, '');
+        if (
+          token &&
+          !token.startsWith('offline-local-admin') &&
+          cleanUrl.length > 0
+        ) {
+          await fetch(`${cleanUrl}/api/locations`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              _id: created._id,
+              title: created.title,
+              shortIntro: created.shortIntro || '',
+              displayOrder: created.displayOrder,
+              mapX: created.mapX,
+              mapY: created.mapY,
+            }),
+          });
+        }
+      } catch {
+        // Local Realm save already succeeded cleanly for offline usage
+      }
+
+      bumpContentRevision();
+      setAddModalVisible(false);
+      refreshLocations();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save location.';
+      Alert.alert('Error', msg);
+    } finally {
+      setAddSaving(false);
+    }
+  };
+
   return (
     <View style={styles.container}>
+      <View style={styles.topHeaderRow}>
+        <Text style={styles.topHeaderHint}>
+          {locations.length} Stations Configured · Tap "+ Add Location" to pin a new spot on the aircraft
+        </Text>
+        <TouchableOpacity
+          style={styles.addLocationBtn}
+          onPress={openAddModal}
+          activeOpacity={0.8}>
+          <Text style={styles.addLocationBtnText}>+ Add Location</Text>
+        </TouchableOpacity>
+      </View>
+
       <FlatList
         data={locations}
         keyExtractor={item => item._id}
@@ -208,6 +312,154 @@ const AdminLocationScreen: React.FC<Props> = ({navigation}) => {
           </View>
         </View>
       </Modal>
+
+      {/* Add New Location + Jet Map Pin Placement Modal */}
+      <Modal
+        visible={addModalVisible}
+        transparent={true}
+        animationType="fade"
+        supportedOrientations={['landscape']}
+        onRequestClose={() => setAddModalVisible(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.addModalCard}>
+            <Text style={styles.modalTitle}>Add New Aircraft Location</Text>
+
+            <View style={styles.addModalBodyRow}>
+              <View style={styles.addFormCol}>
+                <Text style={styles.fieldLabel}>Location Name *</Text>
+                <TextInput
+                  value={newName}
+                  onChangeText={setNewName}
+                  style={styles.input}
+                  placeholder="e.g. Underwing Weapons Pylon"
+                  placeholderTextColor={colors.textMuted}
+                />
+
+                <Text style={styles.fieldLabel}>Short Introduction</Text>
+                <TextInput
+                  value={newIntro}
+                  onChangeText={setNewIntro}
+                  style={[styles.input, styles.textArea]}
+                  multiline={true}
+                  placeholder="Describe this station on the aircraft..."
+                  placeholderTextColor={colors.textMuted}
+                />
+
+                <Text style={styles.fieldLabel}>Display Order</Text>
+                <TextInput
+                  value={newOrder}
+                  onChangeText={setNewOrder}
+                  keyboardType="numeric"
+                  style={styles.input}
+                  placeholder="7"
+                  placeholderTextColor={colors.textMuted}
+                />
+              </View>
+
+              <View style={styles.mapPickerCol}>
+                <Text style={styles.fieldLabel}>
+                  Tap Aircraft to Pin Location
+                </Text>
+                <TouchableWithoutFeedback
+                  onPress={e => {
+                    const lx = e.nativeEvent.locationX;
+                    const ly = e.nativeEvent.locationY;
+                    setNewMapX(
+                      Math.round((lx / MAP_BOX_WIDTH) * 300 * 10) / 10,
+                    );
+                    setNewMapY(
+                      Math.round((ly / MAP_BOX_HEIGHT) * 500 * 10) / 10,
+                    );
+                  }}>
+                  <View style={styles.miniJetBox}>
+                    <Svg
+                      width={MAP_BOX_WIDTH}
+                      height={MAP_BOX_HEIGHT}
+                      viewBox="0 0 300 500">
+                      {/* Fuselage + Nose */}
+                      <Path
+                        d="M 150 22 C 164 24, 174 52, 175 96 L 175 348 C 175 372, 168 394, 158 468 C 154 476, 146 476, 142 468 C 132 394, 125 372, 125 348 L 125 96 C 126 52, 136 22, 150 22 Z"
+                        fill="rgba(11, 61, 145, 0.22)"
+                        stroke={colors.accent}
+                        strokeWidth={2}
+                      />
+                      {/* Port Wing + Engines */}
+                      <Path
+                        d="M 125 150 L 14 234 L 14 256 L 44 252 L 125 242 Z"
+                        fill="rgba(11, 61, 145, 0.22)"
+                        stroke={colors.accent}
+                        strokeWidth={2}
+                      />
+                      {/* Starboard Wing + Engines */}
+                      <Path
+                        d="M 175 150 L 286 234 L 286 256 L 256 252 L 175 242 Z"
+                        fill="rgba(11, 61, 145, 0.22)"
+                        stroke={colors.accent}
+                        strokeWidth={2}
+                      />
+                      {/* Tail */}
+                      <Path
+                        d="M 139 412 L 80 456 L 80 468 L 143 450 Z"
+                        fill="rgba(11, 61, 145, 0.22)"
+                        stroke={colors.accent}
+                        strokeWidth={1.8}
+                      />
+                      <Path
+                        d="M 161 412 L 220 456 L 220 468 L 157 450 Z"
+                        fill="rgba(11, 61, 145, 0.22)"
+                        stroke={colors.accent}
+                        strokeWidth={1.8}
+                      />
+                      {newMapX !== null && newMapY !== null ? (
+                        <>
+                          <Circle
+                            cx={newMapX}
+                            cy={newMapY}
+                            r={16}
+                            fill="rgba(217, 119, 6, 0.28)"
+                            stroke={colors.highlight}
+                            strokeWidth={2}
+                          />
+                          <Circle
+                            cx={newMapX}
+                            cy={newMapY}
+                            r={8}
+                            fill={colors.highlight}
+                            stroke="#FFFFFF"
+                            strokeWidth={2.5}
+                          />
+                        </>
+                      ) : null}
+                    </Svg>
+                  </View>
+                </TouchableWithoutFeedback>
+                <Text style={styles.coordHint}>
+                  {newMapX !== null && newMapY !== null
+                    ? `Pinned at (${Math.round(newMapX)}, ${Math.round(newMapY)})`
+                    : 'Tap anywhere on the jet silhouette'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                disabled={addSaving}
+                onPress={() => setAddModalVisible(false)}>
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.saveBtn}
+                disabled={addSaving}
+                onPress={handleAddLocation}>
+                <Text style={styles.saveBtnText}>
+                  {addSaving ? 'Saving...' : 'Create Location'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -216,6 +468,68 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  topHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xs,
+    gap: spacing.md,
+  },
+  topHeaderHint: {
+    flex: 1,
+    color: colors.textMuted,
+    fontSize: typography.bodySM,
+  },
+  addLocationBtn: {
+    backgroundColor: colors.accent,
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  addLocationBtnText: {
+    color: '#FFFFFF',
+    fontSize: typography.bodySM,
+    fontWeight: typography.fontWeightBold,
+  },
+  addModalCard: {
+    width: 680,
+    maxWidth: '94%',
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  addModalBodyRow: {
+    flexDirection: 'row',
+    gap: spacing.lg,
+    alignItems: 'flex-start',
+  },
+  addFormCol: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  mapPickerCol: {
+    alignItems: 'center',
+    gap: 6,
+  },
+  miniJetBox: {
+    width: MAP_BOX_WIDTH,
+    height: MAP_BOX_HEIGHT,
+    backgroundColor: '#EEF4FF',
+    borderColor: colors.border,
+    borderWidth: 1.5,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  coordHint: {
+    color: colors.highlight,
+    fontSize: typography.label,
+    fontWeight: typography.fontWeightSemibold,
   },
   listContent: {
     padding: spacing.lg,

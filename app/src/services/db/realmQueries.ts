@@ -37,6 +37,8 @@ export function getLocations(): Location[] {
     shortIntro: item.shortIntro ? String(item.shortIntro) : undefined,
     displayOrder: Number(item.displayOrder),
     updatedAt: String(item.updatedAt),
+    mapX: typeof item.mapX === 'number' ? Number(item.mapX) : undefined,
+    mapY: typeof item.mapY === 'number' ? Number(item.mapY) : undefined,
   }));
 }
 
@@ -52,12 +54,14 @@ export function getLocationById(locationId: string): Location | null {
     shortIntro: item.shortIntro ? String(item.shortIntro) : undefined,
     displayOrder: Number(item.displayOrder),
     updatedAt: String(item.updatedAt),
+    mapX: typeof item.mapX === 'number' ? Number(item.mapX) : undefined,
+    mapY: typeof item.mapY === 'number' ? Number(item.mapY) : undefined,
   };
 }
 
 export function updateLocation(
   locationId: string,
-  updates: Partial<Pick<Location, 'title' | 'shortIntro' | 'displayOrder'>>,
+  updates: Partial<Pick<Location, 'title' | 'shortIntro' | 'displayOrder' | 'mapX' | 'mapY'>>,
 ): void {
   const realm = getRealm();
   realm.write(() => {
@@ -74,8 +78,39 @@ export function updateLocation(
     if (updates.displayOrder !== undefined) {
       existing.displayOrder = updates.displayOrder;
     }
+    if (updates.mapX !== undefined) {
+      existing.mapX = updates.mapX;
+    }
+    if (updates.mapY !== undefined) {
+      existing.mapY = updates.mapY;
+    }
     existing.updatedAt = new Date().toISOString();
   });
+}
+
+export function upsertLocation(location: {
+  _id?: string;
+  title: string;
+  shortIntro?: string;
+  displayOrder?: number;
+  mapX?: number;
+  mapY?: number;
+}): Location {
+  const realm = getRealm();
+  const existingCount = getLocations().length;
+  const record: Location = {
+    _id: location._id || generateStringId('loc'),
+    title: location.title,
+    shortIntro: location.shortIntro,
+    displayOrder: location.displayOrder ?? existingCount + 1,
+    updatedAt: new Date().toISOString(),
+    mapX: location.mapX,
+    mapY: location.mapY,
+  };
+  realm.write(() => {
+    realm.create('LocationObj', record, Realm.UpdateMode.Modified);
+  });
+  return record;
 }
 
 export function getSections(locationId: string): Section[] {
@@ -211,6 +246,10 @@ export function getImages(infoPointId: string): ImageItem[] {
     localPath: String(item.localPath),
     caption: item.caption ? String(item.caption) : undefined,
     displayOrder: Number(item.displayOrder),
+    linkedSentenceIndex:
+      typeof item.linkedSentenceIndex === 'number'
+        ? Number(item.linkedSentenceIndex)
+        : undefined,
   }));
 }
 
@@ -220,15 +259,22 @@ export function upsertImage(image: {
   localPath: string;
   caption?: string;
   displayOrder?: number;
+  linkedSentenceIndex?: number | null;
 }): ImageItem {
   const realm = getRealm();
   const existingCount = getImages(image.infoPointId).length;
+  const parsedSentenceIdx =
+    typeof image.linkedSentenceIndex === 'number' &&
+    image.linkedSentenceIndex > 0
+      ? Math.round(image.linkedSentenceIndex)
+      : undefined;
   const record: ImageItem = {
     _id: image._id || generateStringId('img'),
     infoPointId: image.infoPointId,
     localPath: image.localPath,
     caption: image.caption,
     displayOrder: image.displayOrder ?? existingCount + 1,
+    linkedSentenceIndex: parsedSentenceIdx,
   };
   realm.write(() => {
     realm.create('ImageObj', record, Realm.UpdateMode.Modified);
@@ -444,6 +490,10 @@ export function exportAllContentSnapshot(): {
       localPath: String(item.localPath),
       caption: item.caption ? String(item.caption) : undefined,
       displayOrder: Number(item.displayOrder),
+      linkedSentenceIndex:
+        typeof item.linkedSentenceIndex === 'number'
+          ? Number(item.linkedSentenceIndex)
+          : undefined,
     }));
   const guidanceSteps = realm
     .objects('GuidanceStepObj')

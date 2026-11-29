@@ -46,7 +46,8 @@ router.post(
         return;
       }
 
-      const { infoPointId, caption, displayOrder } = req.body ?? {};
+      const { infoPointId, caption, displayOrder, linkedSentenceIndex } =
+        req.body ?? {};
       if (typeof infoPointId !== 'string' || !infoPointId.trim()) {
         await unlinkIfExists(req.file.path);
         res.status(400).json({ error: 'infoPointId is required' });
@@ -62,6 +63,14 @@ router.post(
 
       const parsedOrder =
         displayOrder !== undefined ? Number(displayOrder) : 0;
+      const parsedLinkedSentence =
+        linkedSentenceIndex !== undefined &&
+        linkedSentenceIndex !== null &&
+        String(linkedSentenceIndex).trim() !== '' &&
+        Number.isFinite(Number(linkedSentenceIndex)) &&
+        Number(linkedSentenceIndex) > 0
+          ? Math.round(Number(linkedSentenceIndex))
+          : null;
       const fileBuffer = await fs.promises.readFile(req.file.path);
 
       const image = await Image.create({
@@ -72,6 +81,7 @@ router.post(
         localPath: req.file.path,
         caption: typeof caption === 'string' ? caption.trim() : '',
         displayOrder: Number.isFinite(parsedOrder) ? parsedOrder : 0,
+        linkedSentenceIndex: parsedLinkedSentence,
         mimeType: req.file.mimetype || 'image/jpeg',
         data: fileBuffer,
       });
@@ -88,49 +98,69 @@ router.post(
   }
 );
 
-router.put(
-  '/:id',
-  verifyToken,
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const { caption, displayOrder } = req.body ?? {};
-      const updates: Record<string, unknown> = {};
+async function handleUpdateImage(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { caption, displayOrder, linkedSentenceIndex } = req.body ?? {};
+    const updates: Record<string, unknown> = {};
 
-      if (caption !== undefined) {
-        if (typeof caption !== 'string') {
-          res.status(400).json({ error: 'caption must be a string' });
-          return;
-        }
-        updates.caption = caption.trim();
-      }
-
-      if (displayOrder !== undefined) {
-        if (typeof displayOrder !== 'number' || !Number.isFinite(displayOrder)) {
-          res
-            .status(400)
-            .json({ error: 'displayOrder must be a finite number' });
-          return;
-        }
-        updates.displayOrder = displayOrder;
-      }
-
-      const updated = await Image.findByIdAndUpdate(
-        req.params.id,
-        { $set: updates },
-        { new: true, runValidators: true }
-      );
-
-      if (!updated) {
-        res.status(404).json({ error: 'Image not found' });
+    if (caption !== undefined) {
+      if (typeof caption !== 'string') {
+        res.status(400).json({ error: 'caption must be a string' });
         return;
       }
-
-      res.json(updated);
-    } catch (error) {
-      next(error);
+      updates.caption = caption.trim();
     }
+
+    if (displayOrder !== undefined) {
+      const parsedOrder = Number(displayOrder);
+      if (!Number.isFinite(parsedOrder)) {
+        res.status(400).json({ error: 'displayOrder must be a finite number' });
+        return;
+      }
+      updates.displayOrder = parsedOrder;
+    }
+
+    if (linkedSentenceIndex !== undefined) {
+      if (
+        linkedSentenceIndex === null ||
+        String(linkedSentenceIndex).trim() === ''
+      ) {
+        updates.linkedSentenceIndex = null;
+      } else {
+        const parsedIdx = Number(linkedSentenceIndex);
+        if (!Number.isFinite(parsedIdx) || parsedIdx < 1) {
+          res.status(400).json({
+            error: 'linkedSentenceIndex must be a positive integer or null',
+          });
+          return;
+        }
+        updates.linkedSentenceIndex = Math.round(parsedIdx);
+      }
+    }
+
+    const updated = await Image.findByIdAndUpdate(
+      req.params.id,
+      { $set: updates },
+      { new: true, runValidators: true }
+    );
+
+    if (!updated) {
+      res.status(404).json({ error: 'Image not found' });
+      return;
+    }
+
+    res.json(updated);
+  } catch (error) {
+    next(error);
   }
-);
+}
+
+router.put('/:id', verifyToken, handleUpdateImage);
+router.patch('/:id', verifyToken, handleUpdateImage);
 
 router.delete(
   '/:id',

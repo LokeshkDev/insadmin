@@ -236,7 +236,10 @@
     <!-- TAB 1: LOCATIONS + SECTIONS + INFO POINTS -->
     <div id="tab-content" class="grid-2">
       <div class="card">
-        <h3 style="margin-top:0">6 Aircraft Locations</h3>
+        <div class="row" style="margin-bottom:10px">
+          <h3 style="margin:0">Aircraft Locations</h3>
+          <button class="btn" onclick="openAddLocationModal()">+ Add Location</button>
+        </div>
         <div id="locationsList"></div>
       </div>
       <div>
@@ -278,6 +281,12 @@
         <div style="flex:1;min-width:200px">
           <label>Caption</label>
           <input id="imgCaptionInput" placeholder="e.g. Cockpit HUD view" />
+        </div>
+        <div style="flex:1;min-width:200px">
+          <label>Show During Sentence # (optional)</label>
+          <select id="imgLinkedSentenceSelect">
+            <option value="">Always (full reading)</option>
+          </select>
         </div>
         <button class="btn btn-green" onclick="uploadImage()">⬆ Upload Image</button>
       </div>
@@ -375,16 +384,59 @@
   <div id="captionModal" class="modal-backdrop hidden">
     <div class="modal-panel">
       <div class="modal-header">
-        <h3 class="modal-title">Edit Image Caption</h3>
+        <h3 class="modal-title">Edit Image Caption &amp; Sentence Link</h3>
         <button class="btn btn-ghost" onclick="closeModal('captionModal')">✕</button>
       </div>
       <div class="modal-body">
         <label>Caption</label>
         <input id="captionEditInput" placeholder="Enter image caption" />
+        <label>Show Only While Particular Sentence Is Read (optional)</label>
+        <select id="captionSentenceSelect">
+          <option value="">Always (show during full reading)</option>
+        </select>
       </div>
       <div class="modal-footer">
         <button class="btn btn-ghost" onclick="closeModal('captionModal')">Cancel</button>
-        <button class="btn btn-green" onclick="submitCaptionModal()">Save Caption</button>
+        <button class="btn btn-green" onclick="submitCaptionModal()">Save Details</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- THEMED MODAL: ADD LOCATION WITH JET MAP PICKER -->
+  <div id="addLocationModal" class="modal-backdrop hidden">
+    <div class="modal-panel" style="max-width:700px">
+      <div class="modal-header">
+        <h3 class="modal-title">Add New Aircraft Location</h3>
+        <button class="btn btn-ghost" onclick="closeModal('addLocationModal')">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap">
+        <div style="flex:1;min-width:240px">
+          <label>Location Name *</label>
+          <input id="newLocTitle" placeholder="e.g. Underwing Reconnaissance Pod" />
+          <label>Short Introduction</label>
+          <textarea id="newLocIntro" placeholder="Describe this exhibit station..."></textarea>
+          <label>Display Order</label>
+          <input id="newLocOrder" type="number" min="1" value="7" />
+        </div>
+        <div style="text-align:center">
+          <label style="margin-top:0;text-align:center">Click Aircraft Image to Pin Position</label>
+          <svg id="newLocJetSvg" width="180" height="300" viewBox="0 0 300 500"
+               style="background:#0B1F3A;border:1px solid var(--border);border-radius:12px;cursor:crosshair"
+               onclick="pickJetLocationPoint(event)">
+            <path d="M 150 22 C 164 24, 174 52, 175 96 L 175 348 C 175 372, 168 394, 158 468 C 154 476, 146 476, 142 468 C 132 394, 125 372, 125 348 L 125 96 C 126 52, 136 22, 150 22 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+            <path d="M 125 150 L 14 234 L 14 256 L 44 252 L 125 242 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+            <path d="M 175 150 L 286 234 L 286 256 L 256 252 L 175 242 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+            <path d="M 139 412 L 80 456 L 80 468 L 143 450 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+            <path d="M 161 412 L 220 456 L 220 468 L 157 450 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
+            <circle id="newLocPinRing" cx="-50" cy="-50" r="16" fill="rgba(245,158,11,0.3)" stroke="#F59E0B" stroke-width="2" />
+            <circle id="newLocPinDot" cx="-50" cy="-50" r="8" fill="#F59E0B" stroke="#FFFFFF" stroke-width="2" />
+          </svg>
+          <div id="newLocCoordHint" class="muted" style="margin-top:6px;color:var(--amber)">Click jet map to place dot</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal('addLocationModal')">Cancel</button>
+        <button class="btn btn-green" onclick="submitAddLocation()">Create Location</button>
       </div>
     </div>
   </div>
@@ -441,10 +493,13 @@
     }
 
     let locations = [];
+    let allInfoPointsCache = [];
     let selectedLocationId = 'cockpit';
     let sectionsCache = [];
     let pointsCacheBySection = {};
     let imagesCache = [];
+    let pickedMapX = null;
+    let pickedMapY = null;
 
     // Modal context
     let editingSectionId = null;
@@ -603,6 +658,52 @@
       } catch (e) { notice(e.message, false); }
     }
 
+    function openAddLocationModal() {
+      document.getElementById('newLocTitle').value = '';
+      document.getElementById('newLocIntro').value = '';
+      document.getElementById('newLocOrder').value = locations.length + 1;
+      pickedMapX = null;
+      pickedMapY = null;
+      document.getElementById('newLocPinRing').setAttribute('cx', '-50');
+      document.getElementById('newLocPinRing').setAttribute('cy', '-50');
+      document.getElementById('newLocPinDot').setAttribute('cx', '-50');
+      document.getElementById('newLocPinDot').setAttribute('cy', '-50');
+      document.getElementById('newLocCoordHint').textContent = 'Click jet map to place dot';
+      openModal('addLocationModal');
+    }
+
+    function pickJetLocationPoint(evt) {
+      const svg = document.getElementById('newLocJetSvg');
+      const rect = svg.getBoundingClientRect();
+      const x = Math.round((((evt.clientX - rect.left) / rect.width) * 300) * 10) / 10;
+      const y = Math.round((((evt.clientY - rect.top) / rect.height) * 500) * 10) / 10;
+      pickedMapX = Math.max(0, Math.min(300, x));
+      pickedMapY = Math.max(0, Math.min(500, y));
+      document.getElementById('newLocPinRing').setAttribute('cx', pickedMapX);
+      document.getElementById('newLocPinRing').setAttribute('cy', pickedMapY);
+      document.getElementById('newLocPinDot').setAttribute('cx', pickedMapX);
+      document.getElementById('newLocPinDot').setAttribute('cy', pickedMapY);
+      document.getElementById('newLocCoordHint').textContent = `Pinned at (${Math.round(pickedMapX)}, ${Math.round(pickedMapY)})`;
+    }
+
+    async function submitAddLocation() {
+      const title = document.getElementById('newLocTitle').value.trim();
+      const shortIntro = document.getElementById('newLocIntro').value.trim();
+      const displayOrder = parseInt(document.getElementById('newLocOrder').value, 10) || (locations.length + 1);
+      if (!title) { notice('Location name is required.', false); return; }
+      try {
+        const created = await api('/api/locations', {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({ title, shortIntro, displayOrder, mapX: pickedMapX, mapY: pickedMapY })
+        });
+        closeModal('addLocationModal');
+        selectedLocationId = created._id;
+        notice('New location created! Click "Publish Update for Tablets" to sync.');
+        await loadLocations();
+      } catch (e) { notice(e.message, false); }
+    }
+
     async function loadSections() {
       sectionsCache = await api('/api/sections/location/' + selectedLocationId);
       pointsCacheBySection = {};
@@ -755,12 +856,34 @@
       );
     }
 
+    function splitSentencesForSelect(raw) {
+      const clean = (raw || '').replace(/\[pause:[^\]]+\]/gi, '').replace(/\s+/g, ' ').trim();
+      if (!clean) return [];
+      const m = clean.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g);
+      return m ? m.map(s => s.trim()).filter(Boolean) : [clean];
+    }
+
+    function populateSentenceSelect(selectId, ipId, selectedVal) {
+      const sel = document.getElementById(selectId);
+      sel.innerHTML = '<option value="">Always (show during full reading)</option>';
+      const ip = allInfoPointsCache.find(p => p._id === ipId);
+      const sentences = splitSentencesForSelect(ip ? (ip.ttsText || ip.body) : '');
+      sentences.forEach((s, idx) => {
+        const num = idx + 1;
+        const opt = document.createElement('option');
+        opt.value = String(num);
+        opt.textContent = `Sentence #${num}: ${s.slice(0, 65)}${s.length > 65 ? '...' : ''}`;
+        if (String(selectedVal || '') === String(num)) opt.selected = true;
+        sel.appendChild(opt);
+      });
+    }
+
     async function loadImageInfoPoints() {
       const bundle = await api('/api/sync/bundle');
-      const allInfoPoints = bundle.infoPoints || [];
+      allInfoPointsCache = bundle.infoPoints || [];
       const sel = document.getElementById('imgInfoPointSelect');
       sel.innerHTML = '';
-      allInfoPoints.forEach(ip => {
+      allInfoPointsCache.forEach(ip => {
         const opt = document.createElement('option');
         opt.value = ip._id;
         opt.textContent = ip.title;
@@ -772,6 +895,7 @@
     async function loadImagesForSelected() {
       const ipId = document.getElementById('imgInfoPointSelect').value;
       if (!ipId) return;
+      populateSentenceSelect('imgLinkedSentenceSelect', ipId, '');
       imagesCache = await api('/api/images/info-point/' + ipId);
       const grid = document.getElementById('imagesGrid');
       grid.innerHTML = '';
@@ -782,11 +906,15 @@
       imagesCache.forEach(img => {
         const card = document.createElement('div');
         card.className = 'img-card';
+        const linkBadge = img.linkedSentenceIndex
+          ? `<div style="margin-bottom:6px;font-size:11px;color:var(--amber);font-weight:700">🎙 Show at Sentence #${img.linkedSentenceIndex}</div>`
+          : '';
         card.innerHTML = `
           <img src="${apiBase}/uploads/${encodeURIComponent(img.filename)}" alt="${img.caption || ''}" />
           <div style="margin:8px 0;font-size:13px">${img.caption || 'No caption'}</div>
+          ${linkBadge}
           <div class="row">
-            <button class="btn btn-ghost" onclick="openCaptionModal('${img._id}')">Caption</button>
+            <button class="btn btn-ghost" onclick="openCaptionModal('${img._id}')">Edit</button>
             <button class="btn btn-red" onclick="deleteImage('${img._id}')">Delete</button>
           </div>
         `;
@@ -798,6 +926,7 @@
       const ipId = document.getElementById('imgInfoPointSelect').value;
       const fileInput = document.getElementById('imgFileInput');
       const caption = document.getElementById('imgCaptionInput').value.trim();
+      const linkedSentence = document.getElementById('imgLinkedSentenceSelect').value;
       if (!ipId || !fileInput.files[0]) {
         notice('Select a topic and image file first.', false);
         return;
@@ -805,6 +934,7 @@
       const fd = new FormData();
       fd.append('infoPointId', ipId);
       fd.append('caption', caption);
+      if (linkedSentence) fd.append('linkedSentenceIndex', linkedSentence);
       fd.append('image', fileInput.files[0]);
       try {
         await api('/api/images/upload', {
@@ -822,20 +952,24 @@
     function openCaptionModal(id) {
       editingImageId = id;
       const img = imagesCache.find(i => i._id === id);
+      const ipId = document.getElementById('imgInfoPointSelect').value;
       document.getElementById('captionEditInput').value = img ? (img.caption || '') : '';
+      populateSentenceSelect('captionSentenceSelect', ipId, img?.linkedSentenceIndex || '');
       openModal('captionModal');
     }
 
     async function submitCaptionModal() {
       const caption = document.getElementById('captionEditInput').value.trim();
+      const linkedVal = document.getElementById('captionSentenceSelect').value;
+      const linkedSentenceIndex = linkedVal ? parseInt(linkedVal, 10) : null;
       try {
         await api('/api/images/' + editingImageId, {
           method: 'PUT',
           headers: headers(),
-          body: JSON.stringify({ caption })
+          body: JSON.stringify({ caption, linkedSentenceIndex })
         });
         closeModal('captionModal');
-        notice('Caption updated.');
+        notice('Image details updated.');
         await loadImagesForSelected();
       } catch (e) { notice(e.message, false); }
     }

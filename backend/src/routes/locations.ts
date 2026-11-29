@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response, Router } from 'express';
+import { v4 as uuidv4 } from 'uuid';
 import { Location } from '../db/models/Location';
 import { verifyToken } from '../middleware/auth';
 
@@ -26,58 +27,121 @@ router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   }
 });
 
-router.put(
-  '/:id',
+router.post(
+  '/',
   verifyToken,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { title, shortIntro, displayOrder } = req.body ?? {};
-      const updates: Record<string, unknown> = {
-        updatedAt: new Date(),
-      };
-
-      if (title !== undefined) {
-        if (typeof title !== 'string' || !title.trim()) {
-          res.status(400).json({ error: 'title must be a non-empty string' });
-          return;
-        }
-        updates.title = title.trim();
-      }
-
-      if (shortIntro !== undefined) {
-        if (typeof shortIntro !== 'string') {
-          res.status(400).json({ error: 'shortIntro must be a string' });
-          return;
-        }
-        updates.shortIntro = shortIntro.trim();
-      }
-
-      if (displayOrder !== undefined) {
-        if (typeof displayOrder !== 'number' || !Number.isFinite(displayOrder)) {
-          res
-            .status(400)
-            .json({ error: 'displayOrder must be a finite number' });
-          return;
-        }
-        updates.displayOrder = displayOrder;
-      }
-
-      const updated = await Location.findByIdAndUpdate(
-        req.params.id,
-        { $set: updates },
-        { new: true, runValidators: true }
-      );
-
-      if (!updated) {
-        res.status(404).json({ error: 'Location not found' });
+      const { _id, title, shortIntro, displayOrder, mapX, mapY } =
+        req.body ?? {};
+      if (typeof title !== 'string' || !title.trim()) {
+        res.status(400).json({ error: 'title is required' });
         return;
       }
 
-      res.json(updated);
+      const existingCount = await Location.countDocuments();
+      const parsedOrder =
+        displayOrder !== undefined && Number.isFinite(Number(displayOrder))
+          ? Number(displayOrder)
+          : existingCount + 1;
+
+      const generatedId =
+        typeof _id === 'string' && _id.trim()
+          ? _id.trim()
+          : `loc_${uuidv4().slice(0, 8)}`;
+
+      const created = await Location.create({
+        _id: generatedId,
+        title: title.trim(),
+        shortIntro: typeof shortIntro === 'string' ? shortIntro.trim() : '',
+        displayOrder: parsedOrder,
+        mapX:
+          mapX !== undefined && mapX !== null && Number.isFinite(Number(mapX))
+            ? Number(mapX)
+            : undefined,
+        mapY:
+          mapY !== undefined && mapY !== null && Number.isFinite(Number(mapY))
+            ? Number(mapY)
+            : undefined,
+      });
+
+      res.status(201).json(created);
     } catch (error) {
       next(error);
     }
   }
 );
+
+async function handleUpdateLocation(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { title, shortIntro, displayOrder, mapX, mapY } = req.body ?? {};
+    const updates: Record<string, unknown> = {
+      updatedAt: new Date(),
+    };
+
+    if (title !== undefined) {
+      if (typeof title !== 'string' || !title.trim()) {
+        res.status(400).json({ error: 'title must be a non-empty string' });
+        return;
+      }
+      updates.title = title.trim();
+    }
+
+    if (shortIntro !== undefined) {
+      if (typeof shortIntro !== 'string') {
+        res.status(400).json({ error: 'shortIntro must be a string' });
+        return;
+      }
+      updates.shortIntro = shortIntro.trim();
+    }
+
+    if (displayOrder !== undefined) {
+      const parsedOrder = Number(displayOrder);
+      if (!Number.isFinite(parsedOrder)) {
+        res.status(400).json({ error: 'displayOrder must be a finite number' });
+        return;
+      }
+      updates.displayOrder = parsedOrder;
+    }
+
+    if (mapX !== undefined) {
+      if (mapX === null || mapX === '') {
+        updates.mapX = null;
+      } else if (Number.isFinite(Number(mapX))) {
+        updates.mapX = Number(mapX);
+      }
+    }
+
+    if (mapY !== undefined) {
+      if (mapY === null || mapY === '') {
+        updates.mapY = null;
+      } else if (Number.isFinite(Number(mapY))) {
+        updates.mapY = Number(mapY);
+      }
+    }
+
+    const updated = await Location.findByIdAndUpdate(
+      req.params.id,
+      { $set: updates },
+      { new: true, runValidators: true }
+    );
+
+    if (!updated) {
+      res.status(404).json({ error: 'Location not found' });
+      return;
+    }
+
+    res.json(updated);
+  } catch (error) {
+    next(error);
+  }
+}
+
+router.put('/:id', verifyToken, handleUpdateLocation);
+router.patch('/:id', verifyToken, handleUpdateLocation);
 
 export default router;

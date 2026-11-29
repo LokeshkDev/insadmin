@@ -234,6 +234,7 @@ interface SyncImageEntry {
   downloadUrl?: string;
   caption?: string;
   displayOrder?: number;
+  linkedSentenceIndex?: number | null;
 }
 
 async function downloadBundleImages(

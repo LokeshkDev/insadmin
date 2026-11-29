@@ -2,7 +2,6 @@ import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {Alert, StyleSheet, View} from 'react-native';
 import {useFocusEffect} from '@react-navigation/native';
 import {StackScreenProps} from '@react-navigation/stack';
-import NetInfo from '@react-native-community/netinfo';
 import {VisitorStackParamList} from '../navigation/VisitorNavigator';
 import Header from '../components/Header/Header';
 import NavalJetBackdrop from '../components/NavalJetBackdrop/NavalJetBackdrop';
@@ -57,17 +56,21 @@ const MainScreen: React.FC<Props> = ({navigation}) => {
   );
 
   const ttsStatus = useTtsStore(state => state.status);
+  const currentSentenceIndex = useTtsStore(state => state.currentSentenceIndex);
+  const currentTtsInfoPointId = useTtsStore(
+    state => state.currentInfoPointId,
+  );
   const setCurrentInfoPointId = useTtsStore(
     state => state.setCurrentInfoPointId,
   );
 
-  const [isOnline, setIsOnline] = useState(false);
   const [isSyncing] = useState(false);
   const [viewerVisible, setViewerVisible] = useState(false);
   const [viewerImages, setViewerImages] = useState<ImageViewerItem[]>([]);
   const [viewerIndex, setViewerIndex] = useState(0);
   const [viewerTitle, setViewerTitle] = useState<string | undefined>(undefined);
   const [viewerAutoOpenedByTts, setViewerAutoOpenedByTts] = useState(false);
+  const [autoLinkedImageOpen, setAutoLinkedImageOpen] = useState(false);
   const autoOpenedByTtsRef = useRef(false);
   autoOpenedByTtsRef.current = viewerAutoOpenedByTts;
 
@@ -119,20 +122,16 @@ const MainScreen: React.FC<Props> = ({navigation}) => {
 
     init();
 
-    const unsubscribeNet = NetInfo.addEventListener(state => {
-      setIsOnline(Boolean(state.isConnected));
-    });
-
     const unsubscribeTtsFinish = ttsService.onFinish(() => {
       if (autoOpenedByTtsRef.current) {
         setViewerVisible(false);
         setViewerAutoOpenedByTts(false);
+        setAutoLinkedImageOpen(false);
       }
     });
 
     return () => {
       mounted = false;
-      unsubscribeNet();
       unsubscribeTtsFinish();
     };
   }, [assignedLocation, language, loadContentForLocation, setLocations, setSelectedLocation]);
@@ -244,20 +243,103 @@ const MainScreen: React.FC<Props> = ({navigation}) => {
     setCurrentInfoPointId(infoPoint._id);
   };
 
+  const buildBreadcrumb = useCallback(
+    (point?: InfoPoint | null, sectionOverride?: string, locationOverride?: string) => {
+      const locName =
+        locationOverride ||
+        locations.find(l => l._id === selectedLocationId)?.title ||
+        selectedLocationId;
+      const secName =
+        sectionOverride ||
+        sections.find(s => s._id === (point?.sectionId || selectedSectionId))?.title;
+      return [locName, secName, point?.title].filter(Boolean).join(' › ');
+    },
+    [locations, sections, selectedLocationId, selectedSectionId],
+  );
+
+  useEffect(() => {
+    const activeTtsPointId = currentTtsInfoPointId || selectedInfoPointId;
+    if (ttsStatus !== 'playing' || !activeTtsPointId) {
+      if (autoLinkedImageOpen) {
+        setViewerVisible(false);
+        setViewerAutoOpenedByTts(false);
+        setAutoLinkedImageOpen(false);
+      }
+      return;
+    }
+
+    const pointImages = imagesByInfoPoint[activeTtsPointId] ?? [];
+    const hasSentenceLinks = pointImages.some(
+      img => typeof img.linkedSentenceIndex === 'number' && img.linkedSentenceIndex > 0,
+    );
+    if (!hasSentenceLinks) {
+      return;
+    }
+
+    const matchingImages = pointImages.filter(
+      img => img.linkedSentenceIndex === currentSentenceIndex,
+    );
+
+    if (matchingImages.length > 0) {
+      const pt = infoPoints.find(ip => ip._id === activeTtsPointId) || null;
+      setViewerImages(matchingImages);
+      setViewerIndex(0);
+      setViewerTitle(buildBreadcrumb(pt));
+      setViewerAutoOpenedByTts(true);
+      setAutoLinkedImageOpen(true);
+      setViewerVisible(true);
+    } else if (autoLinkedImageOpen) {
+      setViewerVisible(false);
+      setViewerAutoOpenedByTts(false);
+      setAutoLinkedImageOpen(false);
+    }
+  }, [
+    currentSentenceIndex,
+    ttsStatus,
+    currentTtsInfoPointId,
+    selectedInfoPointId,
+    imagesByInfoPoint,
+    infoPoints,
+    autoLinkedImageOpen,
+    buildBreadcrumb,
+  ]);
+
   const handleTTSPlayForPoint = (infoPoint: InfoPoint) => {
     setSelectedInfoPoint(infoPoint._id);
     setCurrentInfoPointId(infoPoint._id);
 
     const pointImages = imagesByInfoPoint[infoPoint._id] ?? [];
-    if (pointImages.length > 0) {
+    const hasSentenceLinks = pointImages.some(
+      img => typeof img.linkedSentenceIndex === 'number' && img.linkedSentenceIndex > 0,
+    );
+
+    if (!hasSentenceLinks && pointImages.length > 0) {
       setViewerImages(pointImages);
       setViewerIndex(0);
-      setViewerTitle(`🎙️ ${infoPoint.title}`);
+      setViewerTitle(buildBreadcrumb(infoPoint));
       setViewerAutoOpenedByTts(true);
+      setAutoLinkedImageOpen(false);
       setViewerVisible(true);
+    } else if (hasSentenceLinks) {
+      const firstSentenceMatch = pointImages.filter(
+        img => img.linkedSentenceIndex === 1,
+      );
+      if (firstSentenceMatch.length > 0) {
+        setViewerImages(firstSentenceMatch);
+        setViewerIndex(0);
+        setViewerTitle(buildBreadcrumb(infoPoint));
+        setViewerAutoOpenedByTts(true);
+        setAutoLinkedImageOpen(true);
+        setViewerVisible(true);
+      } else if (autoOpenedByTtsRef.current) {
+        setViewerVisible(false);
+        setViewerAutoOpenedByTts(false);
+        setAutoLinkedImageOpen(false);
+      }
     } else if (autoOpenedByTtsRef.current) {
       setViewerVisible(false);
       setViewerAutoOpenedByTts(false);
+      setAutoLinkedImageOpen(false);
     }
 
     ttsService.speak(infoPoint.ttsText, language);
@@ -268,12 +350,19 @@ const MainScreen: React.FC<Props> = ({navigation}) => {
     if (autoOpenedByTtsRef.current) {
       setViewerVisible(false);
       setViewerAutoOpenedByTts(false);
+      setAutoLinkedImageOpen(false);
     }
   };
 
   const handleImagePress = (images: ImageItem[], index: number) => {
+    const clicked = images[index];
+    const point =
+      infoPoints.find(ip => ip._id === clicked?.infoPointId) ||
+      infoPoints.find(ip => ip._id === selectedInfoPointId) ||
+      null;
     setViewerAutoOpenedByTts(false);
-    setViewerTitle(currentLocation?.title || 'Exhibit Gallery');
+    setAutoLinkedImageOpen(false);
+    setViewerTitle(buildBreadcrumb(point) || currentLocation?.title || 'Exhibit Gallery');
     setViewerImages(images);
     setViewerIndex(index);
     setViewerVisible(true);
@@ -298,16 +387,17 @@ const MainScreen: React.FC<Props> = ({navigation}) => {
     }
 
     // Fallback to all images across the location if the active section has none
+    const locLabel = loaded.location?.title || targetLocationId;
     let galleryTitle = targetSection
-      ? `${loaded.location?.title || targetLocationId} — ${targetSection.title}`
-      : loaded.location?.title || targetLocationId;
+      ? `${locLabel} › ${targetSection.title}`
+      : locLabel;
 
     if (collected.length === 0) {
       for (const pt of loaded.infoPoints) {
         const ptImgs = loaded.imagesByInfoPoint[pt._id] ?? [];
         collected.push(...ptImgs);
       }
-      galleryTitle = `${loaded.location?.title || targetLocationId} — All Section Images`;
+      galleryTitle = `${locLabel} › All Section Images`;
     }
 
     if (collected.length === 0) {
@@ -319,6 +409,7 @@ const MainScreen: React.FC<Props> = ({navigation}) => {
     }
 
     setViewerAutoOpenedByTts(false);
+    setAutoLinkedImageOpen(false);
     setViewerTitle(`${galleryTitle} (${collected.length})`);
     setViewerImages(collected);
     setViewerIndex(0);
@@ -397,22 +488,18 @@ const MainScreen: React.FC<Props> = ({navigation}) => {
 
   return (
     <View style={styles.container}>
-      <NavalJetBackdrop opacity={0.055} />
+      <NavalJetBackdrop opacity={0.12} />
       <Header
         locationTitle={currentLocation?.title || 'Aircraft Station'}
-        language={language}
-        onLanguagePress={() => navigation.navigate('Language')}
         onHomePress={() => {
           ttsService.stop();
           navigation.navigate('Home');
         }}
-        onGuidancePress={() => navigation.navigate('Guidance')}
         onAdminLongPress={() => {
           ttsService.stop();
           navigation.navigate('AdminLogin');
         }}
         isSyncing={isSyncing || isAutoSyncing}
-        isOnline={isOnline}
       />
 
       <View style={styles.splitRow}>
@@ -420,6 +507,7 @@ const MainScreen: React.FC<Props> = ({navigation}) => {
           <AircraftOutline
             selectedLocation={selectedLocationId}
             assignedLocation={assignedLocation}
+            customLocations={locations}
             onLocationPress={handleLocationPress}
             onLocationDoublePress={handleLocationDoublePress}
             isSpeaking={ttsStatus === 'playing'}
@@ -466,6 +554,7 @@ const MainScreen: React.FC<Props> = ({navigation}) => {
         onClose={() => {
           setViewerVisible(false);
           setViewerAutoOpenedByTts(false);
+          setAutoLinkedImageOpen(false);
         }}
       />
     </View>

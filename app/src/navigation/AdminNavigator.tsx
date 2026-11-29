@@ -29,7 +29,7 @@ const Stack = createStackNavigator<AdminStackParamList>();
 const AdminNavigator: React.FC = () => {
   return (
     <View style={{flex: 1, backgroundColor: colors.background}}>
-      <NavalJetBackdrop opacity={0.075} />
+      <NavalJetBackdrop opacity={0.1} />
       <Stack.Navigator
         initialRouteName="AdminDashboard"
         screenOptions={{

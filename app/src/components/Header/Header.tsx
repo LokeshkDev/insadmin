@@ -1,6 +1,6 @@
-import React from 'react';
+import React, {useEffect, useRef} from 'react';
 import {
-  ActivityIndicator,
+  Animated,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -12,37 +12,43 @@ import {spacing} from '../../theme/spacing';
 
 export interface HeaderProps {
   locationTitle: string;
-  language: string;
-  onLanguagePress: () => void;
   isSyncing: boolean;
-  isOnline: boolean;
-  onGuidancePress?: () => void;
   onHomePress?: () => void;
   onAdminLongPress?: () => void;
 }
 
-const LANGUAGE_LABELS: Record<string, string> = {
-  en: 'EN',
-  hi: 'HI',
-  ar: 'AR',
-  fr: 'FR',
-  de: 'DE',
-  ja: 'JA',
-};
-
 const Header: React.FC<HeaderProps> = ({
   locationTitle,
-  language,
-  onLanguagePress,
   isSyncing,
-  isOnline,
-  onGuidancePress,
   onHomePress,
   onAdminLongPress,
 }) => {
-  const langLabel = LANGUAGE_LABELS[language] || language.toUpperCase();
-  const tapCountRef = React.useRef(0);
-  const lastTapRef = React.useRef(0);
+  const tapCountRef = useRef(0);
+  const lastTapRef = useRef(0);
+  const syncDotAnim = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (!isSyncing) {
+      syncDotAnim.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(syncDotAnim, {
+          toValue: 0.2,
+          duration: 500,
+          useNativeDriver: true,
+        }),
+        Animated.timing(syncDotAnim, {
+          toValue: 1,
+          duration: 500,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isSyncing, syncDotAnim]);
 
   const handleBrandTap = () => {
     if (!onAdminLongPress) {
@@ -84,57 +90,19 @@ const Header: React.FC<HeaderProps> = ({
       </View>
 
       <View style={styles.rightSection}>
+        {isSyncing ? (
+          <Animated.View style={[styles.syncDot, {opacity: syncDotAnim}]} />
+        ) : null}
+
         {onHomePress ? (
           <TouchableOpacity
-            style={styles.languagePill}
             onPress={onHomePress}
             activeOpacity={0.75}
+            style={styles.homeButton}
             accessibilityRole="button"
             accessibilityLabel="Return to Navy Rajali home screen">
-            <Text style={styles.languageText}>🏠 Home</Text>
+            <Text style={styles.homeText}>← Home</Text>
           </TouchableOpacity>
-        ) : null}
-
-        {onGuidancePress ? (
-          <TouchableOpacity
-            style={styles.guidancePill}
-            onPress={onGuidancePress}
-            activeOpacity={0.75}
-            accessibilityRole="button"
-            accessibilityLabel="Open spoken directional guidance">
-            <Text style={styles.guidanceText}>🧭 Guide</Text>
-          </TouchableOpacity>
-        ) : null}
-
-        <TouchableOpacity
-          style={styles.languagePill}
-          onPress={onLanguagePress}
-          activeOpacity={0.75}
-          accessibilityRole="button"
-          accessibilityLabel={`Select language, current ${langLabel}`}>
-          <Text style={styles.languageText}>{langLabel} ▾</Text>
-        </TouchableOpacity>
-
-        <View
-          style={[
-            styles.statusBadge,
-            isOnline ? styles.statusOnline : styles.statusOffline,
-          ]}>
-          <View
-            style={[
-              styles.statusDot,
-              {backgroundColor: isOnline ? colors.success : colors.warning},
-            ]}
-          />
-          <Text style={styles.statusText}>
-            {isOnline ? 'ONLINE' : 'OFFLINE'}
-          </Text>
-        </View>
-
-        {isSyncing ? (
-          <View style={styles.syncIndicator}>
-            <ActivityIndicator size="small" color={colors.accent} />
-          </View>
         ) : null}
       </View>
     </View>
@@ -143,7 +111,7 @@ const Header: React.FC<HeaderProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    height: 56,
+    height: 48,
     width: '100%',
     backgroundColor: colors.headerBg,
     borderBottomWidth: 1,
@@ -161,9 +129,9 @@ const styles = StyleSheet.create({
   },
   brandText: {
     color: colors.accent,
-    fontSize: 16,
-    fontWeight: typography.fontWeightBold,
-    letterSpacing: 0.8,
+    fontSize: 14,
+    fontWeight: '500',
+    letterSpacing: 0.6,
   },
   centerSection: {
     flex: 1.2,
@@ -173,8 +141,8 @@ const styles = StyleSheet.create({
   },
   locationTitle: {
     color: colors.text,
-    fontSize: 18,
-    fontWeight: typography.fontWeightBold,
+    fontSize: 16,
+    fontWeight: '600',
     textAlign: 'center',
   },
   rightSection: {
@@ -184,66 +152,21 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     gap: spacing.sm,
   },
-  guidancePill: {
-    backgroundColor: colors.surfaceAlt,
-    borderColor: colors.accent,
-    borderWidth: 1,
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    minHeight: 34,
-    justifyContent: 'center',
+  syncDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.highlight,
+    marginRight: 4,
   },
-  guidanceText: {
-    color: colors.accentGlow,
-    fontSize: typography.caption,
-    fontWeight: typography.fontWeightSemibold,
-  },
-  languagePill: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    minHeight: 34,
-    justifyContent: 'center',
-  },
-  languageText: {
-    color: colors.text,
-    fontSize: typography.caption,
-    fontWeight: typography.fontWeightSemibold,
-  },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 16,
+  homeButton: {
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderWidth: 1,
-    gap: 6,
-    minHeight: 34,
   },
-  statusOnline: {
-    backgroundColor: 'rgba(34, 197, 94, 0.12)',
-    borderColor: 'rgba(34, 197, 94, 0.35)',
-  },
-  statusOffline: {
-    backgroundColor: 'rgba(245, 158, 11, 0.12)',
-    borderColor: 'rgba(245, 158, 11, 0.35)',
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  statusText: {
-    color: colors.text,
-    fontSize: typography.label,
+  homeText: {
+    color: colors.accent,
+    fontSize: 13,
     fontWeight: typography.fontWeightSemibold,
-  },
-  syncIndicator: {
-    marginLeft: spacing.xs,
   },
 });
 

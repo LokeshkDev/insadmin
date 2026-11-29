@@ -3,15 +3,11 @@ import { v4 as uuidv4 } from 'uuid';
 import { GuidanceStep } from '../db/models/GuidanceStep';
 import { Location } from '../db/models/Location';
 import { verifyToken } from '../middleware/auth';
-import { LOCATION_IDS, LocationId } from '../types';
 
 const router = Router();
 
-function isValidLocationId(value: unknown): value is LocationId {
-  return (
-    typeof value === 'string' &&
-    (LOCATION_IDS as readonly string[]).includes(value)
-  );
+function isValidLocationId(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
 }
 
 router.get(
@@ -118,7 +114,7 @@ router.put(
       if (highlightTarget !== undefined) {
         if (!isValidLocationId(highlightTarget)) {
           res.status(400).json({
-            error: `highlightTarget must be one of: ${LOCATION_IDS.join(', ')}`,
+            error: 'highlightTarget must be a non-empty location ID',
           });
           return;
         }

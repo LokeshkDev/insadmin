@@ -28,6 +28,7 @@ interface PackagedInfoPoint extends IInfoPoint {
     originalName: string;
     caption: string;
     displayOrder: number;
+    linkedSentenceIndex?: number | null;
     packagePath: string;
   }>;
 }
@@ -67,6 +68,10 @@ export async function buildPackage(
       originalName: img.originalName,
       caption: img.caption,
       displayOrder: img.displayOrder,
+      linkedSentenceIndex:
+        typeof img.linkedSentenceIndex === 'number'
+          ? img.linkedSentenceIndex
+          : null,
       packagePath: `media/${img.filename}`,
     }));
     const list = infoPointsBySection.get(ip.sectionId) ?? [];

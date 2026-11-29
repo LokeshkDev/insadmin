@@ -163,6 +163,8 @@ export function applyContentJSON(
           shortIntro: item.shortIntro ? String(item.shortIntro) : undefined,
           displayOrder: Number(item.displayOrder ?? 1),
           updatedAt: item.updatedAt ? String(item.updatedAt) : now,
+          mapX: typeof item.mapX === 'number' ? item.mapX : undefined,
+          mapY: typeof item.mapY === 'number' ? item.mapY : undefined,
         },
         Realm.UpdateMode.Modified,
       );
@@ -208,6 +210,11 @@ export function applyContentJSON(
           localPath: String(item.localPath),
           caption: item.caption ? String(item.caption) : undefined,
           displayOrder: Number(item.displayOrder ?? 1),
+          linkedSentenceIndex:
+            typeof item.linkedSentenceIndex === 'number' &&
+            item.linkedSentenceIndex > 0
+              ? Math.round(item.linkedSentenceIndex)
+              : undefined,
         },
         Realm.UpdateMode.Modified,
       );

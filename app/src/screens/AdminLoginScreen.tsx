@@ -161,7 +161,7 @@ const AdminLoginScreen: React.FC<Props> = ({navigation}) => {
 
   return (
     <View style={styles.container}>
-      <NavalJetBackdrop opacity={0.08} />
+      <NavalJetBackdrop opacity={0.1} />
       <TouchableOpacity
         style={styles.backBtn}
         onPress={() => navigation.goBack()}

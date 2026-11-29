@@ -1,6 +1,6 @@
 import mongoose, { Schema } from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
-import { IGuidanceStep, LOCATION_IDS } from '../../types';
+import { IGuidanceStep } from '../../types';
 
 const guidanceStepSchema = new Schema<IGuidanceStep>(
   {
@@ -26,7 +26,6 @@ const guidanceStepSchema = new Schema<IGuidanceStep>(
     highlightTarget: {
       type: String,
       required: true,
-      enum: LOCATION_IDS,
     },
   },
   {

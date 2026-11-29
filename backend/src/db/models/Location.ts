@@ -1,12 +1,11 @@
 import mongoose, { Schema } from 'mongoose';
-import { ILocation, LOCATION_IDS } from '../../types';
+import { ILocation } from '../../types';
 
 const locationSchema = new Schema<ILocation>(
   {
     _id: {
       type: String,
       required: true,
-      enum: LOCATION_IDS,
     },
     title: {
       type: String,
@@ -21,6 +20,14 @@ const locationSchema = new Schema<ILocation>(
     displayOrder: {
       type: Number,
       required: true,
+    },
+    mapX: {
+      type: Number,
+      required: false,
+    },
+    mapY: {
+      type: Number,
+      required: false,
     },
     updatedAt: {
       type: Date,

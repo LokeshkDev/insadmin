@@ -20,6 +20,8 @@ export const LocationSchema: Realm.ObjectSchema = {
     shortIntro: 'string?',
     displayOrder: 'int',
     updatedAt: 'string',
+    mapX: 'float?',
+    mapY: 'float?',
   },
 };
 
@@ -56,6 +58,7 @@ export const ImageSchema: Realm.ObjectSchema = {
     localPath: 'string',
     caption: 'string?',
     displayOrder: 'int',
+    linkedSentenceIndex: 'int?',
   },
 };
 
@@ -114,7 +117,8 @@ export async function openRealm(): Promise<Realm> {
   }
   realmInstance = await Realm.open({
     schema: ALL_REALM_SCHEMAS,
-    schemaVersion: 1,
+    schemaVersion: 2,
+    onMigration: (_oldRealm: Realm, _newRealm: Realm) => {},
   });
   return realmInstance;
 }

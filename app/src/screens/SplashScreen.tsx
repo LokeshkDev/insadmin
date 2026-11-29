@@ -86,7 +86,7 @@ const SplashScreen: React.FC<Props> = ({navigation}) => {
 
   return (
     <View style={styles.container}>
-      <NavalJetBackdrop opacity={0.09} />
+      <NavalJetBackdrop opacity={0.1} />
       <View style={styles.centerBox}>
         <NavyRajaliLogo size="large" />
         <View style={styles.divider} />

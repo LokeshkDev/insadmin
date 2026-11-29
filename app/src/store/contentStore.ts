@@ -6,6 +6,8 @@ export interface Location {
   shortIntro?: string;
   displayOrder: number;
   updatedAt: string;
+  mapX?: number;
+  mapY?: number;
 }
 
 export interface Section {
@@ -30,6 +32,7 @@ export interface ImageItem {
   localPath: string;
   caption?: string;
   displayOrder: number;
+  linkedSentenceIndex?: number;
 }
 
 export interface GuidanceStep {

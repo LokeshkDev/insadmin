@@ -176,6 +176,7 @@ function speakCurrentChunk(generation: number) {
   nativePaused = false;
   const store = useTtsStore.getState();
   store.setCurrentText(chunk.text);
+  store.setCurrentChunkText(chunk.text);
   store.setStatus('playing');
   store.setSentenceProgress(chunkIndex + 1, chunkQueue.length, false, 0);
 
@@ -243,6 +244,7 @@ const handleTtsFinish = () => {
       return;
     }
     store.setStatus('idle');
+    store.setCurrentChunkText('');
     store.setSentenceProgress(chunkQueue.length, chunkQueue.length, false, 0);
     for (const listener of [...finishListeners]) {
       try {
@@ -273,6 +275,7 @@ const handleTtsError = () => {
   clearPauseTimer();
   nativePaused = false;
   useTtsStore.getState().setStatus('stopped');
+  useTtsStore.getState().setCurrentChunkText('');
   useTtsStore.getState().setSentenceProgress(0, 0, false, 0);
 };
 
@@ -436,6 +439,7 @@ export const ttsService = {
     const store = useTtsStore.getState();
     store.setStatus('stopped');
     store.setCurrentText('');
+    store.setCurrentChunkText('');
     store.setSentenceProgress(0, 0, false, 0);
   },
 

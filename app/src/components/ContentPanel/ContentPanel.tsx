@@ -43,6 +43,18 @@ function normalizeImageUri(localPath: string): string {
   return `file://${localPath}`;
 }
 
+function splitSentences(text: string): string[] {
+  const clean = (text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) {
+    return [];
+  }
+  const matches = clean.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g);
+  if (!matches) {
+    return [clean];
+  }
+  return matches.map(s => s.trim()).filter(s => s.length > 0);
+}
+
 const ContentPanel: React.FC<ContentPanelProps> = ({
   locationId,
   locationTitle,
@@ -78,6 +90,8 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
   };
   const ttsStatus = useTtsStore(state => state.status);
   const currentTtsInfoPointId = useTtsStore(state => state.currentInfoPointId);
+  const currentChunkText = useTtsStore(state => state.currentChunkText);
+  const currentSentenceIndex = useTtsStore(state => state.currentSentenceIndex);
 
   useEffect(() => {
     slideAnim.setValue(50);
@@ -131,7 +145,47 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
           </TouchableOpacity>
         </View>
 
-        <Text style={styles.cardBody}>{item.body}</Text>
+        {(() => {
+          const sentences = splitSentences(item.body || '');
+          const isSpeakingActive = isSpeakingThis && sentences.length > 0;
+          const cleanChunk = currentChunkText.trim();
+          const exactIdx = isSpeakingActive && cleanChunk.length > 0
+            ? sentences.findIndex(s => s.trim() === cleanChunk)
+            : -1;
+          const activeSentenceIdx = !isSpeakingActive
+            ? -1
+            : exactIdx >= 0
+              ? exactIdx
+              : currentSentenceIndex > 0
+                ? Math.min(currentSentenceIndex - 1, sentences.length - 1)
+                : -1;
+
+          return (
+            <View style={styles.sentencesWrap}>
+              {sentences.map((sentence, idx) => {
+                const isHighlighted = activeSentenceIdx === idx;
+                const isMuted = activeSentenceIdx >= 0 && !isHighlighted;
+                return (
+                  <View
+                    key={idx}
+                    style={[
+                      styles.sentenceRow,
+                      isHighlighted && styles.sentenceHighlighted,
+                    ]}>
+                    <Text
+                      style={[
+                        styles.cardBody,
+                        isHighlighted && styles.sentenceHighlightedText,
+                        isMuted && styles.sentenceMuted,
+                      ]}>
+                      {sentence}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          );
+        })()}
 
         {itemImages.length > 0 ? (
           <ScrollView
@@ -227,7 +281,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'rgba(242, 246, 252, 0.85)',
+    backgroundColor: 'rgba(242, 246, 252, 0.72)',
     padding: spacing.md,
   },
   headerBlock: {
@@ -327,6 +381,26 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: typography.bodyMD,
     lineHeight: 24,
+  },
+  sentencesWrap: {
+    gap: 4,
+  },
+  sentenceRow: {
+    borderRadius: 4,
+  },
+  sentenceHighlighted: {
+    backgroundColor: 'rgba(217, 119, 6, 0.12)',
+    borderLeftWidth: 3,
+    borderLeftColor: colors.highlight,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  sentenceHighlightedText: {
+    color: colors.text,
+    fontWeight: typography.fontWeightSemibold,
+  },
+  sentenceMuted: {
+    color: '#94A3B8',
   },
   thumbnailsScroll: {
     marginTop: spacing.md,

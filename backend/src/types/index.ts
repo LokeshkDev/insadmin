@@ -10,11 +10,13 @@ export const LOCATION_IDS = [
 export type LocationId = (typeof LOCATION_IDS)[number];
 
 export interface ILocation {
-  _id: LocationId;
+  _id: string;
   title: string;
   shortIntro: string;
   displayOrder: number;
   updatedAt: Date;
+  mapX?: number;
+  mapY?: number;
 }
 
 export interface ISection {
@@ -45,6 +47,7 @@ export interface IImage {
   localPath: string;
   caption: string;
   displayOrder: number;
+  linkedSentenceIndex?: number | null;
   mimeType?: string;
   data?: unknown;
   createdAt?: Date;
@@ -55,7 +58,7 @@ export interface IGuidanceStep {
   locationId: string;
   stepOrder: number;
   narrationText: string;
-  highlightTarget: LocationId;
+  highlightTarget: string;
   createdAt?: Date;
   updatedAt?: Date;
 }

@@ -21,7 +21,8 @@ export interface LocationMarkerProps {
 }
 
 const DOT_SIZE = 28;
-const RING_SIZE = 44;
+const ACTIVE_DOT_SIZE = 34;
+const RING_SIZE = 54;
 
 const LocationMarker: React.FC<LocationMarkerProps> = ({
   id,
@@ -162,13 +163,14 @@ const LocationMarker: React.FC<LocationMarkerProps> = ({
         <Animated.View
           style={[
             styles.dot,
+            isActive && styles.dotActive,
             {
               backgroundColor: dotBackground,
-              borderColor: isActive ? '#FFF8E1' : colors.text,
+              borderColor: isActive ? '#FFFFFF' : colors.text,
               opacity: isAssigned ? Animated.multiply(assignedPulse, blinkOpacity) : blinkOpacity,
             },
           ]}>
-          <Text style={styles.label}>{label}</Text>
+          <Text style={[styles.label, isActive && styles.labelActive]}>{label}</Text>
         </Animated.View>
       </TouchableOpacity>
     </View>
@@ -194,7 +196,7 @@ const styles = StyleSheet.create({
     width: RING_SIZE,
     height: RING_SIZE,
     borderRadius: RING_SIZE / 2,
-    borderWidth: 2.5,
+    borderWidth: 3.5,
   },
   dot: {
     width: DOT_SIZE,
@@ -205,11 +207,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     elevation: 4,
   },
+  dotActive: {
+    width: ACTIVE_DOT_SIZE,
+    height: ACTIVE_DOT_SIZE,
+    borderRadius: ACTIVE_DOT_SIZE / 2,
+    borderWidth: 3,
+    elevation: 8,
+  },
   label: {
     color: '#FFFFFF',
     fontSize: 8,
     fontWeight: typography.fontWeightBold,
     letterSpacing: 0.2,
+  },
+  labelActive: {
+    fontSize: 9.5,
   },
 });
 

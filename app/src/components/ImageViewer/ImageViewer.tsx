@@ -77,9 +77,23 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
         <View style={styles.topBar}>
           <View style={styles.titleRow}>
             {title ? (
-              <Text style={styles.titleText} numberOfLines={1}>
-                {title}
-              </Text>
+              <View style={styles.breadcrumbRow}>
+                {title.split(' › ').map((segment, idx, arr) => (
+                  <React.Fragment key={`${segment}_${idx}`}>
+                    <Text
+                      style={[
+                        styles.breadcrumbSegment,
+                        idx === arr.length - 1 && styles.breadcrumbLast,
+                      ]}
+                      numberOfLines={1}>
+                      {segment}
+                    </Text>
+                    {idx < arr.length - 1 ? (
+                      <Text style={styles.breadcrumbSep}> › </Text>
+                    ) : null}
+                  </React.Fragment>
+                ))}
+              </View>
             ) : null}
             {isAutoReading ? (
               <View style={styles.autoReadPill}>
@@ -217,6 +231,26 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: typography.headingSM,
     fontWeight: typography.fontWeightBold,
+  },
+  breadcrumbRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+  },
+  breadcrumbSegment: {
+    color: '#94A3B8',
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  breadcrumbLast: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  breadcrumbSep: {
+    color: colors.highlight,
+    fontSize: 12,
+    fontWeight: '700',
   },
   autoReadPill: {
     backgroundColor: 'rgba(217, 119, 6, 0.25)',

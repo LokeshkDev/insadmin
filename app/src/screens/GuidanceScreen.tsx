@@ -129,7 +129,7 @@ const GuidanceScreen: React.FC<Props> = ({navigation}) => {
 
   return (
     <View style={styles.container}>
-      <NavalJetBackdrop opacity={0.055} />
+      <NavalJetBackdrop opacity={0.1} />
       <View style={styles.topBar}>
         <TouchableOpacity
           style={styles.backButton}

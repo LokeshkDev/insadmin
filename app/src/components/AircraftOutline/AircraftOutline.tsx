@@ -15,6 +15,7 @@ import Svg, {
   Text as SvgText,
 } from 'react-native-svg';
 import LocationMarker from '../LocationMarker/LocationMarker';
+import {Location} from '../../store/contentStore';
 import {useSettingsStore} from '../../store/settingsStore';
 import {colors, getLocationColor} from '../../theme/colors';
 import {typography} from '../../theme/typography';
@@ -23,6 +24,7 @@ import {spacing} from '../../theme/spacing';
 export interface AircraftOutlineProps {
   selectedLocation: string;
   assignedLocation: string;
+  customLocations?: Location[];
   onLocationPress: (locationId: string) => void;
   onLocationDoublePress?: (locationId: string) => void;
   isSpeaking?: boolean;
@@ -72,9 +74,19 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+const BUILTIN_IDS = new Set<string>([
+  'nose',
+  'cockpit',
+  'wingPort',
+  'wingStbd',
+  'fuselage',
+  'tail',
+]);
+
 const AircraftOutline: React.FC<AircraftOutlineProps> = ({
   selectedLocation,
   assignedLocation,
+  customLocations = [],
   onLocationPress,
   onLocationDoublePress,
   isSpeaking = false,
@@ -106,6 +118,7 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
   const wingStbdOpacity = useRef(new Animated.Value(1)).current;
   const fuselageOpacity = useRef(new Animated.Value(1)).current;
   const tailOpacity = useRef(new Animated.Value(1)).current;
+  const glowAnim = useRef(new Animated.Value(0)).current;
 
   const sonarRadius = useRef(new Animated.Value(14)).current;
   const sonarOpacity = useRef(new Animated.Value(0)).current;
@@ -157,7 +170,7 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
         );
         assignedLoop.start();
       } else if (id === selectedLocation) {
-        animatedMap[id].setValue(0.4);
+        animatedMap[id].setValue(1.0);
       } else {
         animatedMap[id].setValue(1.0);
       }
@@ -178,27 +191,43 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
     }
 
     if (prevSelectedRef.current === selectedLocation) {
-      if (selectedLocation !== assignedLocation) {
-        animVal.setValue(0.4);
-      }
+      animVal.setValue(1.0);
       return;
     }
     prevSelectedRef.current = selectedLocation;
 
     const blinkSequence = Animated.sequence([
       Animated.timing(animVal, {toValue: 1, duration: 150, useNativeDriver: false}),
-      Animated.timing(animVal, {toValue: 0.1, duration: 150, useNativeDriver: false}),
+      Animated.timing(animVal, {toValue: 0.35, duration: 150, useNativeDriver: false}),
       Animated.timing(animVal, {toValue: 1, duration: 150, useNativeDriver: false}),
-      Animated.timing(animVal, {toValue: 0.1, duration: 150, useNativeDriver: false}),
+      Animated.timing(animVal, {toValue: 0.35, duration: 150, useNativeDriver: false}),
       Animated.timing(animVal, {toValue: 1, duration: 150, useNativeDriver: false}),
     ]);
 
     blinkSequence.start(() => {
-      if (targetId !== assignedLocation) {
-        animVal.setValue(0.4);
-      }
+      animVal.setValue(1.0);
     });
   }, [selectedLocation, assignedLocation, animatedMap]);
+
+  useEffect(() => {
+    glowAnim.setValue(0.1);
+    const glowLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glowAnim, {
+          toValue: 0.55,
+          duration: 600,
+          useNativeDriver: false,
+        }),
+        Animated.timing(glowAnim, {
+          toValue: 0.1,
+          duration: 600,
+          useNativeDriver: false,
+        }),
+      ]),
+    );
+    glowLoop.start();
+    return () => glowLoop.stop();
+  }, [selectedLocation, glowAnim]);
 
   useEffect(() => {
     if (!showVoiceoverFx) {
@@ -294,16 +323,25 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
     const isSelected = selectedLocation === regionId;
     const isAssigned = assignedLocation === regionId;
     const regionColor = getLocationColor(regionId);
-    const active = isSelected || isAssigned;
 
+    if (isSelected) {
+      return {
+        fill: hexToRgba(regionColor, 0.65),
+        stroke: colors.highlight,
+        strokeWidth: 4.0,
+      };
+    }
+    if (isAssigned) {
+      return {
+        fill: hexToRgba(regionColor, 0.35),
+        stroke: regionColor,
+        strokeWidth: 2.5,
+      };
+    }
     return {
-      fill: active ? hexToRgba(regionColor, 0.26) : 'rgba(11, 61, 145, 0.06)',
-      stroke: isSelected
-        ? colors.highlight
-        : isAssigned
-          ? regionColor
-          : colors.border,
-      strokeWidth: active ? 2.2 : 1.5,
+      fill: 'rgba(11, 61, 145, 0.06)',
+      stroke: colors.border,
+      strokeWidth: 1.5,
     };
   };
 
@@ -314,8 +352,33 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
   const fuselageStyle = getRegionStyle('fuselage');
   const tailStyle = getRegionStyle('tail');
 
+  const mappedCustomLocations = customLocations.filter(
+    loc =>
+      !BUILTIN_IDS.has(loc._id) &&
+      typeof loc.mapX === 'number' &&
+      typeof loc.mapY === 'number',
+  );
+
+  const assignedCustom = mappedCustomLocations.find(
+    loc => loc._id === assignedLocation,
+  );
+  const selectedCustom = mappedCustomLocations.find(
+    loc => loc._id === selectedLocation,
+  );
   const assignedRegion = REGIONS.find(r => r.id === assignedLocation);
-  const selectedRegion = REGIONS.find(r => r.id === selectedLocation) || REGIONS[0];
+  const assignedTitle =
+    assignedRegion?.title || assignedCustom?.title || assignedLocation;
+  const selectedRegion =
+    REGIONS.find(r => r.id === selectedLocation) ||
+    (selectedCustom
+      ? {
+          id: 'cockpit' as RegionId,
+          shortLabel: selectedCustom.title.slice(0, 3).toUpperCase(),
+          title: selectedCustom.title,
+          cx: selectedCustom.mapX ?? 150,
+          cy: selectedCustom.mapY ?? 250,
+        }
+      : REGIONS[0]);
 
   return (
     <View style={styles.container}>
@@ -328,7 +391,7 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
             ]}
           />
           <Text style={styles.legendText} numberOfLines={1}>
-            STATION: {assignedRegion?.title.toUpperCase() || assignedLocation}
+            STATION: {assignedTitle.toUpperCase()}
           </Text>
         </View>
         {showVoiceoverFx ? (
@@ -575,22 +638,83 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
                 <G
                   key={region.id}
                   onPress={() => handleRegionTap(region.id)}>
+                  {isSelected ? (
+                    <AnimatedCircle
+                      cx={region.cx}
+                      cy={region.cy}
+                      r={28}
+                      fill="none"
+                      stroke={colors.highlight}
+                      strokeWidth={3}
+                      opacity={glowAnim}
+                    />
+                  ) : null}
                   <Circle
                     cx={region.cx}
                     cy={region.cy}
-                    r={14}
+                    r={isSelected ? 18 : 12}
                     fill={fill}
                     stroke={isSelected ? '#FFFFFF' : colors.border}
-                    strokeWidth={isSelected ? 2 : 1.2}
+                    strokeWidth={isSelected ? 3.0 : 1.2}
                   />
                   <SvgText
                     x={region.cx}
                     y={region.cy + 3}
                     fill="#FFFFFF"
-                    fontSize="8"
+                    fontSize={isSelected ? '10' : '8'}
                     fontWeight="700"
                     textAnchor="middle">
                     {region.shortLabel}
+                  </SvgText>
+                </G>
+              );
+            })}
+
+            {/* Custom admin-added locations pinned on the jet silhouette */}
+            {mappedCustomLocations.map(loc => {
+              const cx = loc.mapX ?? 150;
+              const cy = loc.mapY ?? 250;
+              const isSelected = selectedLocation === loc._id;
+              const isAssigned = assignedLocation === loc._id;
+              const locColor = getLocationColor(loc._id);
+              const shortLabel = loc.title.slice(0, 4).toUpperCase();
+              return (
+                <G
+                  key={loc._id}
+                  onPress={() => handleRegionTap(loc._id)}>
+                  {isSelected ? (
+                    <AnimatedCircle
+                      cx={cx}
+                      cy={cy}
+                      r={28}
+                      fill="none"
+                      stroke={colors.highlight}
+                      strokeWidth={3}
+                      opacity={glowAnim}
+                    />
+                  ) : null}
+                  <Circle
+                    cx={cx}
+                    cy={cy}
+                    r={isSelected ? 18 : 13}
+                    fill={
+                      isSelected
+                        ? colors.highlight
+                        : isAssigned
+                          ? locColor
+                          : '#0B3D91'
+                    }
+                    stroke="#FFFFFF"
+                    strokeWidth={isSelected ? 3 : 1.5}
+                  />
+                  <SvgText
+                    x={cx}
+                    y={cy + 3}
+                    fill="#FFFFFF"
+                    fontSize={isSelected ? '9' : '7.5'}
+                    fontWeight="700"
+                    textAnchor="middle">
+                    {shortLabel}
                   </SvgText>
                 </G>
               );
@@ -610,6 +734,22 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
                 isActive={selectedLocation === region.id}
                 isAssigned={assignedLocation === region.id}
                 regionColor={getLocationColor(region.id)}
+                onPress={handleRegionTap}
+              />
+            ))}
+
+          {svgSize.width > 0 &&
+            svgSize.height > 0 &&
+            mappedCustomLocations.map(loc => (
+              <LocationMarker
+                key={`marker_${loc._id}`}
+                id={loc._id}
+                label={loc.title.slice(0, 4).toUpperCase()}
+                x={((loc.mapX ?? 150) / 300) * svgSize.width}
+                y={((loc.mapY ?? 250) / 500) * svgSize.height}
+                isActive={selectedLocation === loc._id}
+                isAssigned={assignedLocation === loc._id}
+                regionColor={getLocationColor(loc._id)}
                 onPress={handleRegionTap}
               />
             ))}
@@ -646,7 +786,7 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.86)',
+    backgroundColor: 'rgba(255, 255, 255, 0.72)',
     borderRightWidth: 1,
     borderRightColor: colors.border,
     padding: spacing.sm,
