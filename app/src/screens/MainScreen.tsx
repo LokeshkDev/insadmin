@@ -182,7 +182,13 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
           const allLocs = contentService.getAllLocations(currentLang);
           contentState.setLocations(allLocs);
           const targetLoc =
-            contentState.selectedLocationId || currentAssigned || 'cockpit';
+            initialLocationParam ||
+            contentState.selectedLocationId ||
+            currentAssigned ||
+            'cockpit';
+          if (targetLoc !== contentState.selectedLocationId) {
+            contentState.setSelectedLocation(targetLoc);
+          }
           const loaded = contentService.loadLocationContent(
             targetLoc,
             currentLang,
@@ -221,7 +227,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       return () => {
         active = false;
       };
-    }, []),
+    }, [initialLocationParam]),
   );
 
   const handleLocationPress = (locationId: string) => {

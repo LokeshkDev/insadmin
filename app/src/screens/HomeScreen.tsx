@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {useCallback, useRef, useState} from 'react';
 import {
   Animated,
   Image,
@@ -80,21 +80,6 @@ const BUILTIN_REGIONS: BuiltinRegion[] = [
 
 const BUILTIN_IDS = new Set<string>(BUILTIN_REGIONS.map(r => r.id));
 
-function hexToRgba(hex: string, alpha: number): string {
-  const sanitized = hex.replace('#', '');
-  const full =
-    sanitized.length === 3
-      ? sanitized
-          .split('')
-          .map(c => c + c)
-          .join('')
-      : sanitized;
-  const r = parseInt(full.substring(0, 2), 16) || 11;
-  const g = parseInt(full.substring(2, 4), 16) || 61;
-  const b = parseInt(full.substring(4, 6), 16) || 145;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
 /** Converts vertical jet coords (0..300 x 0..500) into horizontal right-facing coords (20..520 x 0..300) */
 function toHorizontalCoords(vx: number, vy: number): {hx: number; hy: number} {
   return {
@@ -112,11 +97,11 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
 
   const [locations, setLocations] = useState<Location[]>([]);
   const [animatingLocId, setAnimatingLocId] = useState<string | null>(null);
+  const [svgBox, setSvgBox] = useState({width: 0, height: 0});
   const tapCountRef = useRef(0);
   const lastTapRef = useRef(0);
   const isNavigatingRef = useRef(false);
 
-  const pulseAnim = useRef(new Animated.Value(0.25)).current;
   const stageScaleAnim = useRef(new Animated.Value(1)).current;
   const tapBurstRadius = useRef(new Animated.Value(16)).current;
   const tapBurstOpacity = useRef(new Animated.Value(0)).current;
@@ -148,29 +133,6 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
     }, [contentRevision, stageScaleAnim, tapBurstOpacity]),
   );
 
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 0.75,
-          duration: 750,
-          useNativeDriver: false,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 0.2,
-          duration: 750,
-          useNativeDriver: false,
-        }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulseAnim]);
-
-  const handleAdminSecret = () => {
-    navigation.navigate('AdminLogin');
-  };
-
   const handleLogoTap = () => {
     const now = Date.now();
     if (now - lastTapRef.current < 800) {
@@ -185,6 +147,10 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
     }
   };
 
+  const handleAdminSecret = () => {
+    navigation.navigate('AdminLogin');
+  };
+
   const handleSelectAndLaunch = (locationId: string) => {
     if (isNavigatingRef.current) {
       return;
@@ -194,29 +160,29 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
     setSelectedLocation(locationId);
 
     tapBurstRadius.setValue(18);
-    tapBurstOpacity.setValue(0.95);
+    tapBurstOpacity.setValue(0.85);
 
     Animated.parallel([
       Animated.sequence([
         Animated.timing(stageScaleAnim, {
-          toValue: 1.04,
-          duration: 210,
+          toValue: 1.035,
+          duration: 140,
           useNativeDriver: true,
         }),
         Animated.timing(stageScaleAnim, {
           toValue: 1.0,
-          duration: 180,
+          duration: 120,
           useNativeDriver: true,
         }),
       ]),
       Animated.timing(tapBurstRadius, {
-        toValue: 54,
-        duration: 380,
+        toValue: 50,
+        duration: 260,
         useNativeDriver: false,
       }),
       Animated.timing(tapBurstOpacity, {
         toValue: 0,
-        duration: 380,
+        duration: 260,
         useNativeDriver: false,
       }),
     ]).start(() => {
@@ -234,28 +200,20 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
     BUILTIN_REGIONS.find(r => r.id === assignedLocation)?.defaultTitle ||
     'Flight Cockpit';
 
+  // Clean uniform jet silhouette on Homepage (no bright highlight color on jet image itself)
   const getRegionStyle = (regionId: BuiltinRegion['id']) => {
     const exists = !hasDbList || locById.has(regionId);
     if (!exists) {
       return {
-        fill: 'rgba(148, 163, 184, 0.14)',
-        stroke: 'rgba(148, 163, 184, 0.35)',
+        fill: 'rgba(148, 163, 184, 0.12)',
+        stroke: 'rgba(148, 163, 184, 0.30)',
         strokeWidth: 1.2,
       };
     }
-    const isHighlighted = activeId === regionId;
-    const baseColor = getLocationColor(regionId);
-    if (isHighlighted) {
-      return {
-        fill: hexToRgba(baseColor, 0.68),
-        stroke: colors.highlight,
-        strokeWidth: 4.0,
-      };
-    }
     return {
-      fill: hexToRgba(baseColor, 0.32),
-      stroke: baseColor,
-      strokeWidth: 2.0,
+      fill: 'rgba(11, 61, 145, 0.14)',
+      stroke: 'rgba(11, 61, 145, 0.45)',
+      strokeWidth: 1.8,
     };
   };
 
@@ -350,212 +308,241 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
           Select any aircraft station on the jet to view sections, photos &amp; audio narration
         </Text>
 
-        <View style={styles.jetSvgWrap}>
-          <Svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 540 300"
-            preserveAspectRatio="xMidYMid meet">
-            {/* Horizontal tactical centerline & wing span reference grid */}
-            <Line
-              x1="14"
-              y1="150"
-              x2="526"
-              y2="150"
-              stroke="rgba(11, 61, 145, 0.16)"
-              strokeWidth="1.2"
-              strokeDasharray="6,6"
-            />
-            <Line
-              x1="300"
-              y1="10"
-              x2="300"
-              y2="290"
-              stroke="rgba(11, 61, 145, 0.12)"
-              strokeWidth="1.2"
-              strokeDasharray="6,6"
-            />
-
-            {/* Vertical 300x500 aircraft rotated 90deg clockwise -> Horizontal facing right */}
-            <G transform="translate(520, 0) rotate(90)">
-              {/* Nose & Radar */}
-              <Path
-                d="M 150 22 C 162 24, 171 48, 173 82 L 127 82 C 129 48, 138 24, 150 22 Z"
-                fill={noseStyle.fill}
-                stroke={noseStyle.stroke}
-                strokeWidth={noseStyle.strokeWidth}
-                onPress={() =>
-                  (!hasDbList || locById.has('nose')) &&
-                  handleSelectAndLaunch('nose')
-                }
+        <View
+          style={styles.jetSvgWrap}
+          onLayout={e => {
+            const {width, height} = e.nativeEvent.layout;
+            if (width > 0 && height > 0) {
+              setSvgBox({width, height});
+            }
+          }}>
+          <View
+            style={[
+              styles.jetAspectBox,
+              svgBox.width > 0 && svgBox.height > 0
+                ? {
+                    width: Math.min(svgBox.width, (svgBox.height * 540) / 300),
+                    height: Math.min(svgBox.height, (svgBox.width * 300) / 540),
+                  }
+                : {width: '100%', height: '100%'},
+            ]}>
+            <Svg
+              width="100%"
+              height="100%"
+              viewBox="0 0 540 300"
+              preserveAspectRatio="xMidYMid meet">
+              {/* Horizontal tactical centerline & wing span reference grid */}
+              <Line
+                x1="14"
+                y1="150"
+                x2="526"
+                y2="150"
+                stroke="rgba(11, 61, 145, 0.16)"
+                strokeWidth="1.2"
+                strokeDasharray="6,6"
+              />
+              <Line
+                x1="300"
+                y1="10"
+                x2="300"
+                y2="290"
+                stroke="rgba(11, 61, 145, 0.12)"
+                strokeWidth="1.2"
+                strokeDasharray="6,6"
               />
 
-              {/* Cockpit */}
-              <Path
-                d="M 127 82 L 173 82 C 176 105, 176 128, 175 148 L 125 148 C 124 128, 124 105, 127 82 Z"
-                fill={cockpitStyle.fill}
-                stroke={cockpitStyle.stroke}
-                strokeWidth={cockpitStyle.strokeWidth}
-                onPress={() =>
-                  (!hasDbList || locById.has('cockpit')) &&
-                  handleSelectAndLaunch('cockpit')
-                }
-              />
-              <Path
-                d="M 134 98 C 142 90, 158 90, 166 98 L 163 114 C 154 110, 146 110, 137 114 Z"
-                fill="rgba(61, 171, 255, 0.28)"
-                stroke={cockpitStyle.stroke}
-                strokeWidth={1.1}
-                onPress={() =>
-                  (!hasDbList || locById.has('cockpit')) &&
-                  handleSelectAndLaunch('cockpit')
-                }
-              />
+              {/* Vertical 300x500 aircraft rotated 90deg clockwise -> Horizontal facing right */}
+              <G transform="translate(520, 0) rotate(90)">
+                {/* Nose & Radar */}
+                <Path
+                  d="M 150 22 C 162 24, 171 48, 173 82 L 127 82 C 129 48, 138 24, 150 22 Z"
+                  fill={noseStyle.fill}
+                  stroke={noseStyle.stroke}
+                  strokeWidth={noseStyle.strokeWidth}
+                  onPress={() =>
+                    (!hasDbList || locById.has('nose')) &&
+                    handleSelectAndLaunch('nose')
+                  }
+                />
 
-              {/* Port Wing & Engines 1-2 */}
-              <G
-                onPress={() =>
-                  (!hasDbList || locById.has('wingPort')) &&
-                  handleSelectAndLaunch('wingPort')
-                }>
+                {/* Cockpit */}
                 <Path
-                  d="M 125 150 L 14 234 L 14 256 L 44 252 L 125 242 Z"
-                  fill={wingPortStyle.fill}
-                  stroke={wingPortStyle.stroke}
-                  strokeWidth={wingPortStyle.strokeWidth}
+                  d="M 127 82 L 173 82 C 176 105, 176 128, 175 148 L 125 148 C 124 128, 124 105, 127 82 Z"
+                  fill={cockpitStyle.fill}
+                  stroke={cockpitStyle.stroke}
+                  strokeWidth={cockpitStyle.strokeWidth}
+                  onPress={() =>
+                    (!hasDbList || locById.has('cockpit')) &&
+                    handleSelectAndLaunch('cockpit')
+                  }
                 />
                 <Path
-                  d="M 48 180 C 48 172, 62 172, 62 180 L 63 226 C 63 232, 47 232, 47 226 Z"
-                  fill={wingPortStyle.fill}
-                  stroke={wingPortStyle.stroke}
-                  strokeWidth={wingPortStyle.strokeWidth}
+                  d="M 134 98 C 142 90, 158 90, 166 98 L 163 114 C 154 110, 146 110, 137 114 Z"
+                  fill="rgba(11, 61, 145, 0.22)"
+                  stroke={cockpitStyle.stroke}
+                  strokeWidth={1.1}
+                  onPress={() =>
+                    (!hasDbList || locById.has('cockpit')) &&
+                    handleSelectAndLaunch('cockpit')
+                  }
                 />
+
+                {/* Port Wing & Engines 1-2 */}
+                <G
+                  onPress={() =>
+                    (!hasDbList || locById.has('wingPort')) &&
+                    handleSelectAndLaunch('wingPort')
+                  }>
+                  <Path
+                    d="M 125 150 L 14 234 L 14 256 L 44 252 L 125 242 Z"
+                    fill={wingPortStyle.fill}
+                    stroke={wingPortStyle.stroke}
+                    strokeWidth={wingPortStyle.strokeWidth}
+                  />
+                  <Path
+                    d="M 48 180 C 48 172, 62 172, 62 180 L 63 226 C 63 232, 47 232, 47 226 Z"
+                    fill={wingPortStyle.fill}
+                    stroke={wingPortStyle.stroke}
+                    strokeWidth={wingPortStyle.strokeWidth}
+                  />
+                  <Path
+                    d="M 86 164 C 86 156, 102 156, 102 164 L 103 212 C 103 218, 85 218, 85 212 Z"
+                    fill={wingPortStyle.fill}
+                    stroke={wingPortStyle.stroke}
+                    strokeWidth={wingPortStyle.strokeWidth}
+                  />
+                </G>
+
+                {/* Starboard Wing & Engines 3-4 */}
+                <G
+                  onPress={() =>
+                    (!hasDbList || locById.has('wingStbd')) &&
+                    handleSelectAndLaunch('wingStbd')
+                  }>
+                  <Path
+                    d="M 175 150 L 286 234 L 286 256 L 256 252 L 175 242 Z"
+                    fill={wingStbdStyle.fill}
+                    stroke={wingStbdStyle.stroke}
+                    strokeWidth={wingStbdStyle.strokeWidth}
+                  />
+                  <Path
+                    d="M 198 164 C 198 156, 214 156, 214 164 L 215 212 C 215 218, 197 218, 197 212 Z"
+                    fill={wingStbdStyle.fill}
+                    stroke={wingStbdStyle.stroke}
+                    strokeWidth={wingStbdStyle.strokeWidth}
+                  />
+                  <Path
+                    d="M 238 180 C 238 172, 252 172, 252 180 L 253 226 C 253 232, 237 232, 237 226 Z"
+                    fill={wingStbdStyle.fill}
+                    stroke={wingStbdStyle.stroke}
+                    strokeWidth={wingStbdStyle.strokeWidth}
+                  />
+                </G>
+
+                {/* Centre Fuselage */}
                 <Path
-                  d="M 86 164 C 86 156, 102 156, 102 164 L 103 212 C 103 218, 85 218, 85 212 Z"
-                  fill={wingPortStyle.fill}
-                  stroke={wingPortStyle.stroke}
-                  strokeWidth={wingPortStyle.strokeWidth}
+                  d="M 125 148 L 175 148 L 175 338 C 175 358, 170 374, 165 386 L 135 386 C 130 374, 125 358, 125 338 Z"
+                  fill={fuselageStyle.fill}
+                  stroke={fuselageStyle.stroke}
+                  strokeWidth={fuselageStyle.strokeWidth}
+                  onPress={() =>
+                    (!hasDbList || locById.has('fuselage')) &&
+                    handleSelectAndLaunch('fuselage')
+                  }
                 />
+
+                {/* Tail & Empennage */}
+                <G
+                  onPress={() =>
+                    (!hasDbList || locById.has('tail')) &&
+                    handleSelectAndLaunch('tail')
+                  }>
+                  <Path
+                    d="M 135 386 L 165 386 L 156 468 C 154 476, 146 476, 144 468 Z"
+                    fill={tailStyle.fill}
+                    stroke={tailStyle.stroke}
+                    strokeWidth={tailStyle.strokeWidth}
+                  />
+                  <Path
+                    d="M 139 412 L 80 456 L 80 468 L 143 450 Z"
+                    fill={tailStyle.fill}
+                    stroke={tailStyle.stroke}
+                    strokeWidth={tailStyle.strokeWidth}
+                  />
+                  <Path
+                    d="M 161 412 L 220 456 L 220 468 L 157 450 Z"
+                    fill={tailStyle.fill}
+                    stroke={tailStyle.stroke}
+                    strokeWidth={tailStyle.strokeWidth}
+                  />
+                </G>
               </G>
 
-              {/* Starboard Wing & Engines 3-4 */}
-              <G
-                onPress={() =>
-                  (!hasDbList || locById.has('wingStbd')) &&
-                  handleSelectAndLaunch('wingStbd')
-                }>
-                <Path
-                  d="M 175 150 L 286 234 L 286 256 L 256 252 L 175 242 Z"
-                  fill={wingStbdStyle.fill}
-                  stroke={wingStbdStyle.stroke}
-                  strokeWidth={wingStbdStyle.strokeWidth}
+              {/* Tap Click Burst Ring Animation */}
+              {animatingLocId && highlightedMarker ? (
+                <AnimatedCircle
+                  cx={highlightedMarker.hx}
+                  cy={highlightedMarker.hy}
+                  r={tapBurstRadius}
+                  fill="none"
+                  stroke={colors.accent}
+                  strokeWidth={3.5}
+                  opacity={tapBurstOpacity}
                 />
-                <Path
-                  d="M 198 164 C 198 156, 214 156, 214 164 L 215 212 C 215 218, 197 218, 197 212 Z"
-                  fill={wingStbdStyle.fill}
-                  stroke={wingStbdStyle.stroke}
-                  strokeWidth={wingStbdStyle.strokeWidth}
-                />
-                <Path
-                  d="M 238 180 C 238 172, 252 172, 252 180 L 253 226 C 253 232, 237 232, 237 226 Z"
-                  fill={wingStbdStyle.fill}
-                  stroke={wingStbdStyle.stroke}
-                  strokeWidth={wingStbdStyle.strokeWidth}
-                />
-              </G>
+              ) : null}
 
-              {/* Centre Fuselage */}
-              <Path
-                d="M 125 148 L 175 148 L 175 338 C 175 358, 170 374, 165 386 L 135 386 C 130 374, 125 358, 125 338 Z"
-                fill={fuselageStyle.fill}
-                stroke={fuselageStyle.stroke}
-                strokeWidth={fuselageStyle.strokeWidth}
-                onPress={() =>
-                  (!hasDbList || locById.has('fuselage')) &&
-                  handleSelectAndLaunch('fuselage')
-                }
-              />
-
-              {/* Tail & Empennage */}
-              <G
-                onPress={() =>
-                  (!hasDbList || locById.has('tail')) &&
-                  handleSelectAndLaunch('tail')
-                }>
-                <Path
-                  d="M 135 386 L 165 386 L 156 468 C 154 476, 146 476, 144 468 Z"
-                  fill={tailStyle.fill}
-                  stroke={tailStyle.stroke}
-                  strokeWidth={tailStyle.strokeWidth}
-                />
-                <Path
-                  d="M 139 412 L 80 456 L 80 468 L 143 450 Z"
-                  fill={tailStyle.fill}
-                  stroke={tailStyle.stroke}
-                  strokeWidth={tailStyle.strokeWidth}
-                />
-                <Path
-                  d="M 161 412 L 220 456 L 220 468 L 157 450 Z"
-                  fill={tailStyle.fill}
-                  stroke={tailStyle.stroke}
-                  strokeWidth={tailStyle.strokeWidth}
-                />
-              </G>
-            </G>
-
-            {/* Tap Click Burst Ring Animation */}
-            {animatingLocId && highlightedMarker ? (
-              <AnimatedCircle
-                cx={highlightedMarker.hx}
-                cy={highlightedMarker.hy}
-                r={tapBurstRadius}
-                fill="none"
-                stroke={colors.highlight}
-                strokeWidth={4}
-                opacity={tapBurstOpacity}
-              />
-            ) : null}
-
-            {/* Horizontal Upright Station Markers */}
-            {allMarkers.map(m => {
-              const isCurrent = m.id === activeId;
-              const locColor = getLocationColor(m.id);
-              return (
+              {/* Clean Upright Station Markers (no highlight color overlay on jet image) */}
+              {allMarkers.map(m => (
                 <G
                   key={m.id}
                   onPress={() => handleSelectAndLaunch(m.id)}>
-                  {isCurrent ? (
-                    <AnimatedCircle
-                      cx={m.hx}
-                      cy={m.hy}
-                      r={28}
-                      fill="none"
-                      stroke={colors.highlight}
-                      strokeWidth={3.5}
-                      opacity={pulseAnim}
-                    />
-                  ) : null}
                   <Circle
                     cx={m.hx}
                     cy={m.hy}
-                    r={isCurrent ? 19 : 14}
-                    fill={isCurrent ? colors.highlight : locColor}
+                    r={14}
+                    fill={colors.accent}
                     stroke="#FFFFFF"
-                    strokeWidth={isCurrent ? 3 : 1.8}
+                    strokeWidth={2}
                   />
                   <SvgText
                     x={m.hx}
                     y={m.hy + 3.5}
                     fill="#FFFFFF"
-                    fontSize={isCurrent ? '10' : '8.5'}
+                    fontSize="8.5"
                     fontWeight="700"
                     textAnchor="middle">
                     {m.shortLabel}
                   </SvgText>
                 </G>
-              );
-            })}
-          </Svg>
+              ))}
+            </Svg>
+
+            {/* Reliable React Native touchable overlays aligned over each marker */}
+            {svgBox.width > 0 &&
+              svgBox.height > 0 &&
+              allMarkers.map(m => {
+                const renderedW = Math.min(
+                  svgBox.width,
+                  (svgBox.height * 540) / 300,
+                );
+                const renderedH = Math.min(
+                  svgBox.height,
+                  (svgBox.width * 300) / 540,
+                );
+                const left = (m.hx / 540) * renderedW - 22;
+                const top = (m.hy / 300) * renderedH - 22;
+                return (
+                  <TouchableOpacity
+                    key={`hit_${m.id}`}
+                    onPress={() => handleSelectAndLaunch(m.id)}
+                    activeOpacity={0.65}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open ${m.title} sections`}
+                    style={[styles.markerHitBox, {left, top}]}
+                  />
+                );
+              })}
+          </View>
         </View>
 
         {/* Clean Station Quick-Tap Strip */}
@@ -691,6 +678,15 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  jetAspectBox: {
+    position: 'relative',
+  },
+  markerHitBox: {
+    position: 'absolute',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
   },
   stationStrip: {
     flexDirection: 'row',
