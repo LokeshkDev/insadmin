@@ -16,6 +16,7 @@ import {
   ISection,
 } from '../types';
 import { computeChecksum } from './checksumService';
+import { ensureVoiceClipsForScripts } from './voiceSynthService';
 
 export function getPackagesDir(): string {
   return path.resolve(process.env.PACKAGES_DIR || './packages');
@@ -93,6 +94,16 @@ export async function buildPackage(
     ...loc,
     sections: sectionsByLocation.get(loc._id) ?? [],
   }));
+
+  try {
+    await ensureVoiceClipsForScripts([
+      'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.',
+      ...infoPoints.map((ip) => ip.ttsText || ip.body || ''),
+      ...guidanceSteps.map((g) => g.narrationText || ''),
+    ]);
+  } catch {
+    // Non-fatal if Edge synthesis is temporarily unreachable
+  }
 
   const prevActive = await ContentVersion.findOne({ isActive: true })
     .sort({ publishedAt: -1 })

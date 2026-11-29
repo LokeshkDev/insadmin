@@ -1,0 +1,200 @@
+package com.navyaircraftmuseum
+
+import android.media.MediaPlayer
+import android.media.PlaybackParams
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.modules.core.DeviceEventManagerModule
+
+class OfflineAudioModule(reactContext: ReactApplicationContext) :
+    ReactContextBaseJavaModule(reactContext) {
+
+  private var mediaPlayer: MediaPlayer? = null
+  private val lock = Any()
+  private var currentGeneration: Long = 0
+
+  override fun getName(): String = "OfflineAudioPlayer"
+
+  private fun emitEvent(eventName: String, params: com.facebook.react.bridge.WritableMap? = null) {
+    try {
+      if (reactApplicationContext.hasActiveReactInstance()) {
+        reactApplicationContext
+            .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+            .emit(eventName, params)
+      }
+    } catch (_: Exception) {
+    }
+  }
+
+  private fun releasePlayerLocked() {
+    val player = mediaPlayer
+    mediaPlayer = null
+    if (player != null) {
+      try {
+        if (player.isPlaying) {
+          player.stop()
+        }
+      } catch (_: Exception) {
+      }
+      try {
+        player.reset()
+      } catch (_: Exception) {
+      }
+      try {
+        player.release()
+      } catch (_: Exception) {
+      }
+    }
+  }
+
+  @ReactMethod
+  fun playSource(source: String, rate: Double, promise: Promise) {
+    synchronized(lock) {
+      currentGeneration += 1
+      val gen = currentGeneration
+      releasePlayerLocked()
+
+      val player = MediaPlayer()
+      mediaPlayer = player
+
+      try {
+        if (source.startsWith("asset://")) {
+          val assetPath = source.removePrefix("asset://")
+          val afd = reactApplicationContext.assets.openFd(assetPath)
+          player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+          afd.close()
+        } else {
+          val cleanPath = if (source.startsWith("file://")) {
+            source.removePrefix("file://")
+          } else {
+            source
+          }
+          player.setDataSource(cleanPath)
+        }
+
+        val normalizedSpeed = rate.toFloat().coerceIn(0.6f, 1.6f)
+
+        player.setOnPreparedListener { mp ->
+          synchronized(lock) {
+            if (gen != currentGeneration || mediaPlayer !== mp) {
+              return@setOnPreparedListener
+            }
+            try {
+              val params = PlaybackParams().setSpeed(normalizedSpeed)
+              mp.playbackParams = params
+            } catch (_: Exception) {
+            }
+            mp.start()
+            emitEvent("offline-audio-start")
+          }
+        }
+
+        player.setOnCompletionListener { mp ->
+          synchronized(lock) {
+            if (gen == currentGeneration && mediaPlayer === mp) {
+              releasePlayerLocked()
+              emitEvent("offline-audio-finish")
+            }
+          }
+        }
+
+        player.setOnErrorListener { mp, what, extra ->
+          synchronized(lock) {
+            if (gen == currentGeneration && mediaPlayer === mp) {
+              releasePlayerLocked()
+              val map = Arguments.createMap().apply {
+                putInt("what", what)
+                putInt("extra", extra)
+              }
+              emitEvent("offline-audio-error", map)
+            }
+          }
+          true
+        }
+
+        player.prepareAsync()
+        promise.resolve(true)
+      } catch (e: Exception) {
+        releasePlayerLocked()
+        promise.reject("AUDIO_LOAD_ERROR", e.message, e)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun pause(promise: Promise) {
+    synchronized(lock) {
+      try {
+        val player = mediaPlayer
+        if (player != null && player.isPlaying) {
+          player.pause()
+        }
+        promise.resolve(true)
+      } catch (e: Exception) {
+        promise.resolve(false)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun resume(promise: Promise) {
+    synchronized(lock) {
+      try {
+        val player = mediaPlayer
+        if (player != null && !player.isPlaying) {
+          player.start()
+          emitEvent("offline-audio-start")
+          promise.resolve(true)
+        } else {
+          promise.resolve(false)
+        }
+      } catch (e: Exception) {
+        promise.resolve(false)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun stop(promise: Promise) {
+    synchronized(lock) {
+      currentGeneration += 1
+      releasePlayerLocked()
+      promise.resolve(true)
+    }
+  }
+
+  @ReactMethod
+  fun setRate(rate: Double, promise: Promise) {
+    synchronized(lock) {
+      try {
+        val player = mediaPlayer
+        if (player != null) {
+          val speed = rate.toFloat().coerceIn(0.6f, 1.6f)
+          player.playbackParams = PlaybackParams().setSpeed(speed)
+        }
+        promise.resolve(true)
+      } catch (_: Exception) {
+        promise.resolve(false)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun addListener(_eventName: String) {
+  }
+
+  @ReactMethod
+  fun removeListeners(_count: Int) {
+  }
+
+  override fun invalidate() {
+    synchronized(lock) {
+      currentGeneration += 1
+      releasePlayerLocked()
+    }
+    super.invalidate()
+  }
+}

@@ -6,6 +6,7 @@ import {openRealm} from '../db/realmConfig';
 import {getContentVersion, seedInitialData} from '../db/realmQueries';
 import {useContentStore} from '../../store/contentStore';
 import {useSettingsStore} from '../../store/settingsStore';
+import {ttsService} from '../tts/ttsService';
 import {
   backupCurrentContent,
   replaceContentFromBundle,
@@ -237,6 +238,94 @@ interface SyncImageEntry {
   linkedSentenceIndex?: number | null;
 }
 
+interface SyncAudioClipEntry {
+  text: string;
+  hash: string;
+  downloadUrl?: string;
+}
+
+const VOICE_CACHE_DIR = `${RNFS.DocumentDirectoryPath}/museum_voice`;
+const VOICE_INDEX_PATH = `${VOICE_CACHE_DIR}/voice_index.json`;
+
+async function downloadVoiceClips(
+  baseUrl: string,
+  clips: SyncAudioClipEntry[],
+): Promise<number> {
+  if (clips.length === 0) {
+    return 0;
+  }
+
+  await RNFS.mkdir(VOICE_CACHE_DIR);
+  let voiceMap: Record<string, string> = {};
+  try {
+    if (await RNFS.exists(VOICE_INDEX_PATH)) {
+      const raw = await RNFS.readFile(VOICE_INDEX_PATH, 'utf8');
+      voiceMap = JSON.parse(raw) as Record<string, string>;
+    }
+  } catch {
+    voiceMap = {};
+  }
+
+  let downloadedCount = 0;
+  for (const clip of clips) {
+    if (!clip.text || !clip.hash) {
+      continue;
+    }
+    const cleanText = clip.text.replace(/\s+/g, ' ').trim();
+    const safeHash = clip.hash.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!cleanText || !safeHash) {
+      continue;
+    }
+    const localDest = `${VOICE_CACHE_DIR}/${safeHash}.mp3`;
+    const alreadyExists = await RNFS.exists(localDest);
+    if (alreadyExists) {
+      const stat = await RNFS.stat(localDest).catch(() => null);
+      if (stat && Number(stat.size) > 0) {
+        voiceMap[cleanText] = localDest;
+        downloadedCount += 1;
+        continue;
+      }
+    }
+
+    const remoteUrl = clip.downloadUrl
+      ? clip.downloadUrl.startsWith('http')
+        ? clip.downloadUrl
+        : `${baseUrl}${clip.downloadUrl.startsWith('/') ? '' : '/'}${clip.downloadUrl}`
+      : `${baseUrl}/api/voice/${encodeURIComponent(safeHash)}.mp3`;
+
+    try {
+      const res = await withRetry(async () => {
+        const dl = RNFS.downloadFile({
+          fromUrl: remoteUrl,
+          toFile: localDest,
+          connectionTimeout: REQUEST_TIMEOUT_MS,
+          readTimeout: REQUEST_TIMEOUT_MS,
+          headers: COMMON_HEADERS,
+        });
+        const dlRes = await dl.promise;
+        if (dlRes.statusCode < 200 || dlRes.statusCode >= 300) {
+          throw new Error(`Voice HTTP ${dlRes.statusCode}`);
+        }
+        return dlRes;
+      });
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        voiceMap[cleanText] = localDest;
+        downloadedCount += 1;
+      }
+    } catch {
+      // Skip individual missing/failed voice clip without aborting sync
+    }
+  }
+
+  await RNFS.writeFile(
+    VOICE_INDEX_PATH,
+    JSON.stringify(voiceMap),
+    'utf8',
+  ).catch(() => undefined);
+
+  return downloadedCount;
+}
+
 async function downloadBundleImages(
   baseUrl: string,
   images: SyncImageEntry[],
@@ -360,14 +449,24 @@ export async function syncNow(
       ? (validation.contentData.images as SyncImageEntry[])
       : [];
 
+    const rawAudioClips = Array.isArray(validation.contentData.audioClips)
+      ? (validation.contentData.audioClips as SyncAudioClipEntry[])
+      : [];
+
     report(45);
     const downloadedImages = await downloadBundleImages(
       baseUrl,
       rawImages,
       pct => {
-        report(45 + Math.round(pct * 0.4));
+        report(45 + Math.round(pct * 0.35));
       },
     );
+
+    report(82);
+    const syncedVoiceCount = await downloadVoiceClips(
+      baseUrl,
+      rawAudioClips,
+    ).catch(() => 0);
 
     const authoritativeVersion =
       checkInfo?.latestVersion || validation.version || `v${Date.now()}`;
@@ -392,13 +491,14 @@ export async function syncNow(
     const now = new Date().toISOString();
     useSettingsStore.getState().setLastSyncAt(now);
     useContentStore.getState().bumpContentRevision();
+    await ttsService.reloadVoiceIndex().catch(() => undefined);
 
     report(100);
     return {
       success: true,
       version: authoritativeVersion,
       imageCount: downloadedImages.length,
-      message: `Synced ${formatVersion(authoritativeVersion)} (${downloadedImages.length} images saved offline).`,
+      message: `Synced ${formatVersion(authoritativeVersion)} (${downloadedImages.length} images, ${syncedVoiceCount} voice clips saved offline).`,
     };
   } catch (err) {
     return {success: false, error: formatSyncError(err, serverUrl)};

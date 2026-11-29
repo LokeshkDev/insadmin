@@ -357,8 +357,11 @@ const KioskInfoScreen: React.FC<Props> = () => {
           <Text style={styles.subText}>Active: {activeVoiceLabel}</Text>
           <View style={styles.locationGrid}>
             {[
-              {label: '🇮🇳 Indian Lady Voice (Auto)', pref: 'indian_female'},
-              {label: 'Device Default', pref: 'system_default'},
+              {
+                label: '🇮🇳 Indian Lady Neural Voice (en-IN Offline)',
+                pref: 'indian_female',
+              },
+              {label: 'System Default TTS', pref: 'system_default'},
             ].map(opt => {
               const active = voicePreference === opt.pref;
               return (

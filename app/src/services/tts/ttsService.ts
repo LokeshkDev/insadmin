@@ -1,4 +1,7 @@
+import {NativeEventEmitter, NativeModules} from 'react-native';
+import RNFS from 'react-native-fs';
 import Tts from 'react-native-tts';
+import seedVoiceIndex from '../../assets/seed_voice_index.json';
 import {useSettingsStore} from '../../store/settingsStore';
 import {useTtsStore} from '../../store/ttsStore';
 
@@ -80,11 +83,77 @@ const SYSTEM_LOCALE_MAP: Record<string, string> = {
   ja: 'ja-JP',
 };
 
-let activeVoiceLabel = 'Default';
+interface OfflineAudioNativeModule {
+  playSource: (source: string, rate: number) => Promise<boolean>;
+  pause: () => Promise<boolean>;
+  resume: () => Promise<boolean>;
+  stop: () => Promise<boolean>;
+  setRate: (rate: number) => Promise<boolean>;
+}
+
+const OfflineAudioPlayer = NativeModules.OfflineAudioPlayer as
+  | OfflineAudioNativeModule
+  | undefined;
+
+const VOICE_CACHE_INDEX_PATH = `${RNFS.DocumentDirectoryPath}/museum_voice/voice_index.json`;
+let mergedVoiceIndex: Record<string, string> = {
+  ...(seedVoiceIndex as Record<string, string>),
+};
+
+function isEnglishLanguage(language?: string): boolean {
+  if (!language) {
+    return true;
+  }
+  return language.trim().toLowerCase().startsWith('en');
+}
+
+function shouldUseNeuralIndianVoice(language?: string): boolean {
+  if (!OfflineAudioPlayer) {
+    return false;
+  }
+  const pref = useSettingsStore.getState().voicePreference || 'indian_female';
+  if (pref === 'system_default' || pref.startsWith('voice:')) {
+    return false;
+  }
+  return isEnglishLanguage(language);
+}
+
+function findVoiceClipForText(text: string): string | null {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) {
+    return null;
+  }
+  return mergedVoiceIndex[clean] || null;
+}
+
+async function loadVoiceIndexFromDisk(): Promise<void> {
+  const nextIndex: Record<string, string> = {
+    ...(seedVoiceIndex as Record<string, string>),
+  };
+  try {
+    const exists = await RNFS.exists(VOICE_CACHE_INDEX_PATH);
+    if (exists) {
+      const raw = await RNFS.readFile(VOICE_CACHE_INDEX_PATH, 'utf8');
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === 'string' && v.trim().length > 0) {
+          nextIndex[k] = v;
+        }
+      }
+    }
+  } catch {
+    // Keep bundled seed voice index if synced index is unreadable
+  }
+  mergedVoiceIndex = nextIndex;
+}
+
+let activeVoiceLabel = 'Neerja Neural · Indian Lady (en-IN Offline)';
 
 let initialized = false;
 let nativePaused = false;
+let activePlaybackMode: 'offline_mp3' | 'native' = 'native';
 let finishListeners: Array<() => void> = [];
+let offlineAudioSubs: Array<{remove: () => void}> = [];
 let eventSubscriptions: Array<{
   type: TtsEventName;
   handler: (event: Record<string, unknown>) => void;
@@ -280,6 +349,14 @@ async function applyPreferredVoice(language?: string): Promise<string> {
       if (best && typeof ttsNative.setDefaultVoice === 'function') {
         await ttsNative.setDefaultVoice(best.id);
         await ttsNative.setDefaultPitch(1.04);
+      }
+
+      if (shouldUseNeuralIndianVoice(language) && Object.keys(mergedVoiceIndex).length > 0) {
+        activeVoiceLabel = 'Neerja Neural · Indian Lady (en-IN Offline)';
+        return activeVoiceLabel;
+      }
+
+      if (best) {
         activeVoiceLabel = `${best.name || best.id} (${best.language})`;
         return activeVoiceLabel;
       }
@@ -288,7 +365,11 @@ async function applyPreferredVoice(language?: string): Promise<string> {
     await ttsNative.setDefaultPitch(1.0);
     activeVoiceLabel = `System (${targetLocale})`;
   } catch {
-    activeVoiceLabel = `Default (${targetLocale})`;
+    if (shouldUseNeuralIndianVoice(language) && Object.keys(mergedVoiceIndex).length > 0) {
+      activeVoiceLabel = 'Neerja Neural · Indian Lady (en-IN Offline)';
+    } else {
+      activeVoiceLabel = `Default (${targetLocale})`;
+    }
   }
   return activeVoiceLabel;
 }
@@ -309,6 +390,32 @@ function speakCurrentChunk(generation: number) {
   store.setStatus('playing');
   store.setSentenceProgress(chunkIndex + 1, chunkQueue.length, false, 0);
 
+  if (shouldUseNeuralIndianVoice(activeLanguage)) {
+    const clipSource = findVoiceClipForText(chunk.text);
+    if (clipSource && OfflineAudioPlayer) {
+      activePlaybackMode = 'offline_mp3';
+      const speedRate = Math.max(
+        0.6,
+        Math.min(1.6, (store.speechRate || 0.5) * 2.0),
+      );
+      OfflineAudioPlayer.playSource(clipSource, speedRate).catch(() => {
+        if (
+          generation === playbackGeneration &&
+          useTtsStore.getState().status === 'playing'
+        ) {
+          activePlaybackMode = 'native';
+          try {
+            ttsNative.speak(chunk.text);
+          } catch {
+            store.setStatus('stopped');
+          }
+        }
+      });
+      return;
+    }
+  }
+
+  activePlaybackMode = 'native';
   try {
     ttsNative.speak(chunk.text);
   } catch {
@@ -408,6 +515,25 @@ const handleTtsError = () => {
   useTtsStore.getState().setSentenceProgress(0, 0, false, 0);
 };
 
+const handleOfflineAudioError = () => {
+  const store = useTtsStore.getState();
+  const chunk = chunkQueue[chunkIndex];
+  if (
+    activePlaybackMode === 'offline_mp3' &&
+    store.status === 'playing' &&
+    chunk
+  ) {
+    activePlaybackMode = 'native';
+    try {
+      ttsNative.speak(chunk.text);
+      return;
+    } catch {
+      // Fall through to stopped state below
+    }
+  }
+  handleTtsError();
+};
+
 const handleTtsProgress = (_event: Record<string, unknown>) => {
   if (useTtsStore.getState().status !== 'playing') {
     useTtsStore.getState().setStatus('playing');
@@ -427,10 +553,17 @@ function registerListener(
 }
 
 export const ttsService = {
+  async reloadVoiceIndex(): Promise<void> {
+    await loadVoiceIndexFromDisk();
+    await applyPreferredVoice(activeLanguage || 'en').catch(() => undefined);
+  },
+
   async init(): Promise<void> {
     if (initialized) {
       return;
     }
+
+    await loadVoiceIndexFromDisk();
 
     try {
       if (typeof ttsNative.getInitStatus === 'function') {
@@ -459,6 +592,15 @@ export const ttsService = {
     registerListener('tts-error', handleTtsError);
     registerListener('tts-progress', handleTtsProgress);
 
+    if (OfflineAudioPlayer && NativeModules.OfflineAudioPlayer) {
+      const emitter = new NativeEventEmitter(NativeModules.OfflineAudioPlayer);
+      offlineAudioSubs = [
+        emitter.addListener('offline-audio-start', handleTtsStart),
+        emitter.addListener('offline-audio-finish', handleTtsFinish),
+        emitter.addListener('offline-audio-error', handleOfflineAudioError),
+      ];
+    }
+
     initialized = true;
   },
 
@@ -476,6 +618,7 @@ export const ttsService = {
     chunkIndex = 0;
     activeLanguage = language;
 
+    OfflineAudioPlayer?.stop().catch(() => undefined);
     try {
       ttsNative.stop();
     } catch {
@@ -500,6 +643,19 @@ export const ttsService = {
       chunkIndex += 1;
     }
 
+    if (activePlaybackMode === 'offline_mp3' && OfflineAudioPlayer) {
+      if (!wasBetween) {
+        OfflineAudioPlayer.pause().catch(() => undefined);
+        nativePaused = true;
+      } else {
+        OfflineAudioPlayer.stop().catch(() => undefined);
+        nativePaused = false;
+      }
+      store.setStatus('paused');
+      store.setSentenceProgress(chunkIndex + 1, chunkQueue.length, false, 0);
+      return;
+    }
+
     try {
       if (!wasBetween && typeof ttsNative.pause === 'function') {
         ttsNative.pause();
@@ -522,6 +678,26 @@ export const ttsService = {
 
   resume(): void {
     const store = useTtsStore.getState();
+    if (activePlaybackMode === 'offline_mp3' && nativePaused && OfflineAudioPlayer) {
+      nativePaused = false;
+      OfflineAudioPlayer.resume()
+        .then(resumed => {
+          if (resumed) {
+            useTtsStore.getState().setStatus('playing');
+          } else if (chunkQueue.length > 0 && chunkIndex < chunkQueue.length) {
+            playbackGeneration += 1;
+            speakCurrentChunk(playbackGeneration);
+          }
+        })
+        .catch(() => {
+          if (chunkQueue.length > 0 && chunkIndex < chunkQueue.length) {
+            playbackGeneration += 1;
+            speakCurrentChunk(playbackGeneration);
+          }
+        });
+      store.setStatus('playing');
+      return;
+    }
     if (nativePaused && typeof ttsNative.resume === 'function') {
       try {
         ttsNative.resume();
@@ -555,6 +731,7 @@ export const ttsService = {
     nativePaused = false;
     chunkQueue = [];
     chunkIndex = 0;
+    OfflineAudioPlayer?.stop().catch(() => undefined);
     try {
       ttsNative.stop();
     } catch {
@@ -574,7 +751,15 @@ export const ttsService = {
     } catch {
       // Ignore if engine not ready
     }
-    useTtsStore.getState().setSpeechRate(clamped);
+    const store = useTtsStore.getState();
+    if (
+      activePlaybackMode === 'offline_mp3' &&
+      OfflineAudioPlayer &&
+      store.status === 'playing'
+    ) {
+      OfflineAudioPlayer.setRate(clamped * 2.0).catch(() => undefined);
+    }
+    store.setSpeechRate(clamped);
   },
 
   async applyVoiceSettings(language?: string): Promise<string> {
@@ -634,6 +819,7 @@ export const ttsService = {
   },
 
   async previewIndianVoice(): Promise<void> {
+    await this.init();
     await applyPreferredVoice('en');
     this.speak(
       'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.',
@@ -671,6 +857,14 @@ export const ttsService = {
 
   removeListeners(): void {
     clearPauseTimer();
+    for (const sub of offlineAudioSubs) {
+      try {
+        sub.remove();
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+    offlineAudioSubs = [];
     for (const item of eventSubscriptions) {
       try {
         if (item.sub && typeof item.sub.remove === 'function') {

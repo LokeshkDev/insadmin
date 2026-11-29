@@ -15,6 +15,7 @@ import locationsRouter from './routes/locations';
 import publishRouter from './routes/publish';
 import sectionsRouter from './routes/sections';
 import syncRouter from './routes/sync';
+import voiceRouter from './routes/voice';
 
 const app = express();
 
@@ -71,6 +72,7 @@ app.use('/api/guidance', guidanceRouter);
 app.use('/api/sync', syncRouter);
 app.use('/api/content', syncRouter);
 app.use('/api/publish', publishRouter);
+app.use('/api/voice', voiceRouter);
 
 app.use('/uploads', express.static(getUploadDir()));
 

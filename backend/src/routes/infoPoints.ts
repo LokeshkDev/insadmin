@@ -5,6 +5,7 @@ import { Image } from '../db/models/Image';
 import { InfoPoint } from '../db/models/InfoPoint';
 import { Section } from '../db/models/Section';
 import { verifyToken } from '../middleware/auth';
+import { ensureVoiceClipsForScripts } from '../services/voiceSynthService';
 
 const router = Router();
 
@@ -74,6 +75,11 @@ router.post(
         ttsText: typeof ttsText === 'string' ? ttsText : '',
         displayOrder: displayOrder ?? 0,
       });
+
+      const script = infoPoint.ttsText || infoPoint.body;
+      if (script) {
+        ensureVoiceClipsForScripts([script]).catch(() => undefined);
+      }
 
       res.status(201).json(infoPoint);
     } catch (error) {
@@ -148,6 +154,11 @@ router.put(
       if (!updated) {
         res.status(404).json({ error: 'InfoPoint not found' });
         return;
+      }
+
+      const script = updated.ttsText || updated.body;
+      if (script) {
+        ensureVoiceClipsForScripts([script]).catch(() => undefined);
       }
 
       res.json(updated);

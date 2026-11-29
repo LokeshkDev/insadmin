@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { GuidanceStep } from '../db/models/GuidanceStep';
 import { Location } from '../db/models/Location';
 import { verifyToken } from '../middleware/auth';
+import { ensureVoiceClipsForScripts } from '../services/voiceSynthService';
 
 const router = Router();
 
@@ -61,6 +62,10 @@ router.post(
         narrationText: narrationText.trim(),
         highlightTarget,
       });
+
+      if (step.narrationText) {
+        ensureVoiceClipsForScripts([step.narrationText]).catch(() => undefined);
+      }
 
       res.status(201).json(step);
     } catch (error) {

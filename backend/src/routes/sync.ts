@@ -10,6 +10,7 @@ import { Location } from '../db/models/Location';
 import { Section } from '../db/models/Section';
 import { Translation } from '../db/models/Translation';
 import { getPackagesDir } from '../services/packageService';
+import { ensureVoiceClipsForScripts } from '../services/voiceSynthService';
 import { SyncCheckResponse } from '../types';
 
 const router = Router();
@@ -108,6 +109,18 @@ router.get(
         downloadUrl: `/uploads/${encodeURIComponent(img.filename)}`,
       }));
 
+      const voiceScripts = [
+        'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.',
+        ...infoPoints.map((ip) => ip.ttsText || ip.body || ''),
+        ...guidanceSteps.map((g) => g.narrationText || ''),
+      ];
+      let audioClips: Awaited<ReturnType<typeof ensureVoiceClipsForScripts>> = [];
+      try {
+        audioClips = await ensureVoiceClipsForScripts(voiceScripts);
+      } catch {
+        audioClips = [];
+      }
+
       const version = latest?.version || `live-${Date.now()}`;
       const generatedAt = new Date().toISOString();
 
@@ -120,6 +133,7 @@ router.get(
         images: packagedImages,
         guidanceSteps,
         translations,
+        audioClips,
       };
 
       const checksum = crypto
