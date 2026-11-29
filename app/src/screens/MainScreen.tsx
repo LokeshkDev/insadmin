@@ -26,7 +26,8 @@ import {colors} from '../theme/colors';
 
 type Props = StackScreenProps<VisitorStackParamList, 'Main'>;
 
-const MainScreen: React.FC<Props> = ({navigation}) => {
+const MainScreen: React.FC<Props> = ({navigation, route}) => {
+  const initialLocationParam = route.params?.locationId;
   const assignedLocation = useSettingsStore(state => state.assignedLocation);
   const language = useSettingsStore(state => state.language);
 
@@ -115,7 +116,8 @@ const MainScreen: React.FC<Props> = ({navigation}) => {
       }
       const allLocs = contentService.getAllLocations(language);
       setLocations(allLocs);
-      const startLoc = assignedLocation || allLocs[0]?._id || 'cockpit';
+      const startLoc =
+        initialLocationParam || assignedLocation || allLocs[0]?._id || 'cockpit';
       setSelectedLocation(startLoc);
       loadContentForLocation(startLoc, language);
     };
@@ -134,7 +136,14 @@ const MainScreen: React.FC<Props> = ({navigation}) => {
       mounted = false;
       unsubscribeTtsFinish();
     };
-  }, [assignedLocation, language, loadContentForLocation, setLocations, setSelectedLocation]);
+  }, [
+    assignedLocation,
+    initialLocationParam,
+    language,
+    loadContentForLocation,
+    setLocations,
+    setSelectedLocation,
+  ]);
 
   useEffect(() => {
     if (contentRevision === 0) {

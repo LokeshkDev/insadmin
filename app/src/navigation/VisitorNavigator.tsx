@@ -17,7 +17,7 @@ import {colors} from '../theme/colors';
 export type VisitorStackParamList = {
   Splash: undefined;
   Home: undefined;
-  Main: undefined;
+  Main: {locationId?: string} | undefined;
   Guidance: undefined;
   ImageViewer: {images: ImageViewerItem[]; initialIndex?: number};
   Language: undefined;
