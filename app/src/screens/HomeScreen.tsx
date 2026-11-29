@@ -1,4 +1,4 @@
-import React, {useCallback, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
   Animated,
   Image,
@@ -30,6 +30,7 @@ type Props = StackScreenProps<VisitorStackParamList, 'Home'>;
 
 const RAJALI_CREST = require('../assets/ins-rajali.png');
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+const AnimatedG = Animated.createAnimatedComponent(G);
 
 interface BuiltinRegion {
   id: 'nose' | 'cockpit' | 'wingPort' | 'wingStbd' | 'fuselage' | 'tail';
@@ -105,6 +106,26 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
   const stageScaleAnim = useRef(new Animated.Value(1)).current;
   const tapBurstRadius = useRef(new Animated.Value(16)).current;
   const tapBurstOpacity = useRef(new Animated.Value(0)).current;
+  const blinkAnim = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    const blinkLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(blinkAnim, {
+          toValue: 0.2,
+          duration: 520,
+          useNativeDriver: false,
+        }),
+        Animated.timing(blinkAnim, {
+          toValue: 1,
+          duration: 520,
+          useNativeDriver: false,
+        }),
+      ]),
+    );
+    blinkLoop.start();
+    return () => blinkLoop.stop();
+  }, [blinkAnim]);
 
   useFocusEffect(
     useCallback(() => {
@@ -291,7 +312,9 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
           style={styles.stationPill}
           onPress={() => handleSelectAndLaunch(assignedLocation || 'cockpit')}
           activeOpacity={0.8}>
-          <View style={styles.stationDot} />
+          <Animated.View
+            style={[styles.stationDot, {opacity: blinkAnim}]}
+          />
           <Text style={styles.stationText}>
             CURRENT LOCATION: {assignedTitle.toUpperCase()}
           </Text>
@@ -491,30 +514,46 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
                 />
               ) : null}
 
-              {/* Clean Upright Station Markers (no highlight color overlay on jet image) */}
-              {allMarkers.map(m => (
-                <G
-                  key={m.id}
-                  onPress={() => handleSelectAndLaunch(m.id)}>
-                  <Circle
-                    cx={m.hx}
-                    cy={m.hy}
-                    r={14}
-                    fill={colors.accent}
-                    stroke="#FFFFFF"
-                    strokeWidth={2}
-                  />
-                  <SvgText
-                    x={m.hx}
-                    y={m.hy + 3.5}
-                    fill="#FFFFFF"
-                    fontSize="8.5"
-                    fontWeight="700"
-                    textAnchor="middle">
-                    {m.shortLabel}
-                  </SvgText>
-                </G>
-              ))}
+              {/* Clean Upright Station Markers with blinking Current Location */}
+              {allMarkers.map(m => {
+                const isCurrentAssigned =
+                  m.id === (assignedLocation || 'cockpit');
+                return (
+                  <AnimatedG
+                    key={m.id}
+                    opacity={isCurrentAssigned ? blinkAnim : 1}
+                    onPress={() => handleSelectAndLaunch(m.id)}>
+                    {isCurrentAssigned ? (
+                      <AnimatedCircle
+                        cx={m.hx}
+                        cy={m.hy}
+                        r={24}
+                        fill="none"
+                        stroke={colors.accent}
+                        strokeWidth={3}
+                        opacity={blinkAnim}
+                      />
+                    ) : null}
+                    <Circle
+                      cx={m.hx}
+                      cy={m.hy}
+                      r={isCurrentAssigned ? 16 : 14}
+                      fill={colors.accent}
+                      stroke="#FFFFFF"
+                      strokeWidth={isCurrentAssigned ? 2.5 : 2}
+                    />
+                    <SvgText
+                      x={m.hx}
+                      y={m.hy + 3.5}
+                      fill="#FFFFFF"
+                      fontSize="8.5"
+                      fontWeight="700"
+                      textAnchor="middle">
+                      {m.shortLabel}
+                    </SvgText>
+                  </AnimatedG>
+                );
+              })}
             </Svg>
 
             {/* Reliable React Native touchable overlays aligned over each marker */}
@@ -531,6 +570,8 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
                 );
                 const left = (m.hx / 540) * renderedW - 22;
                 const top = (m.hy / 300) * renderedH - 22;
+                const isCurrentAssigned =
+                  m.id === (assignedLocation || 'cockpit');
                 return (
                   <TouchableOpacity
                     key={`hit_${m.id}`}
@@ -538,8 +579,17 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
                     activeOpacity={0.65}
                     accessibilityRole="button"
                     accessibilityLabel={`Open ${m.title} sections`}
-                    style={[styles.markerHitBox, {left, top}]}
-                  />
+                    style={[styles.markerHitBox, {left, top}]}>
+                    {isCurrentAssigned ? (
+                      <Animated.View
+                        pointerEvents="none"
+                        style={[
+                          styles.currentMarkerBlinkRing,
+                          {opacity: blinkAnim},
+                        ]}
+                      />
+                    ) : null}
+                  </TouchableOpacity>
                 );
               })}
           </View>
@@ -687,6 +737,15 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  currentMarkerBlinkRing: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 2.5,
+    borderColor: colors.accent,
   },
   stationStrip: {
     flexDirection: 'row',
