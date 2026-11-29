@@ -61,7 +61,13 @@ export function getLocationById(locationId: string): Location | null {
 
 export function updateLocation(
   locationId: string,
-  updates: Partial<Pick<Location, 'title' | 'shortIntro' | 'displayOrder' | 'mapX' | 'mapY'>>,
+  updates: {
+    title?: string;
+    shortIntro?: string;
+    displayOrder?: number;
+    mapX?: number | null;
+    mapY?: number | null;
+  },
 ): void {
   const realm = getRealm();
   realm.write(() => {
@@ -79,12 +85,42 @@ export function updateLocation(
       existing.displayOrder = updates.displayOrder;
     }
     if (updates.mapX !== undefined) {
-      existing.mapX = updates.mapX;
+      existing.mapX = updates.mapX === null ? undefined : updates.mapX;
     }
     if (updates.mapY !== undefined) {
-      existing.mapY = updates.mapY;
+      existing.mapY = updates.mapY === null ? undefined : updates.mapY;
     }
     existing.updatedAt = new Date().toISOString();
+  });
+}
+
+export function deleteLocation(locationId: string): void {
+  const realm = getRealm();
+  realm.write(() => {
+    const secs = realm
+      .objects('SectionObj')
+      .filtered('locationId == $0', locationId);
+    for (const sec of secs) {
+      const pts = realm
+        .objects('InfoPointObj')
+        .filtered('sectionId == $0', String(sec._id));
+      for (const pt of pts) {
+        const imgs = realm
+          .objects('ImageObj')
+          .filtered('infoPointId == $0', String(pt._id));
+        realm.delete(imgs);
+      }
+      realm.delete(pts);
+    }
+    realm.delete(secs);
+    const guides = realm
+      .objects('GuidanceStepObj')
+      .filtered('locationId == $0', locationId);
+    realm.delete(guides);
+    const loc = realm.objectForPrimaryKey('LocationObj', locationId);
+    if (loc) {
+      realm.delete(loc);
+    }
   });
 }
 

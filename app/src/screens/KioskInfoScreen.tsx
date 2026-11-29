@@ -1,6 +1,7 @@
 import React, {useCallback, useState} from 'react';
 import {
   Alert,
+  Linking,
   ScrollView,
   StyleSheet,
   Switch,
@@ -24,7 +25,11 @@ import {Location} from '../store/contentStore';
 import {formatVersion} from '../services/sync/onlineSyncService';
 import {useSettingsStore} from '../store/settingsStore';
 import {useTtsStore} from '../store/ttsStore';
-import {ttsService} from '../services/tts/ttsService';
+import {
+  TtsEngineInfo,
+  TtsVoiceInfo,
+  ttsService,
+} from '../services/tts/ttsService';
 import {colors, getLocationColor} from '../theme/colors';
 import {typography} from '../theme/typography';
 import {spacing} from '../theme/spacing';
@@ -43,6 +48,7 @@ const KioskInfoScreen: React.FC<Props> = () => {
   const idleTimeoutMinutes = useSettingsStore(
     state => state.idleTimeoutMinutes,
   );
+  const voicePreference = useSettingsStore(state => state.voicePreference);
   const speechRate = useTtsStore(state => state.speechRate);
   const setAssignedLocation = useSettingsStore(
     state => state.setAssignedLocation,
@@ -59,6 +65,9 @@ const KioskInfoScreen: React.FC<Props> = () => {
   const setIdleTimeoutMinutes = useSettingsStore(
     state => state.setIdleTimeoutMinutes,
   );
+  const setVoicePreference = useSettingsStore(
+    state => state.setVoicePreference,
+  );
   const resetSettings = useSettingsStore(state => state.resetSettings);
 
   const [locations, setLocations] = useState<Location[]>([]);
@@ -67,6 +76,11 @@ const KioskInfoScreen: React.FC<Props> = () => {
   const [contentVersion, setContentVersion] = useState('1.0.0');
   const [lastUpdated, setLastUpdated] = useState('N/A');
   const [realmPath, setRealmPath] = useState('');
+  const [installedVoices, setInstalledVoices] = useState<TtsVoiceInfo[]>([]);
+  const [ttsEngines, setTtsEngines] = useState<TtsEngineInfo[]>([]);
+  const [activeVoiceLabel, setActiveVoiceLabel] = useState(
+    ttsService.getActiveVoiceLabel(),
+  );
 
   const loadInfo = useCallback(() => {
     setLocations(getLocations());
@@ -89,7 +103,79 @@ const KioskInfoScreen: React.FC<Props> = () => {
     } catch {
       setRealmPath('Not initialized');
     }
+    ttsService
+      .init()
+      .then(async () => {
+        const [voices, engines, active] = await Promise.all([
+          ttsService.getVoicesDetailed(),
+          ttsService.getEngines(),
+          ttsService.applyVoiceSettings('en'),
+        ]);
+        const enVoices = voices.filter(
+          v =>
+            !v.notInstalled &&
+            (v.language || '').toLowerCase().startsWith('en'),
+        );
+        setInstalledVoices(enVoices.slice(0, 12));
+        setTtsEngines(engines);
+        setActiveVoiceLabel(active);
+      })
+      .catch(() => undefined);
   }, [setAssignedLocation, setDeviceNameStore, setKioskModeStore]);
+
+  const handleSelectVoicePref = async (pref: string) => {
+    setVoicePreference(pref);
+    const label = await ttsService.applyVoiceSettings('en');
+    setActiveVoiceLabel(label);
+  };
+
+  const handleDownloadIndianVoice = async () => {
+    const opened = await ttsService.openVoiceDownloadInstaller();
+    if (!opened) {
+      Alert.alert(
+        'Install Indian Female Voice',
+        'Open Android Settings → Accessibility / System → Text-to-speech output → Preferred engine: Speech Recognition & Synthesis by Google → Install voice data → English (India). Would you like to open Google Speech Services page?',
+        [
+          {text: 'Cancel', style: 'cancel'},
+          {
+            text: 'Open Play Store',
+            onPress: () =>
+              Linking.openURL(
+                'https://play.google.com/store/apps/details?id=com.google.android.tts',
+              ).catch(() => undefined),
+          },
+        ],
+      );
+    }
+  };
+
+  const handleUseGoogleEngine = async () => {
+    const googleEngine = ttsEngines.find(e =>
+      (e.name || '').toLowerCase().includes('google'),
+    );
+    if (!googleEngine) {
+      handleDownloadIndianVoice();
+      return;
+    }
+    const ok = await ttsService.setDefaultEngine(googleEngine.name);
+    if (ok) {
+      const [voices, active] = await Promise.all([
+        ttsService.getVoicesDetailed(),
+        ttsService.applyVoiceSettings('en'),
+      ]);
+      setInstalledVoices(
+        voices
+          .filter(
+            v =>
+              !v.notInstalled &&
+              (v.language || '').toLowerCase().startsWith('en'),
+          )
+          .slice(0, 12),
+      );
+      setActiveVoiceLabel(active);
+      Alert.alert('Engine Switched', `Now using ${googleEngine.label}.`);
+    }
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -263,6 +349,87 @@ const KioskInfoScreen: React.FC<Props> = () => {
                 </TouchableOpacity>
               );
             })}
+          </View>
+
+          <Text style={styles.fieldLabel}>
+            Narrator Voice &amp; Indian Lady Accent (en-IN)
+          </Text>
+          <Text style={styles.subText}>Active: {activeVoiceLabel}</Text>
+          <View style={styles.locationGrid}>
+            {[
+              {label: '🇮🇳 Indian Lady Voice (Auto)', pref: 'indian_female'},
+              {label: 'Device Default', pref: 'system_default'},
+            ].map(opt => {
+              const active = voicePreference === opt.pref;
+              return (
+                <TouchableOpacity
+                  key={opt.pref}
+                  style={[
+                    styles.locChip,
+                    active && {
+                      borderColor: colors.highlight,
+                      backgroundColor: 'rgba(217, 119, 6, 0.16)',
+                    },
+                  ]}
+                  onPress={() => handleSelectVoicePref(opt.pref)}>
+                  <Text style={styles.locChipText}>{opt.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {installedVoices.length > 0 ? (
+            <>
+              <Text style={styles.subText}>
+                Installed Tablet Voices (tap to select):
+              </Text>
+              <View style={styles.locationGrid}>
+                {installedVoices.map(v => {
+                  const prefKey = `voice:${v.id}`;
+                  const active = voicePreference === prefKey;
+                  return (
+                    <TouchableOpacity
+                      key={v.id}
+                      style={[
+                        styles.locChip,
+                        active && {
+                          borderColor: colors.accent,
+                          backgroundColor: 'rgba(30, 144, 255, 0.22)',
+                        },
+                      ]}
+                      onPress={() => handleSelectVoicePref(prefKey)}>
+                      <Text style={styles.locChipText}>
+                        {v.language} · {v.name || v.id}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </>
+          ) : null}
+
+          <View style={styles.locationGrid}>
+            <TouchableOpacity
+              style={styles.locChip}
+              onPress={() => ttsService.previewIndianVoice()}>
+              <Text style={styles.locChipText}>▶ Test Voice Sample</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.locChip}
+              onPress={handleDownloadIndianVoice}>
+              <Text style={styles.locChipText}>
+                ⬇ Download Indian Voice Pack
+              </Text>
+            </TouchableOpacity>
+            {ttsEngines.some(e =>
+              (e.name || '').toLowerCase().includes('google'),
+            ) ? (
+              <TouchableOpacity
+                style={styles.locChip}
+                onPress={handleUseGoogleEngine}>
+                <Text style={styles.locChipText}>⚡ Use Google TTS</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
 
           <Text style={styles.fieldLabel}>Idle Auto-Return to Navy Rajali Home</Text>

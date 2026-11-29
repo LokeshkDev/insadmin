@@ -17,6 +17,7 @@ import {StackScreenProps} from '@react-navigation/stack';
 import {AdminStackParamList} from '../navigation/AdminNavigator';
 import {ADMIN_TOKEN_STORAGE_KEY} from '../navigation/RootNavigator';
 import {
+  deleteLocation,
   getLocations,
   setDeviceConfig,
   updateLocation,
@@ -32,6 +33,15 @@ type Props = StackScreenProps<AdminStackParamList, 'AdminLocation'>;
 
 const MAP_BOX_WIDTH = 180;
 const MAP_BOX_HEIGHT = 300;
+
+const DEFAULT_REGION_COORDS: Record<string, {x: number; y: number}> = {
+  nose: {x: 150, y: 50},
+  cockpit: {x: 150, y: 120},
+  wingPort: {x: 55, y: 190},
+  wingStbd: {x: 245, y: 190},
+  fuselage: {x: 150, y: 280},
+  tail: {x: 150, y: 430},
+};
 
 const AdminLocationScreen: React.FC<Props> = ({navigation}) => {
   const assignedLocation = useSettingsStore(state => state.assignedLocation);
@@ -50,6 +60,8 @@ const AdminLocationScreen: React.FC<Props> = ({navigation}) => {
   const [titleInput, setTitleInput] = useState('');
   const [introInput, setIntroInput] = useState('');
   const [orderInput, setOrderInput] = useState('1');
+  const [editMapX, setEditMapX] = useState<number | null>(null);
+  const [editMapY, setEditMapY] = useState<number | null>(null);
 
   // Add New Location modal state
   const [addModalVisible, setAddModalVisible] = useState(false);
@@ -80,23 +92,112 @@ const AdminLocationScreen: React.FC<Props> = ({navigation}) => {
     setTitleInput(loc.title);
     setIntroInput(loc.shortIntro || '');
     setOrderInput(String(loc.displayOrder));
+    const fallback = DEFAULT_REGION_COORDS[loc._id];
+    setEditMapX(typeof loc.mapX === 'number' ? loc.mapX : fallback?.x ?? null);
+    setEditMapY(typeof loc.mapY === 'number' ? loc.mapY : fallback?.y ?? null);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!editing || !titleInput.trim()) {
       return;
     }
     const parsedOrder = parseInt(orderInput, 10);
+    const nextOrder = Number.isNaN(parsedOrder)
+      ? editing.displayOrder
+      : parsedOrder;
+
     updateLocation(editing._id, {
       title: titleInput.trim(),
       shortIntro: introInput.trim(),
-      displayOrder: Number.isNaN(parsedOrder)
-        ? editing.displayOrder
-        : parsedOrder,
+      displayOrder: nextOrder,
+      mapX: editMapX,
+      mapY: editMapY,
     });
+
+    try {
+      const token = await EncryptedStorage.getItem(ADMIN_TOKEN_STORAGE_KEY);
+      const cleanUrl = (serverUrl || '').trim().replace(/\/+$/, '');
+      if (
+        token &&
+        !token.startsWith('offline-local-admin') &&
+        cleanUrl.length > 0
+      ) {
+        await fetch(`${cleanUrl}/api/locations/${encodeURIComponent(editing._id)}`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            title: titleInput.trim(),
+            shortIntro: introInput.trim(),
+            displayOrder: nextOrder,
+            mapX: editMapX,
+            mapY: editMapY,
+          }),
+        });
+      }
+    } catch {
+      // Offline local save already applied
+    }
+
     bumpContentRevision();
     setEditing(null);
     refreshLocations();
+  };
+
+  const confirmDeleteLocation = (loc: Location) => {
+    if (locations.length <= 1) {
+      Alert.alert(
+        'Cannot Delete',
+        'At least one aircraft location must remain configured.',
+      );
+      return;
+    }
+    Alert.alert(
+      'Delete Location',
+      `Delete "${loc.title}" and all of its sections, info points, and images?`,
+      [
+        {text: 'Cancel', style: 'cancel'},
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            deleteLocation(loc._id);
+            if (assignedLocation === loc._id) {
+              const fallback = locations.find(l => l._id !== loc._id);
+              if (fallback) {
+                handleSetDefault(fallback._id);
+              }
+            }
+            try {
+              const token = await EncryptedStorage.getItem(
+                ADMIN_TOKEN_STORAGE_KEY,
+              );
+              const cleanUrl = (serverUrl || '').trim().replace(/\/+$/, '');
+              if (
+                token &&
+                !token.startsWith('offline-local-admin') &&
+                cleanUrl.length > 0
+              ) {
+                await fetch(
+                  `${cleanUrl}/api/locations/${encodeURIComponent(loc._id)}`,
+                  {
+                    method: 'DELETE',
+                    headers: {Authorization: `Bearer ${token}`},
+                  },
+                );
+              }
+            } catch {
+              // Ignore remote error when offline
+            }
+            bumpContentRevision();
+            setEditing(null);
+            refreshLocations();
+          },
+        },
+      ],
+    );
   };
 
   const openAddModal = () => {
@@ -252,6 +353,11 @@ const AdminLocationScreen: React.FC<Props> = ({navigation}) => {
                   onPress={() => openEditor(item)}>
                   <Text style={styles.editBtnText}>Edit</Text>
                 </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.deleteBtn}
+                  onPress={() => confirmDeleteLocation(item)}>
+                  <Text style={styles.deleteBtnText}>Delete</Text>
+                </TouchableOpacity>
               </View>
             </View>
           );
@@ -265,39 +371,135 @@ const AdminLocationScreen: React.FC<Props> = ({navigation}) => {
         supportedOrientations={['landscape']}
         onRequestClose={() => setEditing(null)}>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+          <View style={styles.addModalCard}>
             <Text style={styles.modalTitle}>
               Edit Location ({editing?._id})
             </Text>
 
-            <Text style={styles.fieldLabel}>Title</Text>
-            <TextInput
-              value={titleInput}
-              onChangeText={setTitleInput}
-              style={styles.input}
-              placeholder="Location title"
-              placeholderTextColor={colors.textMuted}
-            />
+            <View style={styles.addModalBodyRow}>
+              <View style={styles.addFormCol}>
+                <Text style={styles.fieldLabel}>Title</Text>
+                <TextInput
+                  value={titleInput}
+                  onChangeText={setTitleInput}
+                  style={styles.input}
+                  placeholder="Location title"
+                  placeholderTextColor={colors.textMuted}
+                />
 
-            <Text style={styles.fieldLabel}>Short Introduction</Text>
-            <TextInput
-              value={introInput}
-              onChangeText={setIntroInput}
-              style={[styles.input, styles.textArea]}
-              multiline={true}
-              placeholder="Location introduction"
-              placeholderTextColor={colors.textMuted}
-            />
+                <Text style={styles.fieldLabel}>Short Introduction</Text>
+                <TextInput
+                  value={introInput}
+                  onChangeText={setIntroInput}
+                  style={[styles.input, styles.textArea]}
+                  multiline={true}
+                  placeholder="Location introduction"
+                  placeholderTextColor={colors.textMuted}
+                />
 
-            <Text style={styles.fieldLabel}>Display Order</Text>
-            <TextInput
-              value={orderInput}
-              onChangeText={setOrderInput}
-              keyboardType="numeric"
-              style={styles.input}
-              placeholder="1"
-              placeholderTextColor={colors.textMuted}
-            />
+                <Text style={styles.fieldLabel}>Display Order</Text>
+                <TextInput
+                  value={orderInput}
+                  onChangeText={setOrderInput}
+                  keyboardType="numeric"
+                  style={styles.input}
+                  placeholder="1"
+                  placeholderTextColor={colors.textMuted}
+                />
+              </View>
+
+              <View style={styles.mapPickerCol}>
+                <Text style={styles.fieldLabel}>
+                  Tap Aircraft to Position Pin
+                </Text>
+                <TouchableWithoutFeedback
+                  onPress={e => {
+                    const lx = e.nativeEvent.locationX;
+                    const ly = e.nativeEvent.locationY;
+                    setEditMapX(
+                      Math.round((lx / MAP_BOX_WIDTH) * 300 * 10) / 10,
+                    );
+                    setEditMapY(
+                      Math.round((ly / MAP_BOX_HEIGHT) * 500 * 10) / 10,
+                    );
+                  }}>
+                  <View style={styles.miniJetBox}>
+                    <Svg
+                      width={MAP_BOX_WIDTH}
+                      height={MAP_BOX_HEIGHT}
+                      viewBox="0 0 300 500">
+                      <Path
+                        d="M 150 22 C 164 24, 174 52, 175 96 L 175 348 C 175 372, 168 394, 158 468 C 154 476, 146 476, 142 468 C 132 394, 125 372, 125 348 L 125 96 C 126 52, 136 22, 150 22 Z"
+                        fill="rgba(11, 61, 145, 0.22)"
+                        stroke={colors.accent}
+                        strokeWidth={2}
+                      />
+                      <Path
+                        d="M 125 150 L 14 234 L 14 256 L 44 252 L 125 242 Z"
+                        fill="rgba(11, 61, 145, 0.22)"
+                        stroke={colors.accent}
+                        strokeWidth={2}
+                      />
+                      <Path
+                        d="M 175 150 L 286 234 L 286 256 L 256 252 L 175 242 Z"
+                        fill="rgba(11, 61, 145, 0.22)"
+                        stroke={colors.accent}
+                        strokeWidth={2}
+                      />
+                      <Path
+                        d="M 139 412 L 80 456 L 80 468 L 143 450 Z"
+                        fill="rgba(11, 61, 145, 0.22)"
+                        stroke={colors.accent}
+                        strokeWidth={1.8}
+                      />
+                      <Path
+                        d="M 161 412 L 220 456 L 220 468 L 157 450 Z"
+                        fill="rgba(11, 61, 145, 0.22)"
+                        stroke={colors.accent}
+                        strokeWidth={1.8}
+                      />
+                      {editMapX !== null && editMapY !== null ? (
+                        <>
+                          <Circle
+                            cx={editMapX}
+                            cy={editMapY}
+                            r={16}
+                            fill="rgba(217, 119, 6, 0.28)"
+                            stroke={colors.highlight}
+                            strokeWidth={2}
+                          />
+                          <Circle
+                            cx={editMapX}
+                            cy={editMapY}
+                            r={8}
+                            fill={colors.highlight}
+                            stroke="#FFFFFF"
+                            strokeWidth={2.5}
+                          />
+                        </>
+                      ) : null}
+                    </Svg>
+                  </View>
+                </TouchableWithoutFeedback>
+                <View style={styles.pinMetaRow}>
+                  <Text style={styles.coordHint}>
+                    {editMapX !== null && editMapY !== null
+                      ? `(${Math.round(editMapX)}, ${Math.round(editMapY)})`
+                      : 'Tap to pin'}
+                  </Text>
+                  {editing && DEFAULT_REGION_COORDS[editing._id] ? (
+                    <TouchableOpacity
+                      onPress={() => {
+                        const def = DEFAULT_REGION_COORDS[editing._id];
+                        setEditMapX(def.x);
+                        setEditMapY(def.y);
+                      }}>
+                      <Text style={styles.resetPinText}>Reset Default</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              </View>
+            </View>
 
             <View style={styles.modalActions}>
               <TouchableOpacity
@@ -640,6 +842,30 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: typography.bodySM,
     fontWeight: typography.fontWeightBold,
+  },
+  deleteBtn: {
+    borderColor: colors.error,
+    borderWidth: 1,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  deleteBtnText: {
+    color: colors.error,
+    fontSize: typography.bodySM,
+    fontWeight: typography.fontWeightBold,
+  },
+  pinMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  resetPinText: {
+    color: colors.accent,
+    fontSize: typography.label,
+    fontWeight: typography.fontWeightSemibold,
+    textDecorationLine: 'underline',
   },
   modalOverlay: {
     flex: 1,

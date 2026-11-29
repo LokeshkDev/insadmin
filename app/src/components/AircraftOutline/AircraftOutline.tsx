@@ -352,6 +352,27 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
   const fuselageStyle = getRegionStyle('fuselage');
   const tailStyle = getRegionStyle('tail');
 
+  const locById = new Map(customLocations.map(l => [l._id, l]));
+  const hasDbList = customLocations.length > 0;
+  const effectiveRegions = REGIONS.filter(
+    r => !hasDbList || locById.has(r.id),
+  ).map(r => {
+    const dbLoc = locById.get(r.id);
+    return {
+      ...r,
+      title: dbLoc?.title || r.title,
+      cx: typeof dbLoc?.mapX === 'number' ? dbLoc.mapX : r.cx,
+      cy: typeof dbLoc?.mapY === 'number' ? dbLoc.mapY : r.cy,
+    };
+  });
+
+  const handleRegionOrNullTap = (regionId: RegionId) => {
+    if (hasDbList && !locById.has(regionId)) {
+      return;
+    }
+    handleRegionTap(regionId);
+  };
+
   const mappedCustomLocations = customLocations.filter(
     loc =>
       !BUILTIN_IDS.has(loc._id) &&
@@ -365,11 +386,14 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
   const selectedCustom = mappedCustomLocations.find(
     loc => loc._id === selectedLocation,
   );
-  const assignedRegion = REGIONS.find(r => r.id === assignedLocation);
+  const assignedRegion = effectiveRegions.find(r => r.id === assignedLocation);
   const assignedTitle =
-    assignedRegion?.title || assignedCustom?.title || assignedLocation;
+    assignedRegion?.title ||
+    assignedCustom?.title ||
+    locById.get(assignedLocation)?.title ||
+    assignedLocation;
   const selectedRegion =
-    REGIONS.find(r => r.id === selectedLocation) ||
+    effectiveRegions.find(r => r.id === selectedLocation) ||
     (selectedCustom
       ? {
           id: 'cockpit' as RegionId,
@@ -378,7 +402,7 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
           cx: selectedCustom.mapX ?? 150,
           cy: selectedCustom.mapY ?? 250,
         }
-      : REGIONS[0]);
+      : effectiveRegions[0] || REGIONS[0]);
 
   return (
     <View style={styles.container}>
@@ -625,7 +649,7 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
             ) : null}
 
             {/* Base SVG Circle Markers (always present immediately on initial render) */}
-            {REGIONS.map(region => {
+            {effectiveRegions.map(region => {
               const isSelected = selectedLocation === region.id;
               const isAssigned = assignedLocation === region.id;
               const regionColor = getLocationColor(region.id);
@@ -637,7 +661,7 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
               return (
                 <G
                   key={region.id}
-                  onPress={() => handleRegionTap(region.id)}>
+                  onPress={() => handleRegionOrNullTap(region.id)}>
                   {isSelected ? (
                     <AnimatedCircle
                       cx={region.cx}
@@ -724,7 +748,7 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
           {/* Interactive animated RN marker overlays aligned to SVG coordinates */}
           {svgSize.width > 0 &&
             svgSize.height > 0 &&
-            REGIONS.map(region => (
+            effectiveRegions.map(region => (
               <LocationMarker
                 key={`marker_${region.id}`}
                 id={region.id}

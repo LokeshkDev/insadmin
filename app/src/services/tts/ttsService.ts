@@ -9,7 +9,7 @@ type TtsEventName =
   | 'tts-error'
   | 'tts-progress';
 
-interface TtsVoiceInfo {
+export interface TtsVoiceInfo {
   id: string;
   name: string;
   language: string;
@@ -19,13 +19,22 @@ interface TtsVoiceInfo {
   notInstalled?: boolean;
 }
 
+export interface TtsEngineInfo {
+  name: string;
+  label: string;
+  default?: boolean;
+}
+
 interface TtsSubscription {
   remove?: () => void;
 }
 
 interface NativeTtsExtended {
   getInitStatus?: () => Promise<string>;
+  requestInstallEngine?: () => Promise<string | boolean>;
   requestInstallData?: () => Promise<void>;
+  setDefaultEngine?: (engineName: string) => Promise<boolean>;
+  setDefaultVoice?: (voiceId: string) => Promise<string | void>;
   setDefaultRate: (rate: number, skipTransform?: boolean) => Promise<void> | void;
   setDefaultPitch: (pitch: number) => Promise<void> | void;
   setDefaultLanguage: (language: string) => Promise<void> | void;
@@ -34,6 +43,7 @@ interface NativeTtsExtended {
   pause?: (onWordBoundary?: boolean) => Promise<boolean> | void;
   resume?: () => Promise<boolean> | void;
   voices: () => Promise<TtsVoiceInfo[]>;
+  engines?: () => Promise<TtsEngineInfo[]>;
   addEventListener: (
     type: TtsEventName,
     handler: (event: Record<string, unknown>) => void,
@@ -53,6 +63,15 @@ interface SpeechChunk {
 const ttsNative = Tts as unknown as NativeTtsExtended;
 
 const LANGUAGE_LOCALE_MAP: Record<string, string> = {
+  en: 'en-IN',
+  hi: 'hi-IN',
+  ar: 'ar-SA',
+  fr: 'fr-FR',
+  de: 'de-DE',
+  ja: 'ja-JP',
+};
+
+const SYSTEM_LOCALE_MAP: Record<string, string> = {
   en: 'en-US',
   hi: 'hi-IN',
   ar: 'ar-SA',
@@ -60,6 +79,8 @@ const LANGUAGE_LOCALE_MAP: Record<string, string> = {
   de: 'de-DE',
   ja: 'ja-JP',
 };
+
+let activeVoiceLabel = 'Default';
 
 let initialized = false;
 let nativePaused = false;
@@ -150,18 +171,126 @@ function parseScriptToChunks(rawText: string): SpeechChunk[] {
 }
 
 function resolveLocale(language?: string): string {
+  const pref = useSettingsStore.getState().voicePreference || 'indian_female';
+  const map =
+    pref === 'system_default' ? SYSTEM_LOCALE_MAP : LANGUAGE_LOCALE_MAP;
   if (!language) {
-    return 'en-US';
+    return pref === 'system_default' ? 'en-US' : 'en-IN';
   }
   const normalized = language.trim();
-  if (LANGUAGE_LOCALE_MAP[normalized]) {
-    return LANGUAGE_LOCALE_MAP[normalized];
+  if (map[normalized]) {
+    return map[normalized];
   }
   const base = normalized.split(/[-_]/)[0]?.toLowerCase();
-  if (base && LANGUAGE_LOCALE_MAP[base]) {
-    return LANGUAGE_LOCALE_MAP[base];
+  if (base && map[base]) {
+    return map[base];
   }
   return normalized;
+}
+
+function scoreIndianFemaleVoice(voice: TtsVoiceInfo): number {
+  const idLower = (voice.id || '').toLowerCase();
+  const nameLower = (voice.name || '').toLowerCase();
+  const langLower = (voice.language || '').toLowerCase().replace('_', '-');
+  let score = 0;
+
+  if (langLower === 'en-in') {
+    score += 100;
+  } else if (langLower.startsWith('en-')) {
+    score += 15;
+  }
+
+  // Known Google Speech Services Indian English female vs male voice signatures
+  if (idLower.includes('enc') || nameLower.includes('enc')) {
+    score += 45;
+  } else if (idLower.includes('ahp') || idLower.includes('efl')) {
+    score += 40;
+  } else if (
+    idLower.includes('female') ||
+    nameLower.includes('female') ||
+    nameLower.includes('woman') ||
+    nameLower.includes('lady') ||
+    nameLower.includes('aditi') ||
+    nameLower.includes('raveena') ||
+    nameLower.includes('kavya') ||
+    nameLower.includes('veena') ||
+    nameLower.includes('priya')
+  ) {
+    score += 42;
+  } else if (
+    idLower.includes('male') ||
+    idLower.includes('ene') ||
+    idLower.includes('ena') ||
+    idLower.includes('enb')
+  ) {
+    score -= 20;
+  }
+
+  if (!voice.networkConnectionRequired) {
+    score += 12;
+  }
+  if (typeof voice.quality === 'number') {
+    score += Math.min(10, voice.quality / 100);
+  }
+  return score;
+}
+
+async function applyPreferredVoice(language?: string): Promise<string> {
+  const pref = useSettingsStore.getState().voicePreference || 'indian_female';
+  const targetLocale = resolveLocale(language);
+
+  try {
+    await ttsNative.setDefaultLanguage(targetLocale);
+  } catch {
+    // Fallback if en-IN locale isn't installed on OEM engine
+    try {
+      await ttsNative.setDefaultLanguage('en-US');
+    } catch {
+      // Ignore
+    }
+  }
+
+  try {
+    const allVoices = await ttsNative.voices();
+    const installed = allVoices.filter(v => !v.notInstalled);
+
+    if (pref.startsWith('voice:')) {
+      const explicitId = pref.slice(6);
+      const exact = installed.find(v => v.id === explicitId);
+      if (exact && typeof ttsNative.setDefaultVoice === 'function') {
+        await ttsNative.setDefaultVoice(exact.id);
+        await ttsNative.setDefaultPitch(1.03);
+        activeVoiceLabel = `${exact.name || exact.id} (${exact.language})`;
+        return activeVoiceLabel;
+      }
+    }
+
+    if (pref !== 'system_default') {
+      const targetPrefix = targetLocale.toLowerCase().split(/[-_]/)[0];
+      const candidates = installed.filter(v => {
+        const l = (v.language || '').toLowerCase();
+        return targetPrefix === 'en'
+          ? l.startsWith('en')
+          : l.startsWith(targetPrefix);
+      });
+      const ranked = [...candidates].sort(
+        (a, b) => scoreIndianFemaleVoice(b) - scoreIndianFemaleVoice(a),
+      );
+      const best = ranked[0];
+      if (best && typeof ttsNative.setDefaultVoice === 'function') {
+        await ttsNative.setDefaultVoice(best.id);
+        await ttsNative.setDefaultPitch(1.04);
+        activeVoiceLabel = `${best.name || best.id} (${best.language})`;
+        return activeVoiceLabel;
+      }
+    }
+
+    await ttsNative.setDefaultPitch(1.0);
+    activeVoiceLabel = `System (${targetLocale})`;
+  } catch {
+    activeVoiceLabel = `Default (${targetLocale})`;
+  }
+  return activeVoiceLabel;
 }
 
 function speakCurrentChunk(generation: number) {
@@ -317,9 +446,8 @@ export const ttsService = {
 
     try {
       await ttsNative.setDefaultRate(useTtsStore.getState().speechRate || 0.5);
-      await ttsNative.setDefaultPitch(1.0);
-      await ttsNative.setDefaultLanguage('en-US');
-      await ttsNative.requestInstallData?.();
+      await ttsNative.setDefaultPitch(1.04);
+      await applyPreferredVoice('en');
     } catch {
       // Continue gracefully if voice defaults cannot be queried
     }
@@ -355,11 +483,7 @@ export const ttsService = {
     }
 
     if (language) {
-      try {
-        ttsNative.setDefaultLanguage(resolveLocale(language));
-      } catch {
-        // Fall back to current default language
-      }
+      applyPreferredVoice(language).catch(() => undefined);
     }
 
     speakCurrentChunk(gen);
@@ -451,6 +575,70 @@ export const ttsService = {
       // Ignore if engine not ready
     }
     useTtsStore.getState().setSpeechRate(clamped);
+  },
+
+  async applyVoiceSettings(language?: string): Promise<string> {
+    return applyPreferredVoice(language);
+  },
+
+  getActiveVoiceLabel(): string {
+    return activeVoiceLabel;
+  },
+
+  async getVoicesDetailed(): Promise<TtsVoiceInfo[]> {
+    try {
+      const voices = await ttsNative.voices();
+      return [...voices].sort(
+        (a, b) => scoreIndianFemaleVoice(b) - scoreIndianFemaleVoice(a),
+      );
+    } catch {
+      return [];
+    }
+  },
+
+  async getEngines(): Promise<TtsEngineInfo[]> {
+    try {
+      if (typeof ttsNative.engines === 'function') {
+        return await ttsNative.engines();
+      }
+      return [];
+    } catch {
+      return [];
+    }
+  },
+
+  async setDefaultEngine(engineName: string): Promise<boolean> {
+    try {
+      if (typeof ttsNative.setDefaultEngine === 'function') {
+        await ttsNative.setDefaultEngine(engineName);
+        initialized = false;
+        await this.init();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  },
+
+  async openVoiceDownloadInstaller(): Promise<boolean> {
+    try {
+      if (typeof ttsNative.requestInstallData === 'function') {
+        await ttsNative.requestInstallData();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  },
+
+  async previewIndianVoice(): Promise<void> {
+    await applyPreferredVoice('en');
+    this.speak(
+      'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.',
+      'en',
+    );
   },
 
   async getAvailableLanguages(): Promise<string[]> {

@@ -287,7 +287,7 @@
           <div class="row">
             <h3 style="margin:0" id="selectedLocHeading">Select a Location</h3>
             <div class="row">
-              <button class="btn btn-red hidden" id="deleteLocationBtn" onclick="deleteSelectedLocation()">Delete Location</button>
+              <button class="btn btn-red" id="deleteLocationBtn" onclick="deleteSelectedLocation()">Delete Location</button>
               <button class="btn btn-green" onclick="saveLocation()">Save Location Info</button>
             </div>
           </div>
@@ -300,7 +300,7 @@
               <label>Display Order</label>
               <input id="locOrder" type="number" min="1" value="1" />
             </div>
-            <div id="editPinWrap" class="hidden" style="text-align:center;min-width:150px">
+            <div id="editPinWrap" style="text-align:center;min-width:150px">
               <label style="text-align:center">Jet Pin Position (click to move)</label>
               <svg id="editLocJetSvg" width="120" height="200" viewBox="0 0 300 500"
                    style="background:#0B1F3A;border:1px solid var(--border);border-radius:10px;cursor:crosshair"
@@ -314,6 +314,7 @@
                 <circle id="editLocPinDot" cx="-50" cy="-50" r="9" fill="#F59E0B" stroke="#FFFFFF" stroke-width="2.5" />
               </svg>
               <div id="editLocCoordHint" class="muted" style="font-size:11px;color:var(--amber)">Not pinned</div>
+              <button type="button" id="resetPinBtn" class="btn btn-ghost hidden" style="margin-top:4px;padding:4px 10px;font-size:11px" onclick="resetSelectedLocationPin()">Reset Default Pos</button>
             </div>
           </div>
         </div>
@@ -563,6 +564,14 @@
     }
 
     const BUILTIN_LOC_IDS = ['cockpit', 'nose', 'wingPort', 'wingStbd', 'fuselage', 'tail'];
+    const DEFAULT_REGION_COORDS = {
+      nose: [150, 52],
+      cockpit: [150, 118],
+      wingPort: [66, 204],
+      wingStbd: [234, 204],
+      fuselage: [150, 272],
+      tail: [150, 432]
+    };
     let locations = [];
     let allInfoPointsCache = [];
     let allSectionsCache = [];
@@ -694,7 +703,7 @@
         const isCustom = !BUILTIN_LOC_IDS.includes(loc._id);
         const div = document.createElement('div');
         div.className = 'list-item' + (loc._id === selectedLocationId ? ' active' : '');
-        const pinTag = isCustom && typeof loc.mapX === 'number'
+        const pinTag = typeof loc.mapX === 'number' && typeof loc.mapY === 'number'
           ? ` · 📍 (${Math.round(loc.mapX)}, ${Math.round(loc.mapY)})`
           : isCustom ? ' · custom' : '';
         div.innerHTML = `<strong>${loc.displayOrder}. ${loc.title}</strong><div class="muted">${loc._id}${pinTag}</div>`;
@@ -726,6 +735,20 @@
       BUILTIN_LOC_IDS.forEach(id => {
         const g = document.getElementById('jetRegion_' + id);
         if (!g) return;
+        const dbLoc = locations.find(l => l._id === id);
+        if (!dbLoc) {
+          g.style.opacity = '0.22';
+          g.style.pointerEvents = 'none';
+          g.querySelectorAll('circle, text').forEach(el => { el.style.display = 'none'; });
+          return;
+        }
+        g.style.opacity = '1';
+        g.style.pointerEvents = 'auto';
+        g.querySelectorAll('circle, text').forEach(el => { el.style.display = ''; });
+
+        const def = DEFAULT_REGION_COORDS[id] || [150, 250];
+        const px = typeof dbLoc.mapX === 'number' ? dbLoc.mapX : def[0];
+        const py = typeof dbLoc.mapY === 'number' ? dbLoc.mapY : def[1];
         const active = id === selectedLocationId;
         g.querySelectorAll('path').forEach(p => {
           p.setAttribute('fill', active ? 'rgba(245, 158, 11, 0.55)' : 'rgba(59, 130, 246, 0.25)');
@@ -733,9 +756,15 @@
           p.setAttribute('stroke-width', active ? '3.5' : '1.8');
         });
         g.querySelectorAll('circle').forEach(c => {
+          c.setAttribute('cx', px);
+          c.setAttribute('cy', py);
           c.setAttribute('fill', active ? '#D97706' : '#1E293B');
           c.setAttribute('r', active ? '16' : '13');
           c.setAttribute('stroke-width', active ? '2.5' : '1.5');
+        });
+        g.querySelectorAll('text').forEach(t => {
+          t.setAttribute('x', px);
+          t.setAttribute('y', Number(py) + 3);
         });
       });
 
@@ -794,26 +823,46 @@
       renderSidebarJetMap();
 
       const loc = locations.find(l => l._id === locId);
-      const isCustom = !BUILTIN_LOC_IDS.includes(locId);
-      document.getElementById('deleteLocationBtn').classList.toggle('hidden', !isCustom);
-      document.getElementById('editPinWrap').classList.toggle('hidden', !isCustom);
+      const isBuiltin = BUILTIN_LOC_IDS.includes(locId);
+      const delBtn = document.getElementById('deleteLocationBtn');
+      if (delBtn) delBtn.classList.toggle('hidden', locations.length <= 1);
+      const resetPinBtn = document.getElementById('resetPinBtn');
+      if (resetPinBtn) resetPinBtn.classList.toggle('hidden', !isBuiltin);
 
       if (loc) {
         document.getElementById('selectedLocHeading').textContent = loc.title;
         document.getElementById('locTitle').value = loc.title || '';
         document.getElementById('locIntro').value = loc.shortIntro || '';
         document.getElementById('locOrder').value = loc.displayOrder || 1;
+        const def = DEFAULT_REGION_COORDS[locId] || null;
         editMapX = typeof loc.mapX === 'number' ? loc.mapX : null;
         editMapY = typeof loc.mapY === 'number' ? loc.mapY : null;
-        document.getElementById('editLocPinRing').setAttribute('cx', editMapX !== null ? editMapX : '-50');
-        document.getElementById('editLocPinRing').setAttribute('cy', editMapY !== null ? editMapY : '-50');
-        document.getElementById('editLocPinDot').setAttribute('cx', editMapX !== null ? editMapX : '-50');
-        document.getElementById('editLocPinDot').setAttribute('cy', editMapY !== null ? editMapY : '-50');
+        const showX = editMapX !== null ? editMapX : (def ? def[0] : -50);
+        const showY = editMapY !== null ? editMapY : (def ? def[1] : -50);
+        document.getElementById('editLocPinRing').setAttribute('cx', showX);
+        document.getElementById('editLocPinRing').setAttribute('cy', showY);
+        document.getElementById('editLocPinDot').setAttribute('cx', showX);
+        document.getElementById('editLocPinDot').setAttribute('cy', showY);
         document.getElementById('editLocCoordHint').textContent = editMapX !== null
           ? `Pinned (${Math.round(editMapX)}, ${Math.round(editMapY)})`
-          : 'Click aircraft to pin';
+          : def ? 'Default pos (click to move)' : 'Click aircraft to pin';
       }
       await loadSections();
+    }
+
+    function resetSelectedLocationPin() {
+      const def = DEFAULT_REGION_COORDS[selectedLocationId] || null;
+      editMapX = null;
+      editMapY = null;
+      const showX = def ? def[0] : -50;
+      const showY = def ? def[1] : -50;
+      document.getElementById('editLocPinRing').setAttribute('cx', showX);
+      document.getElementById('editLocPinRing').setAttribute('cy', showY);
+      document.getElementById('editLocPinDot').setAttribute('cx', showX);
+      document.getElementById('editLocPinDot').setAttribute('cy', showY);
+      document.getElementById('editLocCoordHint').textContent = def
+        ? 'Default pos (click Save to apply)'
+        : 'Pin cleared';
     }
 
     function moveSelectedLocationPin(evt) {
@@ -831,17 +880,14 @@
     }
 
     async function saveLocation() {
-      const isCustom = !BUILTIN_LOC_IDS.includes(selectedLocationId);
       const displayOrder = parseInt(document.getElementById('locOrder').value, 10) || 1;
       const body = {
         title: document.getElementById('locTitle').value.trim(),
         shortIntro: document.getElementById('locIntro').value.trim(),
-        displayOrder
+        displayOrder,
+        mapX: editMapX,
+        mapY: editMapY
       };
-      if (isCustom) {
-        body.mapX = editMapX;
-        body.mapY = editMapY;
-      }
       try {
         await api('/api/locations/' + selectedLocationId, {
           method: 'PUT',
@@ -856,13 +902,14 @@
     function deleteSelectedLocation() {
       const loc = locations.find(l => l._id === selectedLocationId);
       openConfirmModal(
-        'Delete Custom Location',
+        'Delete Location',
         `Delete "${loc ? loc.title : selectedLocationId}" and all of its sections & info points?`,
         async () => {
           try {
+            const nextLoc = locations.find(l => l._id !== selectedLocationId);
             await api('/api/locations/' + selectedLocationId, { method: 'DELETE', headers: headers() });
-            selectedLocationId = 'cockpit';
-            notice('Custom location deleted.');
+            selectedLocationId = nextLoc ? nextLoc._id : '';
+            notice('Location deleted.');
             await loadLocations();
           } catch (e) { notice(e.message, false); }
         }

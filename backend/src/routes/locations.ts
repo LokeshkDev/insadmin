@@ -6,7 +6,6 @@ import { InfoPoint } from '../db/models/InfoPoint';
 import { Location } from '../db/models/Location';
 import { Section } from '../db/models/Section';
 import { verifyToken } from '../middleware/auth';
-import { LOCATION_IDS } from '../types';
 
 const router = Router();
 
@@ -155,9 +154,10 @@ router.delete(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const targetId = req.params.id;
-      if ((LOCATION_IDS as readonly string[]).includes(targetId)) {
+      const totalLocations = await Location.countDocuments();
+      if (totalLocations <= 1) {
         res.status(400).json({
-          error: 'Built-in aircraft stations cannot be deleted.',
+          error: 'At least one aircraft location must remain.',
         });
         return;
       }

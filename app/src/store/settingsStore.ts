@@ -13,6 +13,7 @@ export interface SettingsState {
   voiceoverEffectsEnabled: boolean;
   sentencePauseMs: number;
   idleTimeoutMinutes: number;
+  voicePreference: string;
   setAssignedLocation: (location: string) => void;
   setLanguage: (language: string) => void;
   setKioskMode: (kioskMode: boolean) => void;
@@ -23,6 +24,7 @@ export interface SettingsState {
   setVoiceoverEffectsEnabled: (enabled: boolean) => void;
   setSentencePauseMs: (pauseMs: number) => void;
   setIdleTimeoutMinutes: (minutes: number) => void;
+  setVoicePreference: (voicePreference: string) => void;
   resetSettings: () => void;
 }
 
@@ -37,6 +39,7 @@ const DEFAULT_SETTINGS = {
   voiceoverEffectsEnabled: true,
   sentencePauseMs: 1000,
   idleTimeoutMinutes: 30,
+  voicePreference: 'indian_female',
 };
 
 export const useSettingsStore = create<SettingsState>()(
@@ -54,6 +57,7 @@ export const useSettingsStore = create<SettingsState>()(
         set({voiceoverEffectsEnabled}),
       setSentencePauseMs: sentencePauseMs => set({sentencePauseMs}),
       setIdleTimeoutMinutes: idleTimeoutMinutes => set({idleTimeoutMinutes}),
+      setVoicePreference: voicePreference => set({voicePreference}),
       resetSettings: () => set({...DEFAULT_SETTINGS}),
     }),
     {
