@@ -44,16 +44,6 @@ const TTSControls: React.FC<TTSControlsProps> = ({
   const isBetweenSentences = useTtsStore(state => state.isBetweenSentences);
   const activePauseMs = useTtsStore(state => state.activePauseMs);
   const sentencePauseMs = useSettingsStore(state => state.sentencePauseMs);
-  const setSentencePauseMs = useSettingsStore(
-    state => state.setSentencePauseMs,
-  );
-
-  const cycleSentencePause = () => {
-    const options = [1000, 2000, 3000, 0];
-    const idx = options.indexOf(sentencePauseMs);
-    const next = options[(idx + 1) % options.length];
-    setSentencePauseMs(next);
-  };
 
   const pauseLabel =
     sentencePauseMs === 0 ? '0s' : `${(sentencePauseMs / 1000).toFixed(0)}s`;
@@ -183,7 +173,6 @@ const TTSControls: React.FC<TTSControlsProps> = ({
         {renderControlButton('⏸ Pause', onPause, pauseDisabled, isPlaying)}
         {renderControlButton('⏹ Stop', onStop, stopDisabled)}
         {renderControlButton('🔁 Replay', onReplay, replayDisabled)}
-        {renderControlButton(`⏱ ${pauseLabel}`, cycleSentencePause, false)}
         {renderControlButton('Next ▶', onNext, !canNext)}
       </View>
     </View>
