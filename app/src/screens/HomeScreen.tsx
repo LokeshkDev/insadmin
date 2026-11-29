@@ -22,7 +22,7 @@ import {openRealm} from '../services/db/realmConfig';
 import {getLocations, seedInitialData} from '../services/db/realmQueries';
 import {Location, useContentStore} from '../store/contentStore';
 import {useSettingsStore} from '../store/settingsStore';
-import {colors, getLocationColor} from '../theme/colors';
+import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
 import {spacing} from '../theme/spacing';
 
@@ -316,7 +316,7 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
             style={[styles.stationDot, {opacity: blinkAnim}]}
           />
           <Text style={styles.stationText}>
-            CURRENT LOCATION: {assignedTitle.toUpperCase()}
+            YOU ARE HERE: {assignedTitle.toUpperCase()}
           </Text>
         </TouchableOpacity>
       </View>
@@ -508,13 +508,13 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
                   cy={highlightedMarker.hy}
                   r={tapBurstRadius}
                   fill="none"
-                  stroke={colors.accent}
+                  stroke="#F97316"
                   strokeWidth={3.5}
                   opacity={tapBurstOpacity}
                 />
               ) : null}
 
-              {/* Clean Upright Station Markers with blinking Current Location */}
+              {/* Clean Upright Station Markers with Orange blinking Current Location */}
               {allMarkers.map(m => {
                 const isCurrentAssigned =
                   m.id === (assignedLocation || 'cockpit');
@@ -527,9 +527,9 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
                       <AnimatedCircle
                         cx={m.hx}
                         cy={m.hy}
-                        r={24}
-                        fill="none"
-                        stroke={colors.accent}
+                        r={25}
+                        fill="rgba(249, 115, 22, 0.22)"
+                        stroke="#F97316"
                         strokeWidth={3}
                         opacity={blinkAnim}
                       />
@@ -537,8 +537,8 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
                     <Circle
                       cx={m.hx}
                       cy={m.hy}
-                      r={isCurrentAssigned ? 16 : 14}
-                      fill={colors.accent}
+                      r={isCurrentAssigned ? 17 : 14}
+                      fill={isCurrentAssigned ? '#F97316' : colors.accent}
                       stroke="#FFFFFF"
                       strokeWidth={isCurrentAssigned ? 2.5 : 2}
                     />
@@ -594,44 +594,6 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
               })}
           </View>
         </View>
-
-        {/* Clean Station Quick-Tap Strip */}
-        <View style={styles.stationStrip}>
-          {(hasDbList ? locations : BUILTIN_REGIONS.map(r => ({_id: r.id, title: r.defaultTitle}))).map(
-            loc => {
-              const isCurrent = loc._id === activeId;
-              const locColor = getLocationColor(loc._id);
-              return (
-                <TouchableOpacity
-                  key={loc._id}
-                  style={[
-                    styles.stationChip,
-                    isCurrent && styles.stationChipActive,
-                  ]}
-                  onPress={() => handleSelectAndLaunch(loc._id)}
-                  activeOpacity={0.8}>
-                  <View
-                    style={[
-                      styles.chipDot,
-                      {
-                        backgroundColor: isCurrent
-                          ? '#FFFFFF'
-                          : locColor,
-                      },
-                    ]}
-                  />
-                  <Text
-                    style={[
-                      styles.chipText,
-                      isCurrent && styles.chipTextActive,
-                    ]}>
-                    {loc.title}
-                  </Text>
-                </TouchableOpacity>
-              );
-            },
-          )}
-        </View>
       </Animated.View>
 
       <View style={styles.bottomHint}>
@@ -682,8 +644,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(217, 119, 6, 0.14)',
-    borderColor: colors.highlight,
+    backgroundColor: 'rgba(249, 115, 22, 0.14)',
+    borderColor: '#F97316',
     borderWidth: 1.5,
     borderRadius: 20,
     paddingHorizontal: spacing.md,
@@ -693,7 +655,7 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: colors.highlight,
+    backgroundColor: '#F97316',
   },
   stationText: {
     color: colors.text,
@@ -741,47 +703,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   currentMarkerBlinkRing: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    borderWidth: 2.5,
-    borderColor: colors.accent,
-  },
-  stationStrip: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    paddingTop: spacing.xs,
-  },
-  stationChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: colors.surfaceAlt,
-    borderColor: colors.border,
-    borderWidth: 1.2,
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  stationChipActive: {
-    backgroundColor: colors.highlight,
-    borderColor: colors.highlight,
-  },
-  chipDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 4.5,
-  },
-  chipText: {
-    color: colors.text,
-    fontSize: typography.bodySM,
-    fontWeight: typography.fontWeightSemibold,
-  },
-  chipTextActive: {
-    color: '#FFFFFF',
-    fontWeight: typography.fontWeightBold,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 3,
+    borderColor: '#F97316',
+    backgroundColor: 'rgba(249, 115, 22, 0.15)',
   },
   bottomHint: {
     alignItems: 'center',
