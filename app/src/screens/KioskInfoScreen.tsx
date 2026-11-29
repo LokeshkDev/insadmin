@@ -358,7 +358,7 @@ const KioskInfoScreen: React.FC<Props> = () => {
           <View style={styles.locationGrid}>
             {[
               {
-                label: '🇮🇳 Indian Lady Neural Voice (en-IN Offline)',
+                label: '🇮🇳 Indian Lady Expressive Voice (en-IN Offline)',
                 pref: 'indian_female',
               },
               {label: 'System Default TTS', pref: 'system_default'},

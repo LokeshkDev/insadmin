@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { VoiceClip } from '../db/models/VoiceClip';
 
-export const INDIAN_FEMALE_VOICE = 'en-IN-NeerjaNeural';
+export const INDIAN_FEMALE_VOICE = 'en-IN-NeerjaExpressiveNeural';
 
 export interface AudioClipManifestEntry {
   text: string;
@@ -73,11 +73,35 @@ function escapeXmlForSsml(text: string): string {
     .replace(/'/g, '&apos;');
 }
 
+function formatHumanExpressiveSpeech(cleanText: string): string {
+  let spoken = cleanText
+    .replace(/^[,;:\s]+/, '')
+    .replace(/\s+([,.!?;:])/g, '$1')
+    .replace(/([,;:])([^\s0-9])/g, '$1 $2')
+    .replace(/\b(INS\s+Rajali)\s+(the\s+)/gi, '$1, $2')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!spoken) {
+    return cleanText;
+  }
+
+  // Ensure crisp full-stop/exclamation cadence when chunk has no ending punctuation
+  if (!/[.!?,;:]$/.test(spoken)) {
+    spoken = `${spoken}.`;
+  }
+  return spoken;
+}
+
 async function streamSingleSentence(
   tts: MsEdgeTTS,
   cleanText: string
 ): Promise<Buffer> {
-  const { audioStream } = tts.toStream(escapeXmlForSsml(cleanText));
+  const spokenText = formatHumanExpressiveSpeech(cleanText);
+  const { audioStream } = tts.toStream(escapeXmlForSsml(spokenText), {
+    rate: 0.94,
+    pitch: '+1Hz',
+  });
   const chunks: Buffer[] = [];
   await new Promise<void>((resolve, reject) => {
     audioStream.on('data', (chunk: Buffer | Uint8Array) => {

@@ -223,10 +223,9 @@ async function fetchAndCacheNeuralClip(text: string): Promise<string | null> {
   }
   const rawServerUrl =
     useSettingsStore.getState().serverUrl || 'https://insadminbak.onrender.com';
-  const baseUrl = rawServerUrl.trim().replace(/\/+$/, '');
-  if (!baseUrl) {
-    return null;
-  }
+  const primaryBase = rawServerUrl.trim().replace(/\/+$/, '');
+  const candidateBases = [primaryBase, 'https://insadminbak.onrender.com']
+    .filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
 
   try {
     await RNFS.mkdir(VOICE_CACHE_DIR);
@@ -242,45 +241,51 @@ async function fetchAndCacheNeuralClip(text: string): Promise<string | null> {
       }
     }
 
-    const remoteUrl = `${baseUrl}/api/voice/speak?text=${encodeURIComponent(clean)}`;
-    const dl = RNFS.downloadFile({
-      fromUrl: remoteUrl,
-      toFile: localPath,
-      connectionTimeout: 5000,
-      readTimeout: 12000,
-      headers: {
-        'ngrok-skip-browser-warning': '1',
-      },
-    });
-    const res = await dl.promise;
-    if (res.statusCode >= 200 && res.statusCode < 300) {
-      const stat = await RNFS.stat(localPath).catch(() => null);
-      if (stat && Number(stat.size) > 0) {
-        const updatedMap = {
-          ...mergedVoiceIndex,
-          [clean]: localPath,
-        };
-        rebuildVoiceLookupTables(updatedMap);
-        try {
-          let persisted: Record<string, string> = {};
-          if (await RNFS.exists(VOICE_CACHE_INDEX_PATH)) {
-            const rawIdx = await RNFS.readFile(VOICE_CACHE_INDEX_PATH, 'utf8');
-            persisted = JSON.parse(rawIdx) as Record<string, string>;
+    for (const baseUrl of candidateBases) {
+      try {
+        const remoteUrl = `${baseUrl}/api/voice/speak?text=${encodeURIComponent(clean)}`;
+        const dl = RNFS.downloadFile({
+          fromUrl: remoteUrl,
+          toFile: localPath,
+          connectionTimeout: 8000,
+          readTimeout: 15000,
+          headers: {
+            'ngrok-skip-browser-warning': '1',
+          },
+        });
+        const res = await dl.promise;
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          const stat = await RNFS.stat(localPath).catch(() => null);
+          if (stat && Number(stat.size) > 0) {
+            const updatedMap = {
+              ...mergedVoiceIndex,
+              [clean]: localPath,
+            };
+            rebuildVoiceLookupTables(updatedMap);
+            try {
+              let persisted: Record<string, string> = {};
+              if (await RNFS.exists(VOICE_CACHE_INDEX_PATH)) {
+                const rawIdx = await RNFS.readFile(VOICE_CACHE_INDEX_PATH, 'utf8');
+                persisted = JSON.parse(rawIdx) as Record<string, string>;
+              }
+              persisted[clean] = localPath;
+              await RNFS.writeFile(
+                VOICE_CACHE_INDEX_PATH,
+                JSON.stringify(persisted),
+                'utf8',
+              );
+            } catch {
+              // Ignore non-fatal cache index write failure
+            }
+            return localPath;
           }
-          persisted[clean] = localPath;
-          await RNFS.writeFile(
-            VOICE_CACHE_INDEX_PATH,
-            JSON.stringify(persisted),
-            'utf8',
-          );
-        } catch {
-          // Ignore non-fatal cache index write failure
         }
-        return localPath;
+      } catch {
+        // Try next candidate baseUrl
       }
     }
   } catch {
-    // Offline or timeout — caller decides fallback
+    // Offline or storage error — caller decides fallback
   }
   return null;
 }
@@ -317,7 +322,7 @@ async function loadVoiceIndexFromDisk(): Promise<void> {
   rebuildVoiceLookupTables(nextIndex);
 }
 
-let activeVoiceLabel = 'Neerja Neural · Indian Lady (en-IN Offline)';
+let activeVoiceLabel = 'Neerja Expressive · Indian Lady (en-IN Offline)';
 
 let initialized = false;
 let nativePaused = false;
@@ -522,7 +527,7 @@ async function applyPreferredVoice(language?: string): Promise<string> {
       }
 
       if (shouldUseNeuralIndianVoice(language) && Object.keys(mergedVoiceIndex).length > 0) {
-        activeVoiceLabel = 'Neerja Neural · Indian Lady (en-IN Offline)';
+        activeVoiceLabel = 'Neerja Expressive · Indian Lady (en-IN Offline)';
         return activeVoiceLabel;
       }
 
@@ -536,7 +541,7 @@ async function applyPreferredVoice(language?: string): Promise<string> {
     activeVoiceLabel = `System (${targetLocale})`;
   } catch {
     if (shouldUseNeuralIndianVoice(language) && Object.keys(mergedVoiceIndex).length > 0) {
-      activeVoiceLabel = 'Neerja Neural · Indian Lady (en-IN Offline)';
+      activeVoiceLabel = 'Neerja Expressive · Indian Lady (en-IN Offline)';
     } else {
       activeVoiceLabel = `Default (${targetLocale})`;
     }
@@ -545,6 +550,14 @@ async function applyPreferredVoice(language?: string): Promise<string> {
 }
 
 function speakWithNativeFallback(chunkText: string) {
+  // Never switch to robotic system TTS when Indian Lady voice mode is active
+  if (shouldUseNeuralIndianVoice(activeLanguage)) {
+    activePlaybackMode = 'offline_mp3';
+    if (useTtsStore.getState().status === 'playing') {
+      handleTtsFinish();
+    }
+    return;
+  }
   activePlaybackMode = 'native';
   try {
     ttsNative.speak(chunkText);
