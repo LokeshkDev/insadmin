@@ -155,10 +155,18 @@ const RootNavigator: React.FC = () => {
 
   useEffect(() => {
     let wasConnected = false;
+    NetInfo.fetch()
+      .then(state => {
+        const online = Boolean(state.isConnected);
+        wasConnected = online;
+        if (online) {
+          autoSyncIfNeeded();
+        }
+      })
+      .catch(() => undefined);
+
     const unsubNet = NetInfo.addEventListener(state => {
-      const online = Boolean(
-        state.isConnected && state.isInternetReachable !== false,
-      );
+      const online = Boolean(state.isConnected);
       if (online && !wasConnected) {
         autoSyncIfNeeded();
       }
@@ -168,7 +176,7 @@ const RootNavigator: React.FC = () => {
     // Periodic check while connected so newly published updates pull automatically
     const pollInterval = setInterval(() => {
       autoSyncIfNeeded();
-    }, 60000);
+    }, 30000);
 
     return () => {
       unsubNet();

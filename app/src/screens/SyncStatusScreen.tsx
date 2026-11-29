@@ -87,6 +87,7 @@ const SyncStatusScreen: React.FC<Props> = () => {
           return;
         }
         const res = await checkForUpdates(targetUrl, currentVer);
+        setNoInternet(false);
         setLatestVersion(res.latestVersion);
         setHasUpdate(res.hasUpdate);
         await appendLog(
@@ -98,6 +99,7 @@ const SyncStatusScreen: React.FC<Props> = () => {
       } catch (err) {
         const msg =
           err instanceof Error ? err.message : 'Unable to reach sync server.';
+        setNoInternet(true);
         setLatestVersion('Unreachable');
         await appendLog(`Check failed: ${msg}`, 'error');
       }
@@ -124,12 +126,17 @@ const SyncStatusScreen: React.FC<Props> = () => {
         refreshMetadata().then(currentVer => {
           checkForUpdates(targetUrl, currentVer)
             .then(res => {
+              setNoInternet(false);
               setLatestVersion(res.latestVersion);
               setHasUpdate(res.hasUpdate);
             })
-            .catch(() => setLatestVersion('Unreachable'));
+            .catch(() => {
+              setNoInternet(true);
+              setLatestVersion('Unreachable');
+            });
         });
       } else {
+        setNoInternet(false);
         setLatestVersion('Offline');
       }
     });
@@ -147,9 +154,11 @@ const SyncStatusScreen: React.FC<Props> = () => {
           return;
         }
         const res = await checkForUpdates(initialUrl, currentVer);
+        setNoInternet(false);
         setLatestVersion(res.latestVersion);
         setHasUpdate(res.hasUpdate);
       } catch {
+        setNoInternet(true);
         setLatestVersion('Unreachable');
       }
     });
@@ -173,6 +182,7 @@ const SyncStatusScreen: React.FC<Props> = () => {
     setIsSyncing(false);
 
     if (result.success) {
+      setNoInternet(false);
       const now = new Date().toISOString();
       setLastSyncAt(now);
       await refreshMetadata();
