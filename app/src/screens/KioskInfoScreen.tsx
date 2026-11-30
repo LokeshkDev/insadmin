@@ -352,14 +352,14 @@ const KioskInfoScreen: React.FC<Props> = () => {
           </View>
 
           <Text style={styles.fieldLabel}>
-            Narrator Voice &amp; Indian Lady Accent (en-IN)
+            Narrator Voice &amp; Indian Male Accent (en-IN)
           </Text>
           <Text style={styles.subText}>Active: {activeVoiceLabel}</Text>
           <View style={styles.locationGrid}>
             {[
               {
-                label: '🇮🇳 Indian Lady Expressive Voice (en-IN Offline)',
-                pref: 'indian_female',
+                label: '🇮🇳 Indian Male Expressive Voice (en-IN Offline)',
+                pref: 'indian_male',
               },
               {label: 'System Default TTS', pref: 'system_default'},
             ].map(opt => {

@@ -6,9 +6,9 @@ import {useSettingsStore} from '../../store/settingsStore';
 import {useTtsStore} from '../../store/ttsStore';
 import {
   APPROVED_VOICE_PROFILE,
-  DilipManifestEntry,
   NARRATION_TIMING,
   OFFLINE_AUDIO_PATHS,
+  VoiceManifestEntry,
   resolvePunctuationPauseMs,
 } from './narrationConfig';
 
@@ -182,7 +182,7 @@ function shouldUseNeuralIndianVoice(language?: string): boolean {
   if (!OfflineAudioPlayer) {
     return false;
   }
-  const pref = useSettingsStore.getState().voicePreference || 'indian_female';
+  const pref = useSettingsStore.getState().voicePreference || 'indian_male';
   if (pref === 'system_default' || pref.startsWith('voice:')) {
     return false;
   }
@@ -302,16 +302,16 @@ async function loadVoiceIndexFromDisk(): Promise<void> {
     ...(seedVoiceIndex as Record<string, string>),
   };
   try {
-    const hasDilipManifest = await RNFS.existsAssets(
+    const hasCustomManifest = await RNFS.existsAssets(
       OFFLINE_AUDIO_PATHS.manifestRelativeAsset,
     ).catch(() => false);
-    if (hasDilipManifest) {
+    if (hasCustomManifest) {
       const rawManifest = await RNFS.readFileAssets(
         OFFLINE_AUDIO_PATHS.manifestRelativeAsset,
         'utf8',
       );
       const manifestData = JSON.parse(rawManifest) as {
-        entries?: DilipManifestEntry[];
+        entries?: VoiceManifestEntry[];
         textMap?: Record<string, string>;
       };
       if (manifestData.textMap) {
@@ -332,7 +332,7 @@ async function loadVoiceIndexFromDisk(): Promise<void> {
       }
     }
   } catch {
-    // Manifest optional until paid Dilip export bundle is added
+    // Optional manifest
   }
   try {
     const exists = await RNFS.exists(VOICE_CACHE_INDEX_PATH);
@@ -362,7 +362,7 @@ async function loadVoiceIndexFromDisk(): Promise<void> {
   rebuildVoiceLookupTables(nextIndex);
 }
 
-let activeVoiceLabel = 'Neerja Expressive · Indian Lady (en-IN Offline)';
+let activeVoiceLabel = 'Prabhat · Indian Male (en-IN Offline)';
 
 let initialized = false;
 let nativePaused = false;
@@ -455,7 +455,7 @@ function parseScriptToChunks(rawText: string): SpeechChunk[] {
 }
 
 function resolveLocale(language?: string): string {
-  const pref = useSettingsStore.getState().voicePreference || 'indian_female';
+  const pref = useSettingsStore.getState().voicePreference || 'indian_male';
   const map =
     pref === 'system_default' ? SYSTEM_LOCALE_MAP : LANGUAGE_LOCALE_MAP;
   if (!language) {
@@ -472,7 +472,7 @@ function resolveLocale(language?: string): string {
   return normalized;
 }
 
-function scoreIndianFemaleVoice(voice: TtsVoiceInfo): number {
+function scoreIndianMaleVoice(voice: TtsVoiceInfo): number {
   const idLower = (voice.id || '').toLowerCase();
   const nameLower = (voice.name || '').toLowerCase();
   const langLower = (voice.language || '').toLowerCase().replace('_', '-');
@@ -484,28 +484,21 @@ function scoreIndianFemaleVoice(voice: TtsVoiceInfo): number {
     score += 15;
   }
 
-  // Known Google Speech Services Indian English female vs male voice signatures
-  if (idLower.includes('enc') || nameLower.includes('enc')) {
-    score += 45;
-  } else if (idLower.includes('ahp') || idLower.includes('efl')) {
-    score += 40;
-  } else if (
-    idLower.includes('female') ||
-    nameLower.includes('female') ||
-    nameLower.includes('woman') ||
-    nameLower.includes('lady') ||
-    nameLower.includes('aditi') ||
-    nameLower.includes('raveena') ||
-    nameLower.includes('kavya') ||
-    nameLower.includes('veena') ||
-    nameLower.includes('priya')
-  ) {
-    score += 42;
+  // Prefer Indian English male voice signatures
+  if (idLower.includes('prabhat') || nameLower.includes('prabhat')) {
+    score += 50;
   } else if (
     idLower.includes('male') ||
+    nameLower.includes('male') ||
     idLower.includes('ene') ||
     idLower.includes('ena') ||
     idLower.includes('enb')
+  ) {
+    score += 42;
+  } else if (
+    idLower.includes('female') ||
+    nameLower.includes('female') ||
+    idLower.includes('enc')
   ) {
     score -= 20;
   }
@@ -520,7 +513,7 @@ function scoreIndianFemaleVoice(voice: TtsVoiceInfo): number {
 }
 
 async function applyPreferredVoice(language?: string): Promise<string> {
-  const pref = useSettingsStore.getState().voicePreference || 'indian_female';
+  const pref = useSettingsStore.getState().voicePreference || 'indian_male';
   const targetLocale = resolveLocale(language);
 
   try {
@@ -558,16 +551,16 @@ async function applyPreferredVoice(language?: string): Promise<string> {
           : l.startsWith(targetPrefix);
       });
       const ranked = [...candidates].sort(
-        (a, b) => scoreIndianFemaleVoice(b) - scoreIndianFemaleVoice(a),
+        (a, b) => scoreIndianMaleVoice(b) - scoreIndianMaleVoice(a),
       );
       const best = ranked[0];
       if (best && typeof ttsNative.setDefaultVoice === 'function') {
         await ttsNative.setDefaultVoice(best.id);
-        await ttsNative.setDefaultPitch(1.04);
+        await ttsNative.setDefaultPitch(1.0);
       }
 
       if (shouldUseNeuralIndianVoice(language) && Object.keys(mergedVoiceIndex).length > 0) {
-        activeVoiceLabel = 'Neerja Expressive · Indian Lady (en-IN Offline)';
+        activeVoiceLabel = 'Prabhat · Indian Male (en-IN Offline)';
         return activeVoiceLabel;
       }
 
@@ -581,7 +574,7 @@ async function applyPreferredVoice(language?: string): Promise<string> {
     activeVoiceLabel = `System (${targetLocale})`;
   } catch {
     if (shouldUseNeuralIndianVoice(language) && Object.keys(mergedVoiceIndex).length > 0) {
-      activeVoiceLabel = 'Neerja Expressive · Indian Lady (en-IN Offline)';
+      activeVoiceLabel = 'Prabhat · Indian Male (en-IN Offline)';
     } else {
       activeVoiceLabel = `Default (${targetLocale})`;
     }
@@ -590,7 +583,7 @@ async function applyPreferredVoice(language?: string): Promise<string> {
 }
 
 function speakWithNativeFallback(chunkText: string) {
-  // Never switch to robotic system TTS when Indian Lady voice mode is active
+  // Never switch to robotic system TTS when offline Indian Male voice mode is active
   if (shouldUseNeuralIndianVoice(activeLanguage)) {
     activePlaybackMode = 'offline_mp3';
     if (useTtsStore.getState().status === 'playing') {
@@ -1150,7 +1143,7 @@ export const ttsService = {
     try {
       const voices = await ttsNative.voices();
       return [...voices].sort(
-        (a, b) => scoreIndianFemaleVoice(b) - scoreIndianFemaleVoice(a),
+        (a, b) => scoreIndianMaleVoice(b) - scoreIndianMaleVoice(a),
       );
     } catch {
       return [];
@@ -1246,10 +1239,9 @@ export const ttsService = {
     ).catch(() => false);
 
     if (!hasWelcomeAsset) {
-      // Strictly report missing Dilip voice file instead of silently substituting another voice
       store.setWelcomeStatus(
         'unavailable',
-        `${APPROVED_VOICE_PROFILE.voiceId} welcome audio not bundled (${APPROVED_VOICE_PROFILE.licenseNote})`,
+        `${APPROVED_VOICE_PROFILE.displayName} welcome audio unavailable on device.`,
       );
       return false;
     }

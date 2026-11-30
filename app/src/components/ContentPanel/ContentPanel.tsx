@@ -84,9 +84,12 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
 
   const [reduceMotion, setReduceMotion] = useState(false);
   const [typedCount, setTypedCount] = useState(0);
+  const [sentenceTypedCount, setSentenceTypedCount] = useState(0);
   const [forceFullText, setForceFullText] = useState(false);
   const revealKeyRef = useRef<string>('');
+  const activeSentenceKeyRef = useRef<string>('');
   const typewriterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const sentenceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled()
@@ -103,12 +106,32 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     displayedPoints[0] ||
     null;
 
-  const activeBodyLength = (activePoint?.body || '').trim().length;
+  const activeBodyLength = (activePoint?.body || '').replace(/\s+/g, ' ').trim().length;
   const nextRevealKey = activePoint
     ? `${locationId}|${selectedSectionId || ''}|${activePoint._id}|${activeBodyLength}`
     : '';
 
-  // Smooth typewriter reveal for the active info point, never restarting on minor redraws
+  const isTtsActiveForSelected =
+    Boolean(activePoint) &&
+    currentTtsInfoPointId === activePoint?._id &&
+    (ttsStatus === 'playing' || ttsStatus === 'paused');
+
+  // Resolve currently spoken sentence index for the active point
+  const activeSentences = splitSentences(activePoint?.body || '');
+  const cleanChunk = currentChunkText.trim();
+  const exactActiveIdx =
+    isTtsActiveForSelected && cleanChunk.length > 0
+      ? activeSentences.findIndex(s => s.trim() === cleanChunk)
+      : -1;
+  const resolvedActiveSentenceIdx = !isTtsActiveForSelected || activeSentences.length === 0
+    ? -1
+    : exactActiveIdx >= 0
+      ? exactActiveIdx
+      : currentSentenceIndex > 0
+        ? Math.min(currentSentenceIndex - 1, activeSentences.length - 1)
+        : 0;
+
+  // Slow museum typewriter reveal when browsing (not actively playing TTS)
   useEffect(() => {
     if (revealKeyRef.current === nextRevealKey) {
       return;
@@ -130,9 +153,8 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     setTypedCount(0);
 
     let current = 0;
-    const stepChars = 2;
     const timer = setInterval(() => {
-      current += stepChars;
+      current += 1;
       if (current >= activeBodyLength) {
         setTypedCount(activeBodyLength);
         clearInterval(timer);
@@ -140,7 +162,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
       } else {
         setTypedCount(current);
       }
-    }, 20);
+    }, 42);
     typewriterTimerRef.current = timer;
 
     return () => {
@@ -151,27 +173,77 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     };
   }, [nextRevealKey, activePoint, activeBodyLength, reduceMotion]);
 
-  // If audio narration is active on this point, immediately ensure full text is visible
+  // Per-sentence animated typing synchronized while voice reader plays
   useEffect(() => {
-    if (
-      ttsStatus === 'playing' &&
-      activePoint &&
-      currentTtsInfoPointId === activePoint._id &&
-      !forceFullText
-    ) {
-      if (typewriterTimerRef.current) {
-        clearInterval(typewriterTimerRef.current);
-        typewriterTimerRef.current = null;
-      }
-      setTypedCount(activeBodyLength);
-      setForceFullText(true);
+    if (sentenceTimerRef.current) {
+      clearInterval(sentenceTimerRef.current);
+      sentenceTimerRef.current = null;
     }
-  }, [ttsStatus, activePoint, currentTtsInfoPointId, forceFullText, activeBodyLength]);
+
+    if (!isTtsActiveForSelected || resolvedActiveSentenceIdx < 0 || forceFullText) {
+      activeSentenceKeyRef.current = '';
+      return;
+    }
+
+    // Stop initial idle typing timer while voice-synced per-sentence typing takes over
+    if (typewriterTimerRef.current) {
+      clearInterval(typewriterTimerRef.current);
+      typewriterTimerRef.current = null;
+    }
+
+    const sentenceText = activeSentences[resolvedActiveSentenceIdx] || '';
+    const sKey = `${activePoint?._id}|${resolvedActiveSentenceIdx}|${sentenceText.length}`;
+    let startCount = 0;
+    if (activeSentenceKeyRef.current !== sKey) {
+      activeSentenceKeyRef.current = sKey;
+      setSentenceTypedCount(reduceMotion ? sentenceText.length : 0);
+      startCount = reduceMotion ? sentenceText.length : 0;
+    } else {
+      startCount = sentenceTypedCount;
+    }
+
+    if (reduceMotion || ttsStatus !== 'playing' || startCount >= sentenceText.length) {
+      return;
+    }
+
+    let current = startCount;
+    const timer = setInterval(() => {
+      current += 1;
+      if (current >= sentenceText.length) {
+        setSentenceTypedCount(sentenceText.length);
+        clearInterval(timer);
+        sentenceTimerRef.current = null;
+      } else {
+        setSentenceTypedCount(current);
+      }
+    }, 52);
+    sentenceTimerRef.current = timer;
+
+    return () => {
+      clearInterval(timer);
+      if (sentenceTimerRef.current === timer) {
+        sentenceTimerRef.current = null;
+      }
+    };
+  }, [
+    isTtsActiveForSelected,
+    resolvedActiveSentenceIdx,
+    ttsStatus,
+    forceFullText,
+    reduceMotion,
+    activePoint?._id,
+    activeSentences,
+    sentenceTypedCount,
+  ]);
 
   const handleShowFullText = () => {
     if (typewriterTimerRef.current) {
       clearInterval(typewriterTimerRef.current);
       typewriterTimerRef.current = null;
+    }
+    if (sentenceTimerRef.current) {
+      clearInterval(sentenceTimerRef.current);
+      sentenceTimerRef.current = null;
     }
     setTypedCount(activeBodyLength);
     setForceFullText(true);
@@ -215,28 +287,39 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     const isSelected = activePoint?._id === item._id;
     const isSpeakingThis =
       ttsStatus === 'playing' && currentTtsInfoPointId === item._id;
+    const isTtsControllingThis =
+      currentTtsInfoPointId === item._id &&
+      (ttsStatus === 'playing' || ttsStatus === 'paused');
 
     const fullBody = (item.body || '').replace(/\s+/g, ' ').trim();
-    const isTypewritingThis =
-      isSelected &&
-      !forceFullText &&
-      !isSpeakingThis &&
-      typedCount < fullBody.length;
-
     const sentences = splitSentences(item.body || '');
-    const isSpeakingActive = isSpeakingThis && sentences.length > 0;
-    const cleanChunk = currentChunkText.trim();
-    const exactIdx =
-      isSpeakingActive && cleanChunk.length > 0
-        ? sentences.findIndex(s => s.trim() === cleanChunk)
+
+    const cardChunk = currentChunkText.trim();
+    const cardExactIdx =
+      isTtsControllingThis && cardChunk.length > 0
+        ? sentences.findIndex(s => s.trim() === cardChunk)
         : -1;
-    const activeSentenceIdx = !isSpeakingActive
+    const activeSentenceIdx = !isTtsControllingThis || sentences.length === 0
       ? -1
-      : exactIdx >= 0
-        ? exactIdx
+      : cardExactIdx >= 0
+        ? cardExactIdx
         : currentSentenceIndex > 0
           ? Math.min(currentSentenceIndex - 1, sentences.length - 1)
-          : -1;
+          : 0;
+
+    const isIdleTypewriting =
+      isSelected &&
+      !forceFullText &&
+      !isTtsControllingThis &&
+      typedCount < fullBody.length;
+
+    const isSentenceTyping =
+      isSelected &&
+      !forceFullText &&
+      isTtsControllingThis &&
+      activeSentenceIdx >= 0 &&
+      (activeSentenceIdx < sentences.length - 1 ||
+        sentenceTypedCount < (sentences[activeSentenceIdx]?.length ?? 0));
 
     return (
       <TouchableOpacity
@@ -249,7 +332,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
         ]}>
         <View style={styles.cardHeaderRow}>
           <Text style={styles.cardTitle}>{item.title}</Text>
-          {isTypewritingThis ? (
+          {isIdleTypewriting || isSentenceTyping ? (
             <TouchableOpacity
               onPress={handleShowFullText}
               style={styles.showFullBtn}
@@ -274,7 +357,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
           </TouchableOpacity>
         </View>
 
-        {isTypewritingThis ? (
+        {isIdleTypewriting ? (
           <Text style={styles.cardBody}>
             {fullBody.slice(0, typedCount)}
             <Text style={styles.typewriterHiddenTail}>
@@ -285,7 +368,33 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
           <View style={styles.sentencesWrap}>
             {sentences.map((sentence, idx) => {
               const isHighlighted = activeSentenceIdx === idx;
-              const isMuted = activeSentenceIdx >= 0 && !isHighlighted;
+              const isCompletedBefore =
+                activeSentenceIdx >= 0 && idx < activeSentenceIdx;
+              const isFutureUnreached =
+                !forceFullText &&
+                isTtsControllingThis &&
+                activeSentenceIdx >= 0 &&
+                idx > activeSentenceIdx;
+
+              if (isHighlighted && !forceFullText && isSelected) {
+                const visibleSlice = sentence.slice(0, sentenceTypedCount);
+                const hiddenSlice = sentence.slice(sentenceTypedCount);
+                return (
+                  <View
+                    key={idx}
+                    style={[styles.sentenceRow, styles.sentenceHighlighted]}>
+                    <Text style={[styles.cardBody, styles.sentenceHighlightedText]}>
+                      {visibleSlice}
+                      {hiddenSlice.length > 0 ? (
+                        <Text style={styles.typewriterHiddenTail}>
+                          {hiddenSlice}
+                        </Text>
+                      ) : null}
+                    </Text>
+                  </View>
+                );
+              }
+
               return (
                 <View
                   key={idx}
@@ -297,7 +406,8 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
                     style={[
                       styles.cardBody,
                       isHighlighted && styles.sentenceHighlightedText,
-                      isMuted && styles.sentenceMuted,
+                      isCompletedBefore && styles.sentenceCompleted,
+                      isFutureUnreached && styles.typewriterHiddenTail,
                     ]}>
                     {sentence}
                   </Text>
@@ -537,8 +647,8 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontWeight: typography.fontWeightSemibold,
   },
-  sentenceMuted: {
-    color: '#94A3B8',
+  sentenceCompleted: {
+    color: '#64748B',
   },
   thumbnailsScroll: {
     marginTop: spacing.md,

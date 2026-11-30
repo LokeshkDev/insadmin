@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { VoiceClip } from '../db/models/VoiceClip';
 
-export const INDIAN_FEMALE_VOICE = 'en-IN-NeerjaExpressiveNeural';
+export const INDIAN_MALE_VOICE = 'en-IN-PrabhatNeural';
 
 export interface AudioClipManifestEntry {
   text: string;
@@ -59,7 +59,7 @@ export function voiceHashForSentence(sentenceText: string): string {
   const clean = sentenceText.replace(/\s+/g, ' ').trim();
   return crypto
     .createHash('sha256')
-    .update(`${INDIAN_FEMALE_VOICE}::${clean}`)
+    .update(`${INDIAN_MALE_VOICE}::${clean}`)
     .digest('hex')
     .slice(0, 24);
 }
@@ -99,8 +99,8 @@ async function streamSingleSentence(
 ): Promise<Buffer> {
   const spokenText = formatHumanExpressiveSpeech(cleanText);
   const { audioStream } = tts.toStream(escapeXmlForSsml(spokenText), {
-    rate: 0.94,
-    pitch: '+1Hz',
+    rate: 0.95,
+    pitch: '+0Hz',
   });
   const chunks: Buffer[] = [];
   await new Promise<void>((resolve, reject) => {
@@ -127,7 +127,7 @@ export async function synthesizeSentenceMp3(sentenceText: string): Promise<Buffe
     });
     try {
       await tts.setMetadata(
-        INDIAN_FEMALE_VOICE,
+        INDIAN_MALE_VOICE,
         OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3
       );
       return await streamSingleSentence(tts, clean);
@@ -178,7 +178,7 @@ export async function ensureVoiceClipsForScripts(
         synthesisTimeoutMs: 25000,
       });
       await sharedTts.setMetadata(
-        INDIAN_FEMALE_VOICE,
+        INDIAN_MALE_VOICE,
         OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3
       );
     } catch {
@@ -204,7 +204,7 @@ export async function ensureVoiceClipsForScripts(
             $setOnInsert: {
               _id: hash,
               text,
-              voice: INDIAN_FEMALE_VOICE,
+              voice: INDIAN_MALE_VOICE,
               mimeType: 'audio/mpeg',
               data: mp3,
               createdAt: new Date(),
@@ -236,8 +236,8 @@ export async function ensureVoiceClipsForScripts(
       results.push({
         text,
         hash,
-        voice: INDIAN_FEMALE_VOICE,
         downloadUrl: `/api/voice/${hash}.mp3`,
+        voice: INDIAN_MALE_VOICE,
       });
     }
   }

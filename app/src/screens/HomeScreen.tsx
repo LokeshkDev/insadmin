@@ -23,9 +23,7 @@ import {
   getSections,
   seedInitialData,
 } from '../services/db/realmQueries';
-import {
-  HOMEPAGE_WELCOME_SCRIPT,
-} from '../services/tts/narrationConfig';
+import {HOMEPAGE_WELCOME_SCRIPT} from '../services/tts/narrationConfig';
 import {ttsService} from '../services/tts/ttsService';
 import {Location, Section, useContentStore} from '../store/contentStore';
 import {useSettingsStore} from '../store/settingsStore';
@@ -46,6 +44,7 @@ interface NormalizedPin {
   title: string;
   xPct: number;
   yPct: number;
+  stemDir: 'up' | 'down';
 }
 
 interface SectionCardData {
@@ -62,19 +61,21 @@ interface FlightState {
   endY: number;
 }
 
+// Well-separated x positions alternating up/down stems so straight leader lines never cross or crowd
 const BUILTIN_SIDEVIEW_PINS: Array<{
   id: 'tail' | 'fuselage' | 'wingPort' | 'wingStbd' | 'cockpit' | 'nose';
   shortLabel: string;
   defaultTitle: string;
   xPct: number;
   yPct: number;
+  stemDir: 'up' | 'down';
 }> = [
-  {id: 'tail', shortLabel: 'TAIL', defaultTitle: 'Tail Assembly', xPct: 0.145, yPct: 0.34},
-  {id: 'fuselage', shortLabel: 'FUS', defaultTitle: 'Centre Fuselage', xPct: 0.445, yPct: 0.56},
-  {id: 'wingPort', shortLabel: 'PRT', defaultTitle: 'Port Wing', xPct: 0.565, yPct: 0.57},
-  {id: 'wingStbd', shortLabel: 'STB', defaultTitle: 'Starboard Wing', xPct: 0.745, yPct: 0.56},
-  {id: 'cockpit', shortLabel: 'CPT', defaultTitle: 'Flight Cockpit', xPct: 0.885, yPct: 0.52},
-  {id: 'nose', shortLabel: 'NOS', defaultTitle: 'Nose & Radar', xPct: 0.945, yPct: 0.59},
+  {id: 'tail', shortLabel: 'TAIL', defaultTitle: 'Tail Assembly', xPct: 0.145, yPct: 0.36, stemDir: 'up'},
+  {id: 'fuselage', shortLabel: 'FUS', defaultTitle: 'Centre Fuselage', xPct: 0.375, yPct: 0.56, stemDir: 'down'},
+  {id: 'wingPort', shortLabel: 'PRT', defaultTitle: 'Port Wing', xPct: 0.53, yPct: 0.54, stemDir: 'up'},
+  {id: 'wingStbd', shortLabel: 'STB', defaultTitle: 'Starboard Wing', xPct: 0.685, yPct: 0.56, stemDir: 'down'},
+  {id: 'cockpit', shortLabel: 'CPT', defaultTitle: 'Flight Cockpit', xPct: 0.845, yPct: 0.50, stemDir: 'up'},
+  {id: 'nose', shortLabel: 'NOS', defaultTitle: 'Nose & Radar', xPct: 0.945, yPct: 0.59, stemDir: 'down'},
 ];
 
 const BUILTIN_IDS = new Set<string>(BUILTIN_SIDEVIEW_PINS.map(p => p.id));
@@ -94,14 +95,17 @@ function normalizeImageUri(localPath: string): string {
 function customCoordsToSideviewPct(
   mapX?: number,
   mapY?: number,
-): {xPct: number; yPct: number} {
-  // Vertical model has nose near y=20..50 and tail near y=430..470 on 300x500 canvas
+): {xPct: number; yPct: number; stemDir: 'up' | 'down'} {
   const vy = typeof mapY === 'number' ? mapY : 250;
   const vx = typeof mapX === 'number' ? mapX : 150;
   const xPct = Math.max(0.08, Math.min(0.95, 1 - vy / 500));
   const offsetFromCenter = (vx - 150) / 150;
-  const yPct = Math.max(0.25, Math.min(0.75, 0.55 + offsetFromCenter * 0.1));
-  return {xPct, yPct};
+  const yPct = Math.max(0.32, Math.min(0.68, 0.55 + offsetFromCenter * 0.09));
+  return {
+    xPct,
+    yPct,
+    stemDir: offsetFromCenter < 0 ? 'up' : 'down',
+  };
 }
 
 const HomeScreen: React.FC<Props> = ({navigation}) => {
@@ -132,7 +136,7 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
   const aircraftStageRef = useRef<View | null>(null);
   const cardRefs = useRef<Record<string, View | null>>({});
 
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const blinkAnim = useRef(new Animated.Value(1)).current;
   const flightProgress = useRef(new Animated.Value(0)).current;
   const activeFlightAnimRef = useRef<Animated.CompositeAnimation | null>(null);
 
@@ -157,28 +161,28 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
 
   useEffect(() => {
     if (reduceMotion) {
-      pulseAnim.setValue(1);
+      blinkAnim.setValue(1);
       return;
     }
-    const pulseLoop = Animated.loop(
+    const blinkLoop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 0.45,
-          duration: 750,
+        Animated.timing(blinkAnim, {
+          toValue: 0.2,
+          duration: 540,
           easing: Easing.inOut(Easing.ease),
           useNativeDriver: true,
         }),
-        Animated.timing(pulseAnim, {
+        Animated.timing(blinkAnim, {
           toValue: 1,
-          duration: 750,
+          duration: 540,
           easing: Easing.inOut(Easing.ease),
           useNativeDriver: true,
         }),
       ]),
     );
-    pulseLoop.start();
-    return () => pulseLoop.stop();
-  }, [pulseAnim, reduceMotion]);
+    blinkLoop.start();
+    return () => blinkLoop.stop();
+  }, [blinkAnim, reduceMotion]);
 
   const loadSectionCardsForLocation = useCallback((locId: string | null) => {
     if (!locId) {
@@ -258,7 +262,6 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
     ]),
   );
 
-  // Sync displayed section cards whenever user taps a pin on the aircraft side-view
   useEffect(() => {
     if (selectedHomeLocId) {
       loadSectionCardsForLocation(selectedHomeLocId);
@@ -312,7 +315,6 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
     setPressedSectionId(card.section._id);
     setSelectedLocation(selectedHomeLocId);
 
-    // Stop homepage welcome audio before section screen opens
     ttsService.stopWelcome();
 
     if (reduceMotion) {
@@ -396,6 +398,7 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
       title: locById.get(p.id)?.title || p.defaultTitle,
       xPct: p.xPct,
       yPct: p.yPct,
+      stemDir: p.stemDir,
     }));
 
     const customs = locations
@@ -406,30 +409,35 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
           typeof l.mapY === 'number',
       )
       .map(l => {
-        const {xPct, yPct} = customCoordsToSideviewPct(l.mapX, l.mapY);
+        const {xPct, yPct, stemDir} = customCoordsToSideviewPct(
+          l.mapX,
+          l.mapY,
+        );
         return {
           id: l._id,
           shortLabel: l.title.slice(0, 4).toUpperCase(),
           title: l.title,
           xPct,
           yPct,
+          stemDir,
         };
       });
 
     return [...builtins, ...customs];
   }, [hasDbList, locById, locations]);
 
-  // Keep aircraft side-view cleanly proportioned across 1280x800, 1920x1200, 2560x1600
-  const maxAircraftHeight = Math.max(175, Math.min(270, windowHeight * 0.34));
-  const maxAircraftWidth = Math.min(windowWidth - spacing.xl * 2, maxAircraftHeight * 3);
+  // Full horizontal stretch aircraft band with space above & below for separated straight-line pins
+  const aircraftImgHeight = Math.max(170, Math.min(255, windowHeight * 0.31));
+  const topPinBand = 64;
+  const bottomPinBand = 64;
+  const stageTotalHeight = aircraftImgHeight + topPinBand + bottomPinBand;
 
   const cardWidth = Math.max(
     210,
     Math.min(310, (windowWidth - spacing.xl * 2 - spacing.md * 3) / 3),
   );
-  const cardHeight = Math.max(124, Math.min(168, windowHeight * 0.21));
+  const cardHeight = Math.max(120, Math.min(162, windowHeight * 0.2));
 
-  // Flight arc interpolation
   const flyTranslateX = flightState
     ? flightProgress.interpolate({
         inputRange: [0, 1],
@@ -460,7 +468,8 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
       source={HOME_BG}
       style={styles.container}
       resizeMode="cover">
-      <View style={styles.bgScrim} pointerEvents="none" />
+      {/* White translucent overlay with opacity over TU PHOTO(25).jpg */}
+      <View style={styles.whiteOverlay} pointerEvents="none" />
 
       {/* Top Museum Crest Bar + Welcome Strip */}
       <View style={styles.topRow}>
@@ -512,7 +521,7 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
         {resolvedConfiguredLoc ? (
           <View style={styles.stationPill}>
             <Animated.View
-              style={[styles.stationDot, {opacity: pulseAnim}]}
+              style={[styles.stationDot, {opacity: blinkAnim}]}
             />
             <Text style={styles.stationText}>
               YOU ARE HERE: {resolvedConfiguredLoc.title.toUpperCase()}
@@ -535,93 +544,154 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
       <ScrollView
         contentContainerStyle={styles.scrollBody}
         showsVerticalScrollIndicator={false}>
-        {/* Middle: Right-Facing Aircraft Side-View with Responsive Location Pins */}
-        <View style={styles.aircraftPanel}>
-          <View style={styles.aircraftHeaderRow}>
-            <Text style={styles.aircraftPanelTitle}>
-              TU-142M MARITIME RECONNAISSANCE AIRCRAFT
-            </Text>
-            <Text style={styles.aircraftPanelHint}>
-              {activeStationObj
-                ? `Showing sections for: ${activeStationObj.title}`
-                : 'Select a configured station in Admin Setup to explore sections'}
-            </Text>
-          </View>
-
+        {/* Transparent Full-Stretch Aircraft Side-View Stage (NO white card background) */}
+        <View style={styles.aircraftStageOuter}>
           <View
             ref={aircraftStageRef}
-            style={[
-              styles.sideviewFrame,
-              {
-                width: maxAircraftWidth,
-                height: maxAircraftWidth / 3,
-                maxHeight: maxAircraftHeight,
-              },
-            ]}
+            style={[styles.sideviewStage, {height: stageTotalHeight}]}
             onLayout={e => {
               const {width, height} = e.nativeEvent.layout;
               if (width > 0 && height > 0) {
                 setAircraftBox({width, height});
               }
             }}>
-            <Image
-              source={AIRCRAFT_SIDEVIEW}
-              style={styles.sideviewImage}
-              resizeMode="contain"
-              accessibilityLabel="Tu-142M side-view aircraft diagram"
-            />
+            {/* Full horizontal stretched transparent sideview aircraft */}
+            <View
+              style={[
+                styles.aircraftImgWrap,
+                {top: topPinBand, height: aircraftImgHeight},
+              ]}>
+              <Image
+                source={AIRCRAFT_SIDEVIEW}
+                style={styles.sideviewImage}
+                resizeMode="stretch"
+                accessibilityLabel="Tu-142M side-view aircraft diagram"
+              />
+            </View>
 
+            {/* Straight vertical leader lines + rounded circle with text only */}
             {aircraftBox.width > 0 &&
-              aircraftBox.height > 0 &&
               pins.map(pin => {
                 const isConfiguredPin =
                   resolvedConfiguredLoc?._id === pin.id;
                 const isViewingPin = selectedHomeLocId === pin.id;
-                const pinX = pin.xPct * aircraftBox.width;
-                const pinY = pin.yPct * aircraftBox.height;
+                const anchorX = Math.max(
+                  42,
+                  Math.min(aircraftBox.width - 42, pin.xPct * aircraftBox.width),
+                );
+                const anchorY = topPinBand + pin.yPct * aircraftImgHeight;
+
+                const isUp = pin.stemDir === 'up';
+                const circleCenterY = isUp
+                  ? 34
+                  : topPinBand + aircraftImgHeight + 24;
+
+                const lineTop = isUp ? circleCenterY + 18 : anchorY;
+                const lineHeight = Math.max(
+                  12,
+                  Math.abs(circleCenterY - anchorY) - 18,
+                );
+                const lineColor = isConfiguredPin
+                  ? '#EA580C'
+                  : isViewingPin
+                    ? colors.accent
+                    : '#1E3A8A';
 
                 return (
-                  <TouchableOpacity
-                    key={pin.id}
-                    onPress={() => handlePinSelect(pin.id)}
-                    activeOpacity={0.8}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Select ${pin.title} station`}
-                    style={[
-                      styles.pinAnchor,
-                      {
-                        left: pinX - 24,
-                        top: pinY - 24,
-                      },
-                    ]}>
-                    {isConfiguredPin ? (
-                      <Animated.View
-                        pointerEvents="none"
-                        style={[
-                          styles.pinConfiguredRing,
-                          {opacity: pulseAnim},
-                        ]}
-                      />
-                    ) : null}
+                  <React.Fragment key={pin.id}>
+                    {/* Small anchor dot on the aircraft spot */}
                     <View
+                      pointerEvents="none"
                       style={[
-                        styles.pinDot,
-                        isConfiguredPin && styles.pinDotConfigured,
-                        isViewingPin && !isConfiguredPin && styles.pinDotViewing,
-                      ]}>
-                      <Text style={styles.pinShortText}>{pin.shortLabel}</Text>
-                    </View>
+                        styles.anchorPoint,
+                        {
+                          left: anchorX - 3,
+                          top: anchorY - 3,
+                          backgroundColor: lineColor,
+                        },
+                      ]}
+                    />
+
+                    {/* Straight crisp vertical separator line */}
                     <View
+                      pointerEvents="none"
                       style={[
-                        styles.pinLabelBox,
-                        (isConfiguredPin || isViewingPin) &&
-                          styles.pinLabelBoxActive,
+                        styles.straightLeaderLine,
+                        {
+                          left: anchorX - 1,
+                          top: lineTop,
+                          height: lineHeight,
+                          backgroundColor: lineColor,
+                        },
+                      ]}
+                    />
+
+                    {/* Rounded Circle with short text + clean label (Blink ONLY on rounded circle) */}
+                    <TouchableOpacity
+                      onPress={() => handlePinSelect(pin.id)}
+                      activeOpacity={0.8}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Select ${pin.title} station`}
+                      style={[
+                        styles.pinNodeTouch,
+                        {
+                          left: anchorX - 54,
+                          top: isUp ? 0 : circleCenterY - 19,
+                        },
                       ]}>
-                      <Text style={styles.pinLabelText} numberOfLines={1}>
-                        {pin.title}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
+                      {isUp ? (
+                        <>
+                          <Text
+                            style={[
+                              styles.pinPlainText,
+                              (isConfiguredPin || isViewingPin) &&
+                                styles.pinPlainTextActive,
+                            ]}
+                            numberOfLines={1}>
+                            {pin.title}
+                          </Text>
+                          <Animated.View
+                            style={[
+                              styles.roundedCircle,
+                              isConfiguredPin && styles.roundedCircleConfigured,
+                              isViewingPin &&
+                                !isConfiguredPin &&
+                                styles.roundedCircleViewing,
+                              isConfiguredPin ? {opacity: blinkAnim} : null,
+                            ]}>
+                            <Text style={styles.roundedCircleText}>
+                              {pin.shortLabel}
+                            </Text>
+                          </Animated.View>
+                        </>
+                      ) : (
+                        <>
+                          <Animated.View
+                            style={[
+                              styles.roundedCircle,
+                              isConfiguredPin && styles.roundedCircleConfigured,
+                              isViewingPin &&
+                                !isConfiguredPin &&
+                                styles.roundedCircleViewing,
+                              isConfiguredPin ? {opacity: blinkAnim} : null,
+                            ]}>
+                            <Text style={styles.roundedCircleText}>
+                              {pin.shortLabel}
+                            </Text>
+                          </Animated.View>
+                          <Text
+                            style={[
+                              styles.pinPlainText,
+                              (isConfiguredPin || isViewingPin) &&
+                                styles.pinPlainTextActive,
+                            ]}
+                            numberOfLines={1}>
+                            {pin.title}
+                          </Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  </React.Fragment>
                 );
               })}
           </View>
@@ -660,7 +730,7 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
                   {(activeStationObj?.title || 'Station').toUpperCase()} SECTIONS
                 </Text>
                 <Text style={styles.sectionsSub}>
-                  Tap any section card to inspect diagrams, photos &amp; audio narration
+                  Tap any section card to view diagrams, photos &amp; audio narration
                 </Text>
               </View>
 
@@ -760,23 +830,23 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#071122',
+    backgroundColor: '#FFFFFF',
   },
-  bgScrim: {
+  whiteOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(7, 17, 34, 0.48)',
+    backgroundColor: 'rgba(255, 255, 255, 0.74)',
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
+    paddingTop: spacing.sm,
     paddingBottom: spacing.sm,
     gap: spacing.md,
-    backgroundColor: 'rgba(7, 17, 34, 0.62)',
+    backgroundColor: 'rgba(255, 255, 255, 0.86)',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.14)',
+    borderBottomColor: 'rgba(11, 31, 58, 0.14)',
   },
   brandGroup: {
     flexDirection: 'row',
@@ -788,13 +858,13 @@ const styles = StyleSheet.create({
     height: 54,
   },
   brandSub: {
-    color: '#FBBF24',
+    color: '#B45309',
     fontSize: 10,
     fontWeight: typography.fontWeightBold,
     letterSpacing: 1.4,
   },
   brandTitle: {
-    color: '#FFFFFF',
+    color: '#0B1F3A',
     fontSize: 16,
     fontWeight: typography.fontWeightBold,
     letterSpacing: 1.0,
@@ -803,10 +873,10 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 3,
   },
   welcomeHeading: {
-    color: '#FFFFFF',
+    color: '#0B1F3A',
     fontSize: 17,
     fontWeight: typography.fontWeightBold,
     letterSpacing: 0.6,
@@ -815,24 +885,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: 'rgba(11, 61, 145, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.28)',
+    borderColor: 'rgba(11, 61, 145, 0.28)',
     borderRadius: 4,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 3,
   },
   welcomePlayIcon: {
-    color: '#FBBF24',
+    color: '#0B3D91',
     fontSize: 11,
   },
   welcomePlayLabel: {
-    color: '#E2E8F0',
+    color: '#0B3D91',
     fontSize: 11,
     fontWeight: typography.fontWeightSemibold,
   },
   audioNotice: {
-    color: '#CBD5E1',
+    color: '#64748B',
     fontSize: 10,
     maxWidth: 340,
   },
@@ -840,7 +910,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(249, 115, 22, 0.22)',
+    backgroundColor: 'rgba(249, 115, 22, 0.14)',
     borderColor: '#F97316',
     borderWidth: 1.5,
     borderRadius: 4,
@@ -854,136 +924,108 @@ const styles = StyleSheet.create({
     backgroundColor: '#F97316',
   },
   stationText: {
-    color: '#FFFFFF',
+    color: '#0B1F3A',
     fontSize: typography.caption,
     fontWeight: typography.fontWeightBold,
     letterSpacing: 0.8,
   },
   unconfiguredPill: {
-    backgroundColor: 'rgba(220, 38, 38, 0.22)',
-    borderColor: '#FCA5A5',
+    backgroundColor: 'rgba(220, 38, 38, 0.12)',
+    borderColor: '#DC2626',
     borderWidth: 1,
     borderRadius: 4,
     paddingHorizontal: spacing.md,
     paddingVertical: 8,
   },
   unconfiguredText: {
-    color: '#FEE2E2',
+    color: '#B91C1C',
     fontSize: typography.caption,
     fontWeight: typography.fontWeightBold,
   },
   scrollBody: {
     flexGrow: 1,
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    gap: spacing.md,
-  },
-  aircraftPanel: {
-    backgroundColor: 'rgba(255, 255, 255, 0.9)',
-    borderColor: 'rgba(255, 255, 255, 0.35)',
-    borderWidth: 1,
-    borderRadius: 4,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    alignItems: 'center',
+    gap: spacing.sm,
   },
-  aircraftHeaderRow: {
+  aircraftStageOuter: {
     width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 4,
+    backgroundColor: 'transparent',
   },
-  aircraftPanelTitle: {
-    color: colors.text,
-    fontSize: 12,
-    fontWeight: typography.fontWeightBold,
-    letterSpacing: 1.0,
-  },
-  aircraftPanelHint: {
-    color: colors.textMuted,
-    fontSize: 12,
-    fontWeight: typography.fontWeightSemibold,
-  },
-  sideviewFrame: {
+  sideviewStage: {
+    width: '100%',
     position: 'relative',
-    alignSelf: 'center',
-    justifyContent: 'center',
+    backgroundColor: 'transparent',
+  },
+  aircraftImgWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    backgroundColor: 'transparent',
   },
   sideviewImage: {
     width: '100%',
     height: '100%',
   },
-  pinAnchor: {
+  anchorPoint: {
     position: 'absolute',
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pinConfiguredRing: {
-    position: 'absolute',
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    borderWidth: 2.5,
-    borderColor: '#F97316',
-    backgroundColor: 'rgba(249, 115, 22, 0.16)',
-  },
-  pinDot: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(15, 23, 42, 0.82)',
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pinDotConfigured: {
-    backgroundColor: '#EA580C',
-    borderColor: '#FFFFFF',
-    borderWidth: 2,
-  },
-  pinDotViewing: {
-    backgroundColor: colors.accent,
-    borderColor: '#FBBF24',
-    borderWidth: 2,
-  },
-  pinShortText: {
-    color: '#FFFFFF',
-    fontSize: 8,
-    fontWeight: typography.fontWeightBold,
-  },
-  pinLabelBox: {
-    position: 'absolute',
-    top: 38,
-    backgroundColor: 'rgba(11, 31, 58, 0.82)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    width: 6,
+    height: 6,
     borderRadius: 3,
-    minWidth: 68,
-    maxWidth: 112,
   },
-  pinLabelBoxActive: {
-    backgroundColor: '#0B1F3A',
-    borderWidth: 1,
+  straightLeaderLine: {
+    position: 'absolute',
+    width: 2,
+  },
+  pinNodeTouch: {
+    position: 'absolute',
+    width: 108,
+    alignItems: 'center',
+    gap: 2,
+  },
+  roundedCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#0B3D91',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  roundedCircleConfigured: {
+    backgroundColor: '#F97316',
+    borderColor: '#FFFFFF',
+    borderWidth: 2.5,
+  },
+  roundedCircleViewing: {
+    backgroundColor: '#0B3D91',
     borderColor: '#F97316',
+    borderWidth: 2.5,
   },
-  pinLabelText: {
+  roundedCircleText: {
     color: '#FFFFFF',
     fontSize: 9,
+    fontWeight: typography.fontWeightBold,
+  },
+  pinPlainText: {
+    color: '#0B1F3A',
+    fontSize: 10,
     fontWeight: typography.fontWeightSemibold,
     textAlign: 'center',
   },
+  pinPlainTextActive: {
+    color: '#C2410C',
+    fontWeight: typography.fontWeightBold,
+  },
   sectionsStage: {
-    backgroundColor: 'rgba(7, 17, 34, 0.68)',
-    borderColor: 'rgba(255, 255, 255, 0.18)',
+    backgroundColor: 'rgba(255, 255, 255, 0.84)',
+    borderColor: 'rgba(11, 31, 58, 0.14)',
     borderWidth: 1,
     borderRadius: 4,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.sm,
   },
   sectionsHeaderRow: {
     flexDirection: 'row',
@@ -994,13 +1036,13 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   sectionsHeading: {
-    color: '#FFFFFF',
+    color: '#0B1F3A',
     fontSize: 13,
     fontWeight: typography.fontWeightBold,
     letterSpacing: 1.1,
   },
   sectionsSub: {
-    color: '#CBD5E1',
+    color: '#475569',
     fontSize: 12,
   },
   cardsRow: {
@@ -1012,14 +1054,14 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
+    borderColor: 'rgba(11, 31, 58, 0.2)',
     backgroundColor: '#0F1E36',
     position: 'relative',
   },
   sectionCardPressed: {
     opacity: 0.85,
     transform: [{scale: 0.985}],
-    borderColor: '#FBBF24',
+    borderColor: '#F97316',
   },
   cardBgImage: {
     ...StyleSheet.absoluteFillObject,
@@ -1085,12 +1127,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   emptyStationTitle: {
-    color: '#FFFFFF',
+    color: '#0B1F3A',
     fontSize: 15,
     fontWeight: typography.fontWeightBold,
   },
   emptyStationDesc: {
-    color: '#CBD5E1',
+    color: '#475569',
     fontSize: 13,
     textAlign: 'center',
     maxWidth: 520,

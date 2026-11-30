@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import { VoiceClip } from '../db/models/VoiceClip';
 import {
-  INDIAN_FEMALE_VOICE,
+  INDIAN_MALE_VOICE,
   synthesizeSentenceMp3,
   voiceHashForSentence,
 } from '../services/voiceSynthService';
@@ -48,7 +48,7 @@ router.get('/speak', async (req: Request, res: Response, next: NextFunction) => 
       {
         $setOnInsert: {
           text: clean,
-          voice: INDIAN_FEMALE_VOICE,
+          voice: INDIAN_MALE_VOICE,
           mimeType: 'audio/mpeg',
           data: mp3Buffer,
           createdAt: new Date(),

@@ -40,7 +40,7 @@ const DEFAULT_SETTINGS = {
   voiceoverEffectsEnabled: true,
   sentencePauseMs: NARRATION_TIMING.fullStopPauseMs,
   idleTimeoutMinutes: 30,
-  voicePreference: 'indian_female',
+  voicePreference: 'indian_male',
 };
 
 export const useSettingsStore = create<SettingsState>()(

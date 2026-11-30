@@ -1,8 +1,9 @@
 /**
  * Shared museum narration configuration for INS Rajali Aircraft Explorer.
  *
- * Centralizes punctuation pause baselines and offline Dilip audio asset manifest
- * paths so every narration source across the app stays synchronized.
+ * Uses the free downloadable Indian Male neural voice (en-IN-PrabhatNeural)
+ * bundled offline across the entire application, with configurable punctuation
+ * pause baselines.
  */
 export interface NarrationTimingConfig {
   /** Brief phrase break after a comma (baseline: 0.025 s = 25 ms). */
@@ -20,12 +21,10 @@ export const NARRATION_TIMING: NarrationTimingConfig = {
 };
 
 export const APPROVED_VOICE_PROFILE = {
-  voiceId: 'Dilip',
-  displayName: 'Dilip (Younger Male, Indian English)',
-  provider: 'Narakeet',
-  directoryUrl: 'https://www.narakeet.com/languages/',
-  licenseNote:
-    'Requires a paid Narakeet commercial credit pack and official audio export for offline public museum exhibition.',
+  voiceId: 'en-IN-PrabhatNeural',
+  displayName: 'Prabhat (Indian Male, en-IN Offline)',
+  provider: 'Microsoft Edge Neural (Offline Bundled)',
+  licenseNote: 'Bundled offline Indian Male neural speech assets.',
 } as const;
 
 export const HOMEPAGE_WELCOME_SCRIPT = 'Welcome to I N S RAJALI.';
@@ -34,12 +33,12 @@ export const HOMEPAGE_WELCOME_SCRIPT = 'Welcome to I N S RAJALI.';
  * Relative asset paths inside android/app/src/main/assets/
  */
 export const OFFLINE_AUDIO_PATHS = {
-  welcomeRelativeAsset: 'audio/welcome_dilip.mp3',
-  manifestRelativeAsset: 'audio/dilip_manifest.json',
-  welcomeSourceUri: 'asset://audio/welcome_dilip.mp3',
+  welcomeRelativeAsset: 'audio/welcome_prabhat.mp3',
+  manifestRelativeAsset: 'audio/prabhat_manifest.json',
+  welcomeSourceUri: 'asset://audio/welcome_prabhat.mp3',
 } as const;
 
-export interface DilipManifestEntry {
+export interface VoiceManifestEntry {
   contentId?: string;
   sectionId?: string;
   language: string;

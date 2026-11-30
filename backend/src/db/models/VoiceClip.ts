@@ -22,7 +22,7 @@ const voiceClipSchema = new Schema<IVoiceClip>(
     voice: {
       type: String,
       required: true,
-      default: 'en-IN-NeerjaNeural',
+      default: 'en-IN-PrabhatNeural',
     },
     mimeType: {
       type: String,
