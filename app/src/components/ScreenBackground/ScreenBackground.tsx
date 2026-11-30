@@ -22,7 +22,7 @@ export interface ScreenBackgroundProps {
 const ScreenBackground: React.FC<ScreenBackgroundProps> = ({
   children,
   style,
-  overlayOpacity = 0.24,
+  overlayOpacity = 0.56,
 }) => {
   return (
     <ImageBackground source={BG_114} style={styles.root} resizeMode="cover">
@@ -30,7 +30,7 @@ const ScreenBackground: React.FC<ScreenBackgroundProps> = ({
         pointerEvents="none"
         style={[
           styles.overlay,
-          {backgroundColor: `rgba(242, 246, 252, ${overlayOpacity})`},
+          {backgroundColor: `rgba(255, 255, 255, ${overlayOpacity})`},
         ]}
       />
       <View style={[styles.content, style]}>{children}</View>

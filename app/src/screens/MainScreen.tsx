@@ -579,7 +579,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const currentLocation = locations.find(l => l._id === selectedLocationId);
 
   return (
-    <ScreenBackground style={styles.container}>
+    <ScreenBackground overlayOpacity={0.56} style={styles.container}>
       <Header
         locationTitle={currentLocation?.title || 'Aircraft Station'}
         onHomePress={() => {

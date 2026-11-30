@@ -590,7 +590,7 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xs,
   },
   headerCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.86)',
+    backgroundColor: 'rgba(255, 255, 255, 0.78)',
     borderColor: 'rgba(11, 31, 58, 0.14)',
     borderWidth: 1,
     borderRadius: 6,
@@ -620,7 +620,7 @@ const styles = StyleSheet.create({
     paddingRight: spacing.md,
   },
   tabPill: {
-    backgroundColor: 'rgba(255, 255, 255, 0.88)',
+    backgroundColor: 'rgba(255, 255, 255, 0.78)',
     borderColor: 'rgba(11, 31, 58, 0.18)',
     borderWidth: 1,
     borderRadius: 4,
@@ -646,7 +646,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   card: {
-    backgroundColor: 'rgba(255, 255, 255, 0.90)',
+    backgroundColor: 'rgba(255, 255, 255, 0.80)',
     borderColor: 'rgba(11, 31, 58, 0.14)',
     borderWidth: 1,
     borderRadius: 6,
