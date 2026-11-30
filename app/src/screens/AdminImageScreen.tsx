@@ -61,6 +61,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
   const [editingImage, setEditingImage] = useState<ImageItem | null>(null);
   const [captionInput, setCaptionInput] = useState('');
   const [linkedSentenceInput, setLinkedSentenceInput] = useState('');
+  const [linkedEndSentenceInput, setLinkedEndSentenceInput] = useState('');
   const bumpContentRevision = useContentStore(
     state => state.bumpContentRevision,
   );
@@ -127,6 +128,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
       setEditingImage(created);
       setCaptionInput(created.caption || '');
       setLinkedSentenceInput('');
+      setLinkedEndSentenceInput('');
       setCaptionModalOpen(true);
       bumpContentRevision();
       refreshImages();
@@ -143,6 +145,9 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
     setLinkedSentenceInput(
       img.linkedSentenceIndex ? String(img.linkedSentenceIndex) : '',
     );
+    setLinkedEndSentenceInput(
+      img.linkedEndSentenceIndex ? String(img.linkedEndSentenceIndex) : '',
+    );
     setCaptionModalOpen(true);
   };
 
@@ -155,6 +160,13 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
       !Number.isNaN(parsedSentence) && parsedSentence > 0
         ? parsedSentence
         : null;
+    const parsedEndSentence = parseInt(linkedEndSentenceInput.trim(), 10);
+    const linkedEndIdx =
+      linkedIdx &&
+      !Number.isNaN(parsedEndSentence) &&
+      parsedEndSentence >= linkedIdx
+        ? parsedEndSentence
+        : null;
 
     upsertImage({
       _id: editingImage._id,
@@ -163,6 +175,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
       caption: captionInput.trim(),
       displayOrder: editingImage.displayOrder,
       linkedSentenceIndex: linkedIdx,
+      linkedEndSentenceIndex: linkedEndIdx,
     });
     bumpContentRevision();
     setCaptionModalOpen(false);
@@ -287,7 +300,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
             />
 
             <Text style={styles.fieldLabel}>
-              Show Only While Sentence # Is Spoken (optional)
+              Start &amp; End Reading Sentence # (blank = manual only)
             </Text>
             <View style={styles.sentencePickerRow}>
               <TextInput
@@ -295,7 +308,15 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
                 onChangeText={setLinkedSentenceInput}
                 keyboardType="numeric"
                 style={[styles.input, styles.sentenceNumInput]}
-                placeholder="Any"
+                placeholder="Start"
+                placeholderTextColor={colors.textMuted}
+              />
+              <TextInput
+                value={linkedEndSentenceInput}
+                onChangeText={setLinkedEndSentenceInput}
+                keyboardType="numeric"
+                style={[styles.input, styles.sentenceNumInput]}
+                placeholder="End"
                 placeholderTextColor={colors.textMuted}
               />
               <ScrollView
@@ -307,14 +328,17 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
                     styles.sentenceChip,
                     linkedSentenceInput === '' && styles.sentenceChipActive,
                   ]}
-                  onPress={() => setLinkedSentenceInput('')}>
+                  onPress={() => {
+                    setLinkedSentenceInput('');
+                    setLinkedEndSentenceInput('');
+                  }}>
                   <Text
                     style={[
                       styles.sentenceChipText,
                       linkedSentenceInput === '' &&
                         styles.sentenceChipTextActive,
                     ]}>
-                    Always
+                    Manual
                   </Text>
                 </TouchableOpacity>
                 {selectedPointSentences.map((_, idx) => {

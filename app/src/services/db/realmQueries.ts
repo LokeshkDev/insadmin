@@ -286,6 +286,10 @@ export function getImages(infoPointId: string): ImageItem[] {
       typeof item.linkedSentenceIndex === 'number'
         ? Number(item.linkedSentenceIndex)
         : undefined,
+    linkedEndSentenceIndex:
+      typeof item.linkedEndSentenceIndex === 'number'
+        ? Number(item.linkedEndSentenceIndex)
+        : undefined,
   }));
 }
 
@@ -296,6 +300,7 @@ export function upsertImage(image: {
   caption?: string;
   displayOrder?: number;
   linkedSentenceIndex?: number | null;
+  linkedEndSentenceIndex?: number | null;
 }): ImageItem {
   const realm = getRealm();
   const existingCount = getImages(image.infoPointId).length;
@@ -304,6 +309,12 @@ export function upsertImage(image: {
     image.linkedSentenceIndex > 0
       ? Math.round(image.linkedSentenceIndex)
       : undefined;
+  const parsedEndSentenceIdx =
+    parsedSentenceIdx &&
+    typeof image.linkedEndSentenceIndex === 'number' &&
+    image.linkedEndSentenceIndex >= parsedSentenceIdx
+      ? Math.round(image.linkedEndSentenceIndex)
+      : undefined;
   const record: ImageItem = {
     _id: image._id || generateStringId('img'),
     infoPointId: image.infoPointId,
@@ -311,6 +322,7 @@ export function upsertImage(image: {
     caption: image.caption,
     displayOrder: image.displayOrder ?? existingCount + 1,
     linkedSentenceIndex: parsedSentenceIdx,
+    linkedEndSentenceIndex: parsedEndSentenceIdx,
   };
   realm.write(() => {
     realm.create('ImageObj', record, Realm.UpdateMode.Modified);
@@ -529,6 +541,10 @@ export function exportAllContentSnapshot(): {
       linkedSentenceIndex:
         typeof item.linkedSentenceIndex === 'number'
           ? Number(item.linkedSentenceIndex)
+          : undefined,
+      linkedEndSentenceIndex:
+        typeof item.linkedEndSentenceIndex === 'number'
+          ? Number(item.linkedEndSentenceIndex)
           : undefined,
     }));
   const guidanceSteps = realm

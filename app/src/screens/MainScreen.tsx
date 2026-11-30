@@ -75,8 +75,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const [viewerStationLabel, setViewerStationLabel] = useState<string | undefined>(undefined);
   const [viewerOrigin, setViewerOrigin] = useState<PopupOriginPoint | null>(null);
   const [viewerAutoOpenedByTts, setViewerAutoOpenedByTts] = useState(false);
-  const [autoLinkedImageOpen, setAutoLinkedImageOpen] = useState(false);
   const autoOpenedByTtsRef = useRef(false);
+  const autoLinkedImageOpenRef = useRef(false);
+  const playbackSessionIdRef = useRef(0);
+  const dismissedSessionRef = useRef<number | null>(null);
   const leftPanelRef = useRef<View | null>(null);
   const leftPanelBoxRef = useRef<{x: number; y: number; w: number; h: number}>({
     x: 40,
@@ -170,7 +172,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       if (autoOpenedByTtsRef.current) {
         setViewerVisible(false);
         setViewerAutoOpenedByTts(false);
-        setAutoLinkedImageOpen(false);
+        autoLinkedImageOpenRef.current = false;
       }
     });
 
@@ -318,14 +320,38 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     [locations, sections, selectedLocationId, selectedSectionId],
   );
 
+  const isImageActiveAtSentence = useCallback(
+    (img: ImageItem, sentenceIdx: number): boolean => {
+      if (
+        typeof img.linkedSentenceIndex !== 'number' ||
+        img.linkedSentenceIndex <= 0
+      ) {
+        return false;
+      }
+      const start = img.linkedSentenceIndex;
+      const end =
+        typeof img.linkedEndSentenceIndex === 'number' &&
+        img.linkedEndSentenceIndex >= start
+          ? img.linkedEndSentenceIndex
+          : start;
+      return sentenceIdx >= start && sentenceIdx <= end;
+    },
+    [],
+  );
+
   useEffect(() => {
     const activeTtsPointId = currentTtsInfoPointId || selectedInfoPointId;
     if (ttsStatus !== 'playing' || !activeTtsPointId) {
-      if (autoLinkedImageOpen) {
+      if (autoLinkedImageOpenRef.current) {
         setViewerVisible(false);
         setViewerAutoOpenedByTts(false);
-        setAutoLinkedImageOpen(false);
+        autoLinkedImageOpenRef.current = false;
       }
+      return;
+    }
+
+    // If user closed the auto-popup during this reading session, keep it closed until manually touched or next Play
+    if (dismissedSessionRef.current === playbackSessionIdRef.current) {
       return;
     }
 
@@ -337,8 +363,8 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       return;
     }
 
-    const matchingImages = pointImages.filter(
-      img => img.linkedSentenceIndex === currentSentenceIndex,
+    const matchingImages = pointImages.filter(img =>
+      isImageActiveAtSentence(img, currentSentenceIndex),
     );
 
     if (matchingImages.length > 0) {
@@ -351,12 +377,12 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       );
       setViewerOrigin(getStationOriginPoint(selectedLocationId));
       setViewerAutoOpenedByTts(true);
-      setAutoLinkedImageOpen(true);
+      autoLinkedImageOpenRef.current = true;
       setViewerVisible(true);
-    } else if (autoLinkedImageOpen) {
+    } else if (autoLinkedImageOpenRef.current) {
       setViewerVisible(false);
       setViewerAutoOpenedByTts(false);
-      setAutoLinkedImageOpen(false);
+      autoLinkedImageOpenRef.current = false;
     }
   }, [
     currentSentenceIndex,
@@ -365,8 +391,11 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     selectedInfoPointId,
     imagesByInfoPoint,
     infoPoints,
-    autoLinkedImageOpen,
+    locations,
+    selectedLocationId,
+    getStationOriginPoint,
     buildBreadcrumb,
+    isImageActiveAtSentence,
   ]);
 
   const handleTTSPlayForPoint = (infoPoint: InfoPoint) => {
@@ -385,16 +414,19 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       return;
     }
 
+    playbackSessionIdRef.current += 1;
+    dismissedSessionRef.current = null;
     setSelectedInfoPoint(infoPoint._id);
     setCurrentInfoPointId(infoPoint._id);
 
     const pointImages = imagesByInfoPoint[infoPoint._id] ?? [];
-    const hasSentenceLinks = pointImages.some(
-      img => typeof img.linkedSentenceIndex === 'number' && img.linkedSentenceIndex > 0,
+    const firstSentenceMatch = pointImages.filter(img =>
+      isImageActiveAtSentence(img, 1),
     );
 
-    if (!hasSentenceLinks && pointImages.length > 0) {
-      setViewerImages(pointImages);
+    // Only auto-open popup if an image is marked for Sentence 1 timeline; never auto-open unlinked images
+    if (firstSentenceMatch.length > 0) {
+      setViewerImages(firstSentenceMatch);
       setViewerIndex(0);
       setViewerTitle(buildBreadcrumb(infoPoint));
       setViewerStationLabel(
@@ -402,32 +434,12 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       );
       setViewerOrigin(getStationOriginPoint(selectedLocationId));
       setViewerAutoOpenedByTts(true);
-      setAutoLinkedImageOpen(false);
+      autoLinkedImageOpenRef.current = true;
       setViewerVisible(true);
-    } else if (hasSentenceLinks) {
-      const firstSentenceMatch = pointImages.filter(
-        img => img.linkedSentenceIndex === 1,
-      );
-      if (firstSentenceMatch.length > 0) {
-        setViewerImages(firstSentenceMatch);
-        setViewerIndex(0);
-        setViewerTitle(buildBreadcrumb(infoPoint));
-        setViewerStationLabel(
-          locations.find(l => l._id === selectedLocationId)?.title || selectedLocationId,
-        );
-        setViewerOrigin(getStationOriginPoint(selectedLocationId));
-        setViewerAutoOpenedByTts(true);
-        setAutoLinkedImageOpen(true);
-        setViewerVisible(true);
-      } else if (autoOpenedByTtsRef.current) {
-        setViewerVisible(false);
-        setViewerAutoOpenedByTts(false);
-        setAutoLinkedImageOpen(false);
-      }
     } else if (autoOpenedByTtsRef.current) {
       setViewerVisible(false);
       setViewerAutoOpenedByTts(false);
-      setAutoLinkedImageOpen(false);
+      autoLinkedImageOpenRef.current = false;
     }
 
     ttsService.speak(infoPoint.ttsText, language);
@@ -438,7 +450,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     if (autoOpenedByTtsRef.current) {
       setViewerVisible(false);
       setViewerAutoOpenedByTts(false);
-      setAutoLinkedImageOpen(false);
+      autoLinkedImageOpenRef.current = false;
     }
   };
 
@@ -449,7 +461,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       infoPoints.find(ip => ip._id === selectedInfoPointId) ||
       null;
     setViewerAutoOpenedByTts(false);
-    setAutoLinkedImageOpen(false);
+    autoLinkedImageOpenRef.current = false;
     setViewerTitle(buildBreadcrumb(point) || currentLocation?.title || 'Exhibit Gallery');
     setViewerStationLabel(currentLocation?.title || selectedLocationId);
     setViewerOrigin(getStationOriginPoint(selectedLocationId));
@@ -499,7 +511,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     }
 
     setViewerAutoOpenedByTts(false);
-    setAutoLinkedImageOpen(false);
+    autoLinkedImageOpenRef.current = false;
     setViewerTitle(`${galleryTitle} (${collected.length})`);
     setViewerStationLabel(locLabel);
     setViewerOrigin(getStationOriginPoint(targetLocationId));
@@ -654,9 +666,12 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
         isAutoReading={viewerAutoOpenedByTts && ttsStatus === 'playing'}
         onStopAudio={handleStopTTS}
         onClose={() => {
+          if (autoOpenedByTtsRef.current) {
+            dismissedSessionRef.current = playbackSessionIdRef.current;
+          }
           setViewerVisible(false);
           setViewerAutoOpenedByTts(false);
-          setAutoLinkedImageOpen(false);
+          autoLinkedImageOpenRef.current = false;
         }}
       />
     </ScreenBackground>

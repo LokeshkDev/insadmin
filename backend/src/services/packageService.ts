@@ -30,6 +30,7 @@ interface PackagedInfoPoint extends IInfoPoint {
     caption: string;
     displayOrder: number;
     linkedSentenceIndex?: number | null;
+    linkedEndSentenceIndex?: number | null;
     packagePath: string;
   }>;
 }
@@ -72,6 +73,10 @@ export async function buildPackage(
       linkedSentenceIndex:
         typeof img.linkedSentenceIndex === 'number'
           ? img.linkedSentenceIndex
+          : null,
+      linkedEndSentenceIndex:
+        typeof img.linkedEndSentenceIndex === 'number'
+          ? img.linkedEndSentenceIndex
           : null,
       packagePath: `media/${img.filename}`,
     }));

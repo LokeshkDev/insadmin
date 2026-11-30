@@ -33,6 +33,7 @@ export interface ImageItem {
   caption?: string;
   displayOrder: number;
   linkedSentenceIndex?: number;
+  linkedEndSentenceIndex?: number;
 }
 
 export interface GuidanceStep {

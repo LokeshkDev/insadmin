@@ -46,8 +46,13 @@ router.post(
         return;
       }
 
-      const { infoPointId, caption, displayOrder, linkedSentenceIndex } =
-        req.body ?? {};
+      const {
+        infoPointId,
+        caption,
+        displayOrder,
+        linkedSentenceIndex,
+        linkedEndSentenceIndex,
+      } = req.body ?? {};
       const cleanInfoPointId =
         typeof infoPointId === 'string' ? infoPointId.trim() : '';
       if (!cleanInfoPointId) {
@@ -76,6 +81,18 @@ router.post(
         Number(rawLinkedStr) > 0
           ? Math.round(Number(rawLinkedStr))
           : null;
+      const rawEndStr =
+        linkedEndSentenceIndex !== undefined && linkedEndSentenceIndex !== null
+          ? String(linkedEndSentenceIndex).trim()
+          : '';
+      const parsedEndSentence =
+        parsedLinkedSentence !== null &&
+        rawEndStr !== '' &&
+        rawEndStr !== 'null' &&
+        Number.isFinite(Number(rawEndStr)) &&
+        Number(rawEndStr) >= parsedLinkedSentence
+          ? Math.round(Number(rawEndStr))
+          : null;
       const fileBuffer = await fs.promises.readFile(req.file.path);
 
       const image = await Image.create({
@@ -87,6 +104,7 @@ router.post(
         caption: typeof caption === 'string' ? caption.trim() : '',
         displayOrder: Number.isFinite(parsedOrder) ? parsedOrder : 0,
         linkedSentenceIndex: parsedLinkedSentence,
+        linkedEndSentenceIndex: parsedEndSentence,
         mimeType: req.file.mimetype || 'image/jpeg',
         data: fileBuffer,
       });
@@ -109,7 +127,12 @@ async function handleUpdateImage(
   next: NextFunction
 ): Promise<void> {
   try {
-    const { caption, displayOrder, linkedSentenceIndex } = req.body ?? {};
+    const {
+      caption,
+      displayOrder,
+      linkedSentenceIndex,
+      linkedEndSentenceIndex,
+    } = req.body ?? {};
     const updates: Record<string, unknown> = {};
 
     if (caption !== undefined) {
@@ -146,6 +169,25 @@ async function handleUpdateImage(
           return;
         }
         updates.linkedSentenceIndex = Math.round(parsedIdx);
+      }
+    }
+
+    if (linkedEndSentenceIndex !== undefined) {
+      const rawEnd =
+        linkedEndSentenceIndex === null
+          ? ''
+          : String(linkedEndSentenceIndex).trim();
+      if (rawEnd === '' || rawEnd === 'null' || rawEnd === '0') {
+        updates.linkedEndSentenceIndex = null;
+      } else {
+        const parsedEnd = Number(rawEnd);
+        if (!Number.isFinite(parsedEnd) || parsedEnd < 1) {
+          res.status(400).json({
+            error: 'linkedEndSentenceIndex must be a positive integer or null',
+          });
+          return;
+        }
+        updates.linkedEndSentenceIndex = Math.round(parsedEnd);
       }
     }
 

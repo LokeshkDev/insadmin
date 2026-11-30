@@ -13,7 +13,6 @@ import {
 } from 'react-native';
 import {ImageItem, InfoPoint, Section} from '../../store/contentStore';
 import {useTtsStore} from '../../store/ttsStore';
-import {colors} from '../../theme/colors';
 import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
 
@@ -82,16 +81,8 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
   const currentTtsInfoPointId = useTtsStore(state => state.currentInfoPointId);
   const currentChunkText = useTtsStore(state => state.currentChunkText);
   const currentSentenceIndex = useTtsStore(state => state.currentSentenceIndex);
-  const chunkDurationMs = useTtsStore(state => state.chunkDurationMs);
 
   const [reduceMotion, setReduceMotion] = useState(false);
-  const [typedCount, setTypedCount] = useState(0);
-  const [sentenceTypedCount, setSentenceTypedCount] = useState(0);
-  const [forceFullText, setForceFullText] = useState(false);
-  const revealKeyRef = useRef<string>('');
-  const activeSentenceKeyRef = useRef<string>('');
-  const typewriterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const sentenceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pulseDotAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -133,183 +124,6 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     displayedPoints.find(ip => ip._id === selectedInfoPointId) ||
     displayedPoints[0] ||
     null;
-
-  const activeBodyLength = (activePoint?.body || '').replace(/\s+/g, ' ').trim().length;
-  const nextRevealKey = activePoint
-    ? `${locationId}|${selectedSectionId || ''}|${activePoint._id}|${activeBodyLength}`
-    : '';
-
-  const isTtsActiveForSelected =
-    Boolean(activePoint) &&
-    currentTtsInfoPointId === activePoint?._id &&
-    (ttsStatus === 'playing' || ttsStatus === 'paused');
-
-  const activeSentences = splitSentences(activePoint?.body || '');
-  const cleanChunk = currentChunkText.trim();
-  const exactActiveIdx =
-    isTtsActiveForSelected && cleanChunk.length > 0
-      ? activeSentences.findIndex(s => s.trim() === cleanChunk)
-      : -1;
-  const resolvedActiveSentenceIdx = !isTtsActiveForSelected || activeSentences.length === 0
-    ? -1
-    : exactActiveIdx >= 0
-      ? exactActiveIdx
-      : currentSentenceIndex > 0
-        ? Math.min(currentSentenceIndex - 1, activeSentences.length - 1)
-        : 0;
-
-  // Gentle browsing typewriter effect (once complete, shows full text and never collapses)
-  useEffect(() => {
-    if (revealKeyRef.current === nextRevealKey) {
-      return;
-    }
-    revealKeyRef.current = nextRevealKey;
-
-    if (typewriterTimerRef.current) {
-      clearInterval(typewriterTimerRef.current);
-      typewriterTimerRef.current = null;
-    }
-
-    if (!activePoint || activeBodyLength === 0 || reduceMotion) {
-      setTypedCount(activeBodyLength);
-      setForceFullText(true);
-      return;
-    }
-
-    setForceFullText(false);
-    setTypedCount(0);
-
-    let current = 0;
-    const timer = setInterval(() => {
-      current += 1;
-      if (current >= activeBodyLength) {
-        setTypedCount(activeBodyLength);
-        setForceFullText(true);
-        clearInterval(timer);
-        typewriterTimerRef.current = null;
-      } else {
-        setTypedCount(current);
-      }
-    }, 42);
-    typewriterTimerRef.current = timer;
-
-    return () => {
-      clearInterval(timer);
-      if (typewriterTimerRef.current === timer) {
-        typewriterTimerRef.current = null;
-      }
-    };
-  }, [nextRevealKey, activePoint, activeBodyLength, reduceMotion]);
-
-  // Exact audio-duration synced per-sentence typing while Prabhat speaks each sentence
-  useEffect(() => {
-    if (sentenceTimerRef.current) {
-      clearInterval(sentenceTimerRef.current);
-      sentenceTimerRef.current = null;
-    }
-
-    if (!isTtsActiveForSelected || resolvedActiveSentenceIdx < 0) {
-      activeSentenceKeyRef.current = '';
-      return;
-    }
-
-    if (typewriterTimerRef.current) {
-      clearInterval(typewriterTimerRef.current);
-      typewriterTimerRef.current = null;
-    }
-
-    const sentenceText = activeSentences[resolvedActiveSentenceIdx] || '';
-    const sKey = `${activePoint?._id}|${resolvedActiveSentenceIdx}|${sentenceText.length}`;
-    let startCount = 0;
-    if (activeSentenceKeyRef.current !== sKey) {
-      activeSentenceKeyRef.current = sKey;
-      const initialCount = reduceMotion ? sentenceText.length : 0;
-      setSentenceTypedCount(initialCount);
-      startCount = initialCount;
-    } else {
-      startCount = sentenceTypedCount;
-    }
-
-    if (
-      reduceMotion ||
-      ttsStatus !== 'playing' ||
-      startCount >= sentenceText.length ||
-      sentenceText.length === 0
-    ) {
-      return;
-    }
-
-    // Calibrate char interval directly to actual MP3 clip duration so sentence finishes alongside voice
-    const remainingChars = Math.max(1, sentenceText.length - startCount);
-    const calibratedMs =
-      chunkDurationMs > 0
-        ? Math.max(
-            18,
-            Math.min(85, Math.floor((chunkDurationMs * 0.88) / sentenceText.length)),
-          )
-        : 50;
-
-    let current = startCount;
-    const timer = setInterval(() => {
-      current += 1;
-      if (current >= sentenceText.length) {
-        setSentenceTypedCount(sentenceText.length);
-        if (resolvedActiveSentenceIdx >= activeSentences.length - 1) {
-          setForceFullText(true);
-          setTypedCount(activeBodyLength);
-        }
-        clearInterval(timer);
-        sentenceTimerRef.current = null;
-      } else {
-        setSentenceTypedCount(current);
-      }
-    }, calibratedMs);
-    sentenceTimerRef.current = timer;
-
-    // Reference remainingChars so TS doesn't complain
-    void remainingChars;
-
-    return () => {
-      clearInterval(timer);
-      if (sentenceTimerRef.current === timer) {
-        sentenceTimerRef.current = null;
-      }
-    };
-  }, [
-    isTtsActiveForSelected,
-    resolvedActiveSentenceIdx,
-    ttsStatus,
-    chunkDurationMs,
-    reduceMotion,
-    activePoint?._id,
-    activeSentences,
-    activeBodyLength,
-    sentenceTypedCount,
-  ]);
-
-  // Once TTS stops or finishes playing, show full text without collapsing anything
-  useEffect(() => {
-    if (ttsStatus === 'idle' || ttsStatus === 'stopped') {
-      if (activeSentenceKeyRef.current !== '') {
-        activeSentenceKeyRef.current = '';
-        setForceFullText(true);
-        setTypedCount(activeBodyLength);
-      }
-    }
-  }, [ttsStatus, activeBodyLength]);
-
-  const handleShowFullText = () => {
-    if (typewriterTimerRef.current) {
-      clearInterval(typewriterTimerRef.current);
-      typewriterTimerRef.current = null;
-    }
-    if (sentenceTimerRef.current) {
-      clearInterval(sentenceTimerRef.current);
-      sentenceTimerRef.current = null;
-    }
-    setTypedCount(activeBodyLength);
-    setForceFullText(true);
-  };
 
   const handleSectionPillPress = (sectionId: string) => {
     const now = Date.now();
@@ -353,7 +167,6 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
       ttsStatus === 'paused' && currentTtsInfoPointId === item._id;
     const isTtsControllingThis = isSpeakingThis || isPausedThis;
 
-    const fullBody = (item.body || '').replace(/\s+/g, ' ').trim();
     const sentences = splitSentences(item.body || '');
 
     const cardChunk = currentChunkText.trim();
@@ -368,20 +181,6 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
         : currentSentenceIndex > 0
           ? Math.min(currentSentenceIndex - 1, sentences.length - 1)
           : 0;
-
-    const isIdleTypewriting =
-      isSelected &&
-      !forceFullText &&
-      !isTtsControllingThis &&
-      typedCount < fullBody.length;
-
-    const isSentenceTyping =
-      isSelected &&
-      isTtsControllingThis &&
-      !forceFullText &&
-      activeSentenceIdx >= 0 &&
-      (activeSentenceIdx < sentences.length - 1 ||
-        sentenceTypedCount < (sentences[activeSentenceIdx]?.length ?? 0));
 
     return (
       <TouchableOpacity
@@ -402,17 +201,6 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
             <Text style={styles.cardTitle}>{item.title}</Text>
           </View>
 
-          {isIdleTypewriting || isSentenceTyping ? (
-            <TouchableOpacity
-              onPress={handleShowFullText}
-              style={styles.showFullBtn}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              accessibilityLabel="Show full text immediately">
-              <Text style={styles.showFullBtnText}>Show full text</Text>
-            </TouchableOpacity>
-          ) : null}
-
           <TouchableOpacity
             style={[
               styles.playButton,
@@ -432,65 +220,28 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
           </TouchableOpacity>
         </View>
 
-        {isIdleTypewriting ? (
-          <Text style={styles.cardBody}>
-            {fullBody.slice(0, typedCount)}
-            <Text style={styles.typewriterHiddenTail}>
-              {fullBody.slice(typedCount)}
-            </Text>
-          </Text>
-        ) : (
-          <View style={styles.sentencesWrap}>
-            {sentences.map((sentence, idx) => {
-              const isHighlighted = activeSentenceIdx === idx;
-              const isCompletedBefore =
-                activeSentenceIdx >= 0 && idx < activeSentenceIdx;
-              const isFutureUnreached =
-                !forceFullText &&
-                isTtsControllingThis &&
-                activeSentenceIdx >= 0 &&
-                idx > activeSentenceIdx;
-
-              if (isHighlighted && !forceFullText && isSelected) {
-                const visibleSlice = sentence.slice(0, sentenceTypedCount);
-                const hiddenSlice = sentence.slice(sentenceTypedCount);
-                return (
-                  <View
-                    key={idx}
-                    style={[styles.sentenceRow, styles.sentenceHighlighted]}>
-                    <Text style={[styles.cardBody, styles.sentenceHighlightedText]}>
-                      {visibleSlice}
-                      {hiddenSlice.length > 0 ? (
-                        <Text style={styles.typewriterHiddenTail}>
-                          {hiddenSlice}
-                        </Text>
-                      ) : null}
-                    </Text>
-                  </View>
-                );
-              }
-
-              return (
-                <View
-                  key={idx}
+        {/* Always show full text cleanly with zero hiding or collapsing, highlighting active spoken sentence */}
+        <View style={styles.sentencesWrap}>
+          {sentences.map((sentence, idx) => {
+            const isHighlighted = activeSentenceIdx === idx;
+            return (
+              <View
+                key={idx}
+                style={[
+                  styles.sentenceRow,
+                  isHighlighted && styles.sentenceHighlighted,
+                ]}>
+                <Text
                   style={[
-                    styles.sentenceRow,
-                    isHighlighted && styles.sentenceHighlighted,
+                    styles.cardBody,
+                    isHighlighted && styles.sentenceHighlightedText,
                   ]}>
-                  <Text
-                    style={[
-                      styles.cardBody,
-                      isHighlighted && styles.sentenceHighlightedText,
-                      isCompletedBefore && styles.sentenceCompleted,
-                      isFutureUnreached && styles.typewriterHiddenTail,
-                    ]}>
-                    {sentence}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-        )}
+                  {sentence}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
 
         {itemImages.length > 0 ? (
           <ScrollView
@@ -685,21 +436,6 @@ const styles = StyleSheet.create({
     fontSize: typography.bodyLG,
     fontWeight: typography.fontWeightBold,
   },
-  showFullBtn: {
-    backgroundColor: 'rgba(11, 61, 145, 0.08)',
-    borderColor: 'rgba(11, 61, 145, 0.25)',
-    borderWidth: 1,
-    borderRadius: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    minHeight: 34,
-    justifyContent: 'center',
-  },
-  showFullBtnText: {
-    color: '#0B3D91',
-    fontSize: 12,
-    fontWeight: typography.fontWeightSemibold,
-  },
   playButton: {
     backgroundColor: '#0B3D91',
     borderRadius: 4,
@@ -722,9 +458,6 @@ const styles = StyleSheet.create({
     fontSize: typography.bodyMD,
     lineHeight: 25,
   },
-  typewriterHiddenTail: {
-    color: 'transparent',
-  },
   sentencesWrap: {
     gap: 4,
   },
@@ -732,7 +465,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   sentenceHighlighted: {
-    backgroundColor: 'rgba(217, 119, 6, 0.12)',
+    backgroundColor: 'rgba(217, 119, 6, 0.14)',
     borderLeftWidth: 3,
     borderLeftColor: '#D97706',
     paddingHorizontal: 10,
@@ -741,9 +474,6 @@ const styles = StyleSheet.create({
   sentenceHighlightedText: {
     color: '#0B1F3A',
     fontWeight: typography.fontWeightSemibold,
-  },
-  sentenceCompleted: {
-    color: '#475569',
   },
   thumbnailsScroll: {
     marginTop: spacing.md,
@@ -770,7 +500,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   emptyBox: {
-    backgroundColor: 'rgba(255, 255, 255, 0.88)',
+    backgroundColor: 'rgba(255, 255, 255, 0.80)',
     borderColor: 'rgba(11, 31, 58, 0.16)',
     borderWidth: 1,
     borderRadius: 6,

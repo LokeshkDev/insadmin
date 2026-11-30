@@ -48,6 +48,7 @@ export interface IImage {
   caption: string;
   displayOrder: number;
   linkedSentenceIndex?: number | null;
+  linkedEndSentenceIndex?: number | null;
   mimeType?: string;
   data?: unknown;
   createdAt?: Date;

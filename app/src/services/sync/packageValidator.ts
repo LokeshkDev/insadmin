@@ -215,6 +215,11 @@ export function applyContentJSON(
             item.linkedSentenceIndex > 0
               ? Math.round(item.linkedSentenceIndex)
               : undefined,
+          linkedEndSentenceIndex:
+            typeof item.linkedEndSentenceIndex === 'number' &&
+            item.linkedEndSentenceIndex > 0
+              ? Math.round(item.linkedEndSentenceIndex)
+              : undefined,
         },
         Realm.UpdateMode.Modified,
       );

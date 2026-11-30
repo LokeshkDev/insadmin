@@ -40,6 +40,11 @@ const imageSchema = new Schema<IImage>(
       required: false,
       default: null,
     },
+    linkedEndSentenceIndex: {
+      type: Number,
+      required: false,
+      default: null,
+    },
     mimeType: {
       type: String,
       default: 'image/jpeg',

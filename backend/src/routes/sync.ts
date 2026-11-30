@@ -105,6 +105,10 @@ router.get(
           typeof img.linkedSentenceIndex === 'number'
             ? img.linkedSentenceIndex
             : null,
+        linkedEndSentenceIndex:
+          typeof img.linkedEndSentenceIndex === 'number'
+            ? img.linkedEndSentenceIndex
+            : null,
         localPath: img.filename,
         downloadUrl: `/uploads/${encodeURIComponent(img.filename)}`,
       }));

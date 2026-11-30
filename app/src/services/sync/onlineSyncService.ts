@@ -236,6 +236,7 @@ interface SyncImageEntry {
   caption?: string;
   displayOrder?: number;
   linkedSentenceIndex?: number | null;
+  linkedEndSentenceIndex?: number | null;
 }
 
 interface SyncAudioClipEntry {

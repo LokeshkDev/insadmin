@@ -353,10 +353,16 @@
           <label>Caption</label>
           <input id="imgCaptionInput" placeholder="e.g. Cockpit HUD view" />
         </div>
-        <div style="flex:1;min-width:200px">
-          <label>Show During Sentence # (optional)</label>
+        <div style="flex:1;min-width:190px">
+          <label>Start Reading Sentence #</label>
           <select id="imgLinkedSentenceSelect">
-            <option value="">Always (full reading)</option>
+            <option value="">Manual only (no auto-popup)</option>
+          </select>
+        </div>
+        <div style="flex:1;min-width:190px">
+          <label>End Reading Sentence #</label>
+          <select id="imgLinkedEndSentenceSelect">
+            <option value="">Same as start sentence</option>
           </select>
         </div>
         <button class="btn btn-green" onclick="uploadImage()">⬆ Upload Image</button>
@@ -461,9 +467,13 @@
       <div class="modal-body">
         <label>Caption</label>
         <input id="captionEditInput" placeholder="Enter image caption" />
-        <label>Show Only While Particular Sentence Is Read (optional)</label>
+        <label>Start Reading At Sentence # (optional)</label>
         <select id="captionSentenceSelect">
-          <option value="">Always (show during full reading)</option>
+          <option value="">Manual only (no auto-popup)</option>
+        </select>
+        <label>End Reading At Sentence # (optional)</label>
+        <select id="captionEndSentenceSelect">
+          <option value="">Same as start sentence</option>
         </select>
       </div>
       <div class="modal-footer">
@@ -1121,9 +1131,10 @@
       return m ? m.map(s => s.trim()).filter(Boolean) : [clean];
     }
 
-    function populateSentenceSelect(selectId, ipId, selectedVal) {
+    function populateSentenceSelect(selectId, ipId, selectedVal, defaultLabel) {
       const sel = document.getElementById(selectId);
-      sel.innerHTML = '<option value="">Always (show during full reading)</option>';
+      if (!sel) return;
+      sel.innerHTML = `<option value="">${defaultLabel || 'Manual only (no auto-popup)'}</option>`;
       const ip = allInfoPointsCache.find(p => p._id === ipId);
       const sentences = splitSentencesForSelect(ip ? (ip.ttsText || ip.body) : '');
       sentences.forEach((s, idx) => {
@@ -1189,7 +1200,8 @@
     async function loadImagesForSelected() {
       const ipId = document.getElementById('imgInfoPointSelect').value;
       if (!ipId) return;
-      populateSentenceSelect('imgLinkedSentenceSelect', ipId, '');
+      populateSentenceSelect('imgLinkedSentenceSelect', ipId, '', 'Manual only (no auto-popup)');
+      populateSentenceSelect('imgLinkedEndSentenceSelect', ipId, '', 'Same as start sentence');
       imagesCache = await api('/api/images/info-point/' + ipId);
       const grid = document.getElementById('imagesGrid');
       grid.innerHTML = '';
@@ -1200,8 +1212,14 @@
       imagesCache.forEach(img => {
         const card = document.createElement('div');
         card.className = 'img-card';
-        const linkBadge = img.linkedSentenceIndex
-          ? `<div style="margin-bottom:6px;font-size:11px;color:var(--amber);font-weight:700">🎙 Show at Sentence #${img.linkedSentenceIndex}</div>`
+        const linkRange =
+          img.linkedSentenceIndex && img.linkedEndSentenceIndex && img.linkedEndSentenceIndex > img.linkedSentenceIndex
+            ? `Sentences #${img.linkedSentenceIndex} to #${img.linkedEndSentenceIndex}`
+            : img.linkedSentenceIndex
+              ? `Sentence #${img.linkedSentenceIndex}`
+              : '';
+        const linkBadge = linkRange
+          ? `<div style="margin-bottom:6px;font-size:11px;color:var(--amber);font-weight:700">⏱ Show during ${linkRange}</div>`
           : '';
         card.innerHTML = `
           <img src="${apiBase}/uploads/${encodeURIComponent(img.filename)}" alt="${img.caption || ''}" />
@@ -1272,6 +1290,7 @@
       const fileInput = document.getElementById('imgFileInput');
       const caption = document.getElementById('imgCaptionInput').value.trim();
       const linkedSentence = document.getElementById('imgLinkedSentenceSelect').value;
+      const linkedEndSentence = document.getElementById('imgLinkedEndSentenceSelect').value;
       if (!ipId) {
         notice('Select or create a Topic (Info Point) first before uploading.', false);
         return;
@@ -1286,6 +1305,7 @@
         fd.append('infoPointId', ipId);
         fd.append('caption', caption);
         if (linkedSentence) fd.append('linkedSentenceIndex', linkedSentence);
+        if (linkedSentence && linkedEndSentence) fd.append('linkedEndSentenceIndex', linkedEndSentence);
         fd.append('image', preparedFile, preparedFile.name || 'upload.jpg');
         await api('/api/images/upload', {
           method: 'POST',
@@ -1304,19 +1324,25 @@
       const img = imagesCache.find(i => i._id === id);
       const ipId = document.getElementById('imgInfoPointSelect').value;
       document.getElementById('captionEditInput').value = img ? (img.caption || '') : '';
-      populateSentenceSelect('captionSentenceSelect', ipId, img?.linkedSentenceIndex || '');
+      populateSentenceSelect('captionSentenceSelect', ipId, img?.linkedSentenceIndex || '', 'Manual only (no auto-popup)');
+      populateSentenceSelect('captionEndSentenceSelect', ipId, img?.linkedEndSentenceIndex || '', 'Same as start sentence');
       openModal('captionModal');
     }
 
     async function submitCaptionModal() {
       const caption = document.getElementById('captionEditInput').value.trim();
       const linkedVal = document.getElementById('captionSentenceSelect').value;
+      const linkedEndVal = document.getElementById('captionEndSentenceSelect').value;
       const linkedSentenceIndex = linkedVal ? parseInt(linkedVal, 10) : null;
+      const linkedEndSentenceIndex =
+        linkedSentenceIndex && linkedEndVal
+          ? Math.max(linkedSentenceIndex, parseInt(linkedEndVal, 10))
+          : null;
       try {
         await api('/api/images/' + editingImageId, {
           method: 'PUT',
           headers: headers(),
-          body: JSON.stringify({ caption, linkedSentenceIndex })
+          body: JSON.stringify({ caption, linkedSentenceIndex, linkedEndSentenceIndex })
         });
         closeModal('captionModal');
         notice('Image details updated.');
