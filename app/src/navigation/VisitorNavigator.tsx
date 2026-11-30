@@ -5,6 +5,7 @@ import {
   StackScreenProps,
 } from '@react-navigation/stack';
 import SplashScreen from '../screens/SplashScreen';
+import EntryScreen from '../screens/EntryScreen';
 import HomeScreen from '../screens/HomeScreen';
 import MainScreen from '../screens/MainScreen';
 import GuidanceScreen from '../screens/GuidanceScreen';
@@ -17,6 +18,7 @@ import {colors} from '../theme/colors';
 
 export type VisitorStackParamList = {
   Splash: undefined;
+  Entry: undefined;
   Home: undefined;
   Main: {locationId?: string; sectionId?: string} | undefined;
   Guidance: undefined;
@@ -78,6 +80,7 @@ const VisitorNavigator: React.FC = () => {
         },
       }}>
       <Stack.Screen name="Splash" component={SplashScreen} />
+      <Stack.Screen name="Entry" component={EntryScreen} />
       <Stack.Screen name="Home" component={HomeScreen} />
       <Stack.Screen name="Main" component={MainScreen} />
       <Stack.Screen name="Guidance" component={GuidanceScreen} />

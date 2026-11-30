@@ -14,6 +14,7 @@ export interface TtsState {
   totalSentences: number;
   isBetweenSentences: boolean;
   activePauseMs: number;
+  chunkDurationMs: number;
   currentChunkText: string;
   setStatus: (status: TtsStatus) => void;
   setWelcomeStatus: (status: WelcomeAudioStatus, reason?: string | null) => void;
@@ -27,6 +28,7 @@ export interface TtsState {
     betweenSentences: boolean,
     activePauseMs?: number,
   ) => void;
+  setChunkDurationMs: (durationMs: number) => void;
   setCurrentChunkText: (text: string) => void;
 }
 
@@ -41,6 +43,7 @@ export const useTtsStore = create<TtsState>(set => ({
   totalSentences: 0,
   isBetweenSentences: false,
   activePauseMs: 0,
+  chunkDurationMs: 0,
   currentChunkText: '',
   setStatus: status => set({status}),
   setWelcomeStatus: (welcomeStatus, reason = undefined) =>
@@ -66,6 +69,7 @@ export const useTtsStore = create<TtsState>(set => ({
       isBetweenSentences,
       activePauseMs,
     }),
+  setChunkDurationMs: chunkDurationMs => set({chunkDurationMs}),
   setCurrentChunkText: currentChunkText => set({currentChunkText}),
 }));
 

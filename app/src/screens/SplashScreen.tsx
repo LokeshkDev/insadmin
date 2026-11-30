@@ -73,7 +73,7 @@ const SplashScreen: React.FC<Props> = ({navigation}) => {
 
       await Promise.all([minDelay, bootstrap]);
       if (active) {
-        navigation.replace('Home');
+        navigation.replace('Entry');
       }
     };
 

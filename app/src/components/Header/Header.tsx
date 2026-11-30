@@ -122,9 +122,9 @@ const styles = StyleSheet.create({
   container: {
     height: 48,
     width: '100%',
-    backgroundColor: colors.headerBg,
+    backgroundColor: 'rgba(255, 255, 255, 0.86)',
     borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderBottomColor: 'rgba(11, 31, 58, 0.14)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

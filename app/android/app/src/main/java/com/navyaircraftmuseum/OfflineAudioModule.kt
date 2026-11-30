@@ -103,7 +103,16 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
                 }
               } catch (_: Exception) {
               }
-              emitEvent("offline-audio-start")
+              val rawDuration = try { mp.duration } catch (_: Exception) { 0 }
+              val adjustedDurationMs = if (rawDuration > 0 && targetSpeed > 0f) {
+                (rawDuration / targetSpeed).toInt()
+              } else {
+                0
+              }
+              val startMap = Arguments.createMap().apply {
+                putInt("durationMs", adjustedDurationMs)
+              }
+              emitEvent("offline-audio-start", startMap)
             }
           }
         }
@@ -171,7 +180,16 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
           if (!player.isPlaying) {
             player.start()
           }
-          emitEvent("offline-audio-start")
+          val remainingMs = try {
+            val rem = player.duration - player.currentPosition
+            if (rem > 0 && targetSpeed > 0f) (rem / targetSpeed).toInt() else 0
+          } catch (_: Exception) {
+            0
+          }
+          val startMap = Arguments.createMap().apply {
+            putInt("durationMs", remainingMs)
+          }
+          emitEvent("offline-audio-start", startMap)
           promise.resolve(true)
         } else if (player != null && !isPrepared) {
           promise.resolve(true)

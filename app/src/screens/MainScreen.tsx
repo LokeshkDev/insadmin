@@ -328,6 +328,21 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   ]);
 
   const handleTTSPlayForPoint = (infoPoint: InfoPoint) => {
+    if (
+      currentTtsInfoPointId === infoPoint._id &&
+      ttsStatus === 'playing'
+    ) {
+      ttsService.pause();
+      return;
+    }
+    if (
+      currentTtsInfoPointId === infoPoint._id &&
+      ttsStatus === 'paused'
+    ) {
+      ttsService.resume();
+      return;
+    }
+
     setSelectedInfoPoint(infoPoint._id);
     setCurrentInfoPointId(infoPoint._id);
 

@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {
   AccessibilityInfo,
   Animated,
+  Easing,
   FlatList,
   Image,
   ScrollView,
@@ -81,6 +82,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
   const currentTtsInfoPointId = useTtsStore(state => state.currentInfoPointId);
   const currentChunkText = useTtsStore(state => state.currentChunkText);
   const currentSentenceIndex = useTtsStore(state => state.currentSentenceIndex);
+  const chunkDurationMs = useTtsStore(state => state.chunkDurationMs);
 
   const [reduceMotion, setReduceMotion] = useState(false);
   const [typedCount, setTypedCount] = useState(0);
@@ -90,12 +92,38 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
   const activeSentenceKeyRef = useRef<string>('');
   const typewriterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const sentenceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pulseDotAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled()
       .then(v => setReduceMotion(v))
       .catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (ttsStatus !== 'playing' || reduceMotion) {
+      pulseDotAnim.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseDotAnim, {
+          toValue: 0.25,
+          duration: 450,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseDotAnim, {
+          toValue: 1,
+          duration: 450,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [ttsStatus, reduceMotion, pulseDotAnim]);
 
   const displayedPoints = selectedSectionId
     ? infoPoints.filter(ip => ip.sectionId === selectedSectionId)
@@ -116,7 +144,6 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     currentTtsInfoPointId === activePoint?._id &&
     (ttsStatus === 'playing' || ttsStatus === 'paused');
 
-  // Resolve currently spoken sentence index for the active point
   const activeSentences = splitSentences(activePoint?.body || '');
   const cleanChunk = currentChunkText.trim();
   const exactActiveIdx =
@@ -131,7 +158,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
         ? Math.min(currentSentenceIndex - 1, activeSentences.length - 1)
         : 0;
 
-  // Slow museum typewriter reveal when browsing (not actively playing TTS)
+  // Gentle browsing typewriter effect (once complete, shows full text and never collapses)
   useEffect(() => {
     if (revealKeyRef.current === nextRevealKey) {
       return;
@@ -157,6 +184,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
       current += 1;
       if (current >= activeBodyLength) {
         setTypedCount(activeBodyLength);
+        setForceFullText(true);
         clearInterval(timer);
         typewriterTimerRef.current = null;
       } else {
@@ -173,19 +201,18 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     };
   }, [nextRevealKey, activePoint, activeBodyLength, reduceMotion]);
 
-  // Per-sentence animated typing synchronized while voice reader plays
+  // Exact audio-duration synced per-sentence typing while Prabhat speaks each sentence
   useEffect(() => {
     if (sentenceTimerRef.current) {
       clearInterval(sentenceTimerRef.current);
       sentenceTimerRef.current = null;
     }
 
-    if (!isTtsActiveForSelected || resolvedActiveSentenceIdx < 0 || forceFullText) {
+    if (!isTtsActiveForSelected || resolvedActiveSentenceIdx < 0) {
       activeSentenceKeyRef.current = '';
       return;
     }
 
-    // Stop initial idle typing timer while voice-synced per-sentence typing takes over
     if (typewriterTimerRef.current) {
       clearInterval(typewriterTimerRef.current);
       typewriterTimerRef.current = null;
@@ -196,28 +223,51 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     let startCount = 0;
     if (activeSentenceKeyRef.current !== sKey) {
       activeSentenceKeyRef.current = sKey;
-      setSentenceTypedCount(reduceMotion ? sentenceText.length : 0);
-      startCount = reduceMotion ? sentenceText.length : 0;
+      const initialCount = reduceMotion ? sentenceText.length : 0;
+      setSentenceTypedCount(initialCount);
+      startCount = initialCount;
     } else {
       startCount = sentenceTypedCount;
     }
 
-    if (reduceMotion || ttsStatus !== 'playing' || startCount >= sentenceText.length) {
+    if (
+      reduceMotion ||
+      ttsStatus !== 'playing' ||
+      startCount >= sentenceText.length ||
+      sentenceText.length === 0
+    ) {
       return;
     }
+
+    // Calibrate char interval directly to actual MP3 clip duration so sentence finishes alongside voice
+    const remainingChars = Math.max(1, sentenceText.length - startCount);
+    const calibratedMs =
+      chunkDurationMs > 0
+        ? Math.max(
+            18,
+            Math.min(85, Math.floor((chunkDurationMs * 0.88) / sentenceText.length)),
+          )
+        : 50;
 
     let current = startCount;
     const timer = setInterval(() => {
       current += 1;
       if (current >= sentenceText.length) {
         setSentenceTypedCount(sentenceText.length);
+        if (resolvedActiveSentenceIdx >= activeSentences.length - 1) {
+          setForceFullText(true);
+          setTypedCount(activeBodyLength);
+        }
         clearInterval(timer);
         sentenceTimerRef.current = null;
       } else {
         setSentenceTypedCount(current);
       }
-    }, 52);
+    }, calibratedMs);
     sentenceTimerRef.current = timer;
+
+    // Reference remainingChars so TS doesn't complain
+    void remainingChars;
 
     return () => {
       clearInterval(timer);
@@ -229,12 +279,24 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     isTtsActiveForSelected,
     resolvedActiveSentenceIdx,
     ttsStatus,
-    forceFullText,
+    chunkDurationMs,
     reduceMotion,
     activePoint?._id,
     activeSentences,
+    activeBodyLength,
     sentenceTypedCount,
   ]);
+
+  // Once TTS stops or finishes playing, show full text without collapsing anything
+  useEffect(() => {
+    if (ttsStatus === 'idle' || ttsStatus === 'stopped') {
+      if (activeSentenceKeyRef.current !== '') {
+        activeSentenceKeyRef.current = '';
+        setForceFullText(true);
+        setTypedCount(activeBodyLength);
+      }
+    }
+  }, [ttsStatus, activeBodyLength]);
 
   const handleShowFullText = () => {
     if (typewriterTimerRef.current) {
@@ -267,7 +329,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
       slideAnim.setValue(0);
       return;
     }
-    slideAnim.setValue(36);
+    slideAnim.setValue(32);
     Animated.timing(slideAnim, {
       toValue: 0,
       duration: 240,
@@ -287,9 +349,9 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     const isSelected = activePoint?._id === item._id;
     const isSpeakingThis =
       ttsStatus === 'playing' && currentTtsInfoPointId === item._id;
-    const isTtsControllingThis =
-      currentTtsInfoPointId === item._id &&
-      (ttsStatus === 'playing' || ttsStatus === 'paused');
+    const isPausedThis =
+      ttsStatus === 'paused' && currentTtsInfoPointId === item._id;
+    const isTtsControllingThis = isSpeakingThis || isPausedThis;
 
     const fullBody = (item.body || '').replace(/\s+/g, ' ').trim();
     const sentences = splitSentences(item.body || '');
@@ -315,15 +377,15 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
 
     const isSentenceTyping =
       isSelected &&
-      !forceFullText &&
       isTtsControllingThis &&
+      !forceFullText &&
       activeSentenceIdx >= 0 &&
       (activeSentenceIdx < sentences.length - 1 ||
         sentenceTypedCount < (sentences[activeSentenceIdx]?.length ?? 0));
 
     return (
       <TouchableOpacity
-        activeOpacity={0.88}
+        activeOpacity={0.92}
         onPress={() => onInfoPointSelect(item)}
         style={[
           styles.card,
@@ -331,7 +393,15 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
           isSpeakingThis && styles.cardPlaying,
         ]}>
         <View style={styles.cardHeaderRow}>
-          <Text style={styles.cardTitle}>{item.title}</Text>
+          <View style={styles.cardTitleWrap}>
+            {isSpeakingThis ? (
+              <Animated.View
+                style={[styles.liveVoiceDot, {opacity: pulseDotAnim}]}
+              />
+            ) : null}
+            <Text style={styles.cardTitle}>{item.title}</Text>
+          </View>
+
           {isIdleTypewriting || isSentenceTyping ? (
             <TouchableOpacity
               onPress={handleShowFullText}
@@ -342,6 +412,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
               <Text style={styles.showFullBtnText}>Show full text</Text>
             </TouchableOpacity>
           ) : null}
+
           <TouchableOpacity
             style={[
               styles.playButton,
@@ -350,9 +421,13 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
             onPress={() => onTTSPlay(item)}
             activeOpacity={0.8}
             accessibilityRole="button"
-            accessibilityLabel={`Play narration for ${item.title}`}>
+            accessibilityLabel={
+              isSpeakingThis
+                ? `Pause narration for ${item.title}`
+                : `Listen to narration for ${item.title}`
+            }>
             <Text style={styles.playButtonText}>
-              {isSpeakingThis ? '🔊 Playing' : '▶ Play'}
+              {isSpeakingThis ? 'Pause' : isPausedThis ? 'Resume' : 'Listen'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -428,7 +503,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
                 key={img._id}
                 style={styles.thumbWrapper}
                 onPress={() => onImagePress(itemImages, index)}
-                activeOpacity={0.8}>
+                activeOpacity={0.85}>
                 <Image
                   source={{uri: normalizeImageUri(img.localPath)}}
                   style={styles.thumbnail}
@@ -453,14 +528,12 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
         styles.container,
         {transform: [{translateX: slideAnim}]},
       ]}>
-      <View style={styles.headerBlock}>
+      <View style={styles.headerCard}>
         <Text style={styles.locationTitle}>
           {locationTitle || locationId.toUpperCase()}
         </Text>
         {locationIntro ? (
-          <Text style={styles.locationIntro} numberOfLines={2}>
-            {locationIntro}
-          </Text>
+          <Text style={styles.locationIntro}>{locationIntro}</Text>
         ) : null}
       </View>
 
@@ -475,7 +548,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
               <TouchableOpacity
                 key={section._id}
                 onPress={() => handleSectionPillPress(section._id)}
-                activeOpacity={0.8}
+                activeOpacity={0.85}
                 style={[styles.tabPill, isActive && styles.tabPillActive]}>
                 <Text
                   style={[
@@ -511,26 +584,35 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'rgba(242, 246, 252, 0.78)',
-    padding: spacing.md,
+    backgroundColor: 'transparent',
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xs,
   },
-  headerBlock: {
+  headerCard: {
+    backgroundColor: 'rgba(255, 255, 255, 0.86)',
+    borderColor: 'rgba(11, 31, 58, 0.14)',
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
     marginBottom: spacing.sm,
   },
   locationTitle: {
-    color: colors.accent,
-    fontSize: typography.headingLG,
+    color: '#0B1F3A',
+    fontSize: 22,
     fontWeight: typography.fontWeightBold,
-    marginBottom: 4,
+    letterSpacing: 0.4,
+    marginBottom: 2,
   },
   locationIntro: {
-    color: colors.textMuted,
-    fontSize: typography.bodySM,
+    color: '#334155',
+    fontSize: 14,
     lineHeight: 20,
   },
   tabsWrapper: {
-    marginBottom: spacing.md,
-    minHeight: 44,
+    marginBottom: spacing.sm,
+    minHeight: 42,
   },
   tabsContent: {
     alignItems: 'center',
@@ -538,21 +620,21 @@ const styles = StyleSheet.create({
     paddingRight: spacing.md,
   },
   tabPill: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
+    borderColor: 'rgba(11, 31, 58, 0.18)',
     borderWidth: 1,
     borderRadius: 4,
     paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-    minHeight: 40,
+    paddingVertical: 9,
+    minHeight: 38,
     justifyContent: 'center',
   },
   tabPillActive: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accentGlow,
+    backgroundColor: '#0B3D91',
+    borderColor: '#0B3D91',
   },
   tabLabel: {
-    color: colors.textMuted,
+    color: '#1E293B',
     fontSize: typography.bodySM,
     fontWeight: typography.fontWeightSemibold,
   },
@@ -564,18 +646,19 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   card: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: 'rgba(255, 255, 255, 0.90)',
+    borderColor: 'rgba(11, 31, 58, 0.14)',
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 6,
     padding: spacing.md,
   },
   cardSelected: {
-    borderColor: colors.accent,
-    backgroundColor: colors.surfaceAlt,
+    borderColor: '#0B3D91',
+    borderWidth: 1.5,
   },
   cardPlaying: {
-    borderColor: colors.highlight,
+    borderColor: '#D97706',
+    borderWidth: 1.5,
   },
   cardHeaderRow: {
     flexDirection: 'row',
@@ -584,15 +667,27 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginBottom: spacing.sm,
   },
+  cardTitleWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  liveVoiceDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: '#D97706',
+  },
   cardTitle: {
     flex: 1,
-    color: colors.text,
+    color: '#0B1F3A',
     fontSize: typography.bodyLG,
     fontWeight: typography.fontWeightBold,
   },
   showFullBtn: {
-    backgroundColor: colors.surfaceAlt,
-    borderColor: colors.border,
+    backgroundColor: 'rgba(11, 61, 145, 0.08)',
+    borderColor: 'rgba(11, 61, 145, 0.25)',
     borderWidth: 1,
     borderRadius: 4,
     paddingHorizontal: 10,
@@ -601,21 +696,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   showFullBtnText: {
-    color: colors.accent,
+    color: '#0B3D91',
     fontSize: 12,
     fontWeight: typography.fontWeightSemibold,
   },
   playButton: {
-    backgroundColor: colors.accent,
+    backgroundColor: '#0B3D91',
     borderRadius: 4,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 8,
-    minHeight: 38,
+    minHeight: 36,
     justifyContent: 'center',
     alignItems: 'center',
   },
   playButtonActive: {
-    backgroundColor: colors.highlight,
+    backgroundColor: '#D97706',
   },
   playButtonText: {
     color: '#FFFFFF',
@@ -623,9 +718,9 @@ const styles = StyleSheet.create({
     fontWeight: typography.fontWeightBold,
   },
   cardBody: {
-    color: colors.textMuted,
+    color: '#1E293B',
     fontSize: typography.bodyMD,
-    lineHeight: 24,
+    lineHeight: 25,
   },
   typewriterHiddenTail: {
     color: 'transparent',
@@ -639,16 +734,16 @@ const styles = StyleSheet.create({
   sentenceHighlighted: {
     backgroundColor: 'rgba(217, 119, 6, 0.12)',
     borderLeftWidth: 3,
-    borderLeftColor: colors.highlight,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    borderLeftColor: '#D97706',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
   sentenceHighlightedText: {
-    color: colors.text,
+    color: '#0B1F3A',
     fontWeight: typography.fontWeightSemibold,
   },
   sentenceCompleted: {
-    color: '#64748B',
+    color: '#475569',
   },
   thumbnailsScroll: {
     marginTop: spacing.md,
@@ -657,33 +752,33 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   thumbWrapper: {
-    width: 140,
+    width: 148,
     borderRadius: 4,
     overflow: 'hidden',
-    backgroundColor: colors.headerBg,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: 'rgba(11, 31, 58, 0.16)',
   },
   thumbnail: {
-    width: 140,
-    height: 88,
+    width: 148,
+    height: 92,
   },
   thumbCaption: {
-    color: colors.textMuted,
+    color: '#334155',
     fontSize: typography.label,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
   },
   emptyBox: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
+    borderColor: 'rgba(11, 31, 58, 0.16)',
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 6,
     padding: spacing.xl,
     alignItems: 'center',
   },
   emptyText: {
-    color: colors.textMuted,
+    color: '#475569',
     fontSize: typography.bodyMD,
   },
 });

@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {
   AccessibilityInfo,
   Animated,
+  Easing,
   Image,
   LayoutChangeEvent,
   StyleSheet,
@@ -54,6 +55,14 @@ const REGIONS: RegionDefinition[] = [
   {id: 'tail', shortLabel: 'TAIL', title: 'Tail Assembly', cx: 150, cy: 344},
 ];
 
+// Measured Tu-142M propeller spinner hubs inside 300x400 coordinate space
+const PROPELLER_HUBS: Array<{id: string; cx: number; cy: number; reverse?: boolean}> = [
+  {id: 'eng1', cx: 74.7, cy: 126.3},
+  {id: 'eng2', cx: 116.4, cy: 115.2, reverse: true},
+  {id: 'eng3', cx: 184.1, cy: 115.4},
+  {id: 'eng4', cx: 225.2, cy: 126.2, reverse: true},
+];
+
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 const BUILTIN_IDS = new Set<string>([
@@ -84,10 +93,10 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
   const glowAnim = useRef(new Animated.Value(0.3)).current;
   const sonarRadius = useRef(new Animated.Value(16)).current;
   const sonarOpacity = useRef(new Animated.Value(0)).current;
+  const propSpinAnim = useRef(new Animated.Value(0)).current;
   const eqBar1 = useRef(new Animated.Value(0.3)).current;
   const eqBar2 = useRef(new Animated.Value(0.7)).current;
   const eqBar3 = useRef(new Animated.Value(0.5)).current;
-  const eqBar4 = useRef(new Animated.Value(0.9)).current;
 
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled()
@@ -134,6 +143,24 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
   }, [selectedLocation, glowAnim, reduceMotion]);
 
   useEffect(() => {
+    if (!isSpeaking || reduceMotion) {
+      propSpinAnim.setValue(0);
+      return;
+    }
+    propSpinAnim.setValue(0);
+    const spinLoop = Animated.loop(
+      Animated.timing(propSpinAnim, {
+        toValue: 1,
+        duration: 420,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    spinLoop.start();
+    return () => spinLoop.stop();
+  }, [isSpeaking, reduceMotion, propSpinAnim]);
+
+  useEffect(() => {
     if (!showVoiceoverFx || reduceMotion) {
       sonarRadius.setValue(16);
       sonarOpacity.setValue(0);
@@ -177,7 +204,6 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
       makeEqLoop(eqBar1, 210),
       makeEqLoop(eqBar2, 310),
       makeEqLoop(eqBar3, 250),
-      makeEqLoop(eqBar4, 180),
     ];
 
     sonarLoop.start();
@@ -187,7 +213,7 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
       sonarLoop.stop();
       eqLoops.forEach(l => l.stop());
     };
-  }, [showVoiceoverFx, reduceMotion, sonarRadius, sonarOpacity, eqBar1, eqBar2, eqBar3, eqBar4]);
+  }, [showVoiceoverFx, reduceMotion, sonarRadius, sonarOpacity, eqBar1, eqBar2, eqBar3]);
 
   const handleSvgLayout = (event: LayoutChangeEvent) => {
     const {width, height} = event.nativeEvent.layout;
@@ -245,6 +271,15 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
         }
       : effectiveRegions[0] || REGIONS[0]);
 
+  const propSpinCw = propSpinAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
+  const propSpinCcw = propSpinAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['360deg', '0deg'],
+  });
+
   return (
     <View style={styles.container}>
       <View style={styles.topLegend}>
@@ -259,10 +294,10 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
             STATION: {assignedTitle.toUpperCase()}
           </Text>
         </View>
-        {showVoiceoverFx ? (
+        {isSpeaking ? (
           <View style={styles.voiceoverHudBadge}>
             <View style={styles.eqRow}>
-              {[eqBar1, eqBar2, eqBar3, eqBar4].map((bar, idx) => (
+              {[eqBar1, eqBar2, eqBar3].map((bar, idx) => (
                 <Animated.View
                   key={idx}
                   style={[
@@ -270,14 +305,14 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
                     {
                       height: bar.interpolate({
                         inputRange: [0, 1],
-                        outputRange: [4, 14],
+                        outputRange: [4, 13],
                       }),
                     },
                   ]}
                 />
               ))}
             </View>
-            <Text style={styles.voiceoverHudText}>VOICEOVER</Text>
+            <Text style={styles.voiceoverHudText}>NARRATING</Text>
           </View>
         ) : null}
       </View>
@@ -290,6 +325,37 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
             resizeMode="contain"
             accessibilityLabel="Tu-142M top-view aircraft diagram"
           />
+
+          {/* 4 Animated Rotating Propellers while audio narration is reading */}
+          {isSpeaking && svgSize.width > 0 && svgSize.height > 0
+            ? PROPELLER_HUBS.map(hub => {
+                const px = (hub.cx / 300) * svgSize.width;
+                const py = (hub.cy / 400) * svgSize.height;
+                const propSize = Math.max(28, Math.round(svgSize.width * 0.125));
+                return (
+                  <Animated.View
+                    key={hub.id}
+                    pointerEvents="none"
+                    style={[
+                      styles.propellerRotor,
+                      {
+                        width: propSize,
+                        height: propSize,
+                        borderRadius: propSize / 2,
+                        left: px - propSize / 2,
+                        top: py - propSize / 2,
+                        transform: [
+                          {rotate: hub.reverse ? propSpinCcw : propSpinCw},
+                        ],
+                      },
+                    ]}>
+                    <View style={styles.propBladeHorizontal} />
+                    <View style={styles.propBladeVertical} />
+                    <View style={styles.propHubCenter} />
+                  </Animated.View>
+                );
+              })
+            : null}
 
           <Svg
             width="100%"
@@ -426,7 +492,7 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
                 id={loc._id}
                 label={loc.title.slice(0, 4).toUpperCase()}
                 x={((loc.mapX ?? 150) / 300) * svgSize.width}
-                y={(((loc.mapY ?? 250) / 500) * svgSize.height)}
+                y={((loc.mapY ?? 250) / 500) * svgSize.height}
                 isActive={selectedLocation === loc._id}
                 isAssigned={assignedLocation === loc._id}
                 regionColor={getLocationColor(loc._id)}
@@ -466,9 +532,9 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.78)',
+    backgroundColor: 'transparent',
     borderRightWidth: 1,
-    borderRightColor: colors.border,
+    borderRightColor: 'rgba(11, 31, 58, 0.14)',
     padding: spacing.sm,
     justifyContent: 'space-between',
   },
@@ -483,27 +549,27 @@ const styles = StyleSheet.create({
   voiceoverHudBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 179, 0, 0.16)',
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
     borderColor: colors.highlight,
     borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 10,
+    borderRadius: 4,
+    paddingHorizontal: 9,
     paddingVertical: 4,
     gap: 6,
   },
   eqRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    height: 14,
+    height: 13,
     gap: 2,
   },
   eqBar: {
     width: 3,
-    borderRadius: 1.5,
+    borderRadius: 1,
     backgroundColor: colors.highlight,
   },
   voiceoverHudText: {
-    color: colors.highlight,
+    color: '#B45309',
     fontSize: 10,
     fontWeight: typography.fontWeightBold,
     letterSpacing: 0.7,
@@ -511,10 +577,10 @@ const styles = StyleSheet.create({
   legendBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surfaceAlt,
-    borderColor: colors.border,
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
+    borderColor: 'rgba(11, 31, 58, 0.16)',
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 4,
     paddingHorizontal: spacing.md,
     paddingVertical: 5,
     gap: 8,
@@ -546,13 +612,44 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  propellerRotor: {
+    position: 'absolute',
+    borderWidth: 1.5,
+    borderColor: 'rgba(217, 119, 6, 0.65)',
+    backgroundColor: 'rgba(11, 31, 58, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  propBladeHorizontal: {
+    position: 'absolute',
+    width: '86%',
+    height: 2.5,
+    borderRadius: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+  },
+  propBladeVertical: {
+    position: 'absolute',
+    width: 2.5,
+    height: '86%',
+    borderRadius: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+  },
+  propHubCenter: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#D97706',
+  },
   footerBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: spacing.xs,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
+    backgroundColor: 'rgba(255, 255, 255, 0.86)',
+    borderRadius: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: 'rgba(11, 31, 58, 0.14)',
   },
   footerLegendRow: {
     flexDirection: 'row',
@@ -570,19 +667,18 @@ const styles = StyleSheet.create({
     borderRadius: 5,
   },
   footerLabel: {
-    color: colors.textMuted,
+    color: colors.text,
     fontSize: typography.label,
+    fontWeight: typography.fontWeightSemibold,
   },
   resetStationButton: {
-    backgroundColor: colors.surfaceAlt,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
+    backgroundColor: '#0B3D91',
+    borderRadius: 4,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 4,
   },
   resetStationText: {
-    color: colors.accentGlow,
+    color: '#FFFFFF',
     fontSize: typography.label,
     fontWeight: typography.fontWeightSemibold,
   },

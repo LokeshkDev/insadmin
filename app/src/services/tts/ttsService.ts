@@ -104,6 +104,8 @@ const OfflineAudioPlayer = NativeModules.OfflineAudioPlayer as
 
 const VOICE_CACHE_DIR = `${RNFS.DocumentDirectoryPath}/museum_voice`;
 const VOICE_CACHE_INDEX_PATH = `${VOICE_CACHE_DIR}/voice_index.json`;
+const VOICE_PROFILE_MARKER_PATH = `${VOICE_CACHE_DIR}/voice_profile.txt`;
+const CURRENT_VOICE_MARKER = 'en-IN-PrabhatNeural';
 
 function normalizeVoiceKey(text: string): string {
   return (text || '')
@@ -297,43 +299,30 @@ async function fetchAndCacheNeuralClip(text: string): Promise<string | null> {
   return null;
 }
 
-async function loadVoiceIndexFromDisk(): Promise<void> {
-  const nextIndex: Record<string, string> = {
-    ...(seedVoiceIndex as Record<string, string>),
-  };
+async function ensureFreshVoiceCacheProfile(): Promise<void> {
   try {
-    const hasCustomManifest = await RNFS.existsAssets(
-      OFFLINE_AUDIO_PATHS.manifestRelativeAsset,
-    ).catch(() => false);
-    if (hasCustomManifest) {
-      const rawManifest = await RNFS.readFileAssets(
-        OFFLINE_AUDIO_PATHS.manifestRelativeAsset,
-        'utf8',
-      );
-      const manifestData = JSON.parse(rawManifest) as {
-        entries?: VoiceManifestEntry[];
-        textMap?: Record<string, string>;
-      };
-      if (manifestData.textMap) {
-        for (const [k, v] of Object.entries(manifestData.textMap)) {
-          if (typeof v === 'string' && v.trim().length > 0) {
-            nextIndex[k] = v.startsWith('asset://') ? v : `asset://${v}`;
-          }
-        }
+    const hasMarker = await RNFS.exists(VOICE_PROFILE_MARKER_PATH).catch(() => false);
+    const existing = hasMarker
+      ? (await RNFS.readFile(VOICE_PROFILE_MARKER_PATH, 'utf8').catch(() => '')).trim()
+      : '';
+    if (existing !== CURRENT_VOICE_MARKER) {
+      if (await RNFS.exists(VOICE_CACHE_DIR).catch(() => false)) {
+        await RNFS.unlink(VOICE_CACHE_DIR).catch(() => undefined);
       }
-      if (Array.isArray(manifestData.entries)) {
-        for (const entry of manifestData.entries) {
-          if (entry.script && entry.narrationFile) {
-            nextIndex[entry.script] = entry.narrationFile.startsWith('asset://')
-              ? entry.narrationFile
-              : `asset://${entry.narrationFile}`;
-          }
-        }
-      }
+      await RNFS.mkdir(VOICE_CACHE_DIR);
+      await RNFS.writeFile(VOICE_PROFILE_MARKER_PATH, CURRENT_VOICE_MARKER, 'utf8');
     }
   } catch {
-    // Optional manifest
+    // Keep bundled seed clips working if filesystem write fails
   }
+}
+
+async function loadVoiceIndexFromDisk(): Promise<void> {
+  await ensureFreshVoiceCacheProfile();
+  const seedMap = seedVoiceIndex as Record<string, string>;
+  const nextIndex: Record<string, string> = {
+    ...seedMap,
+  };
   try {
     const exists = await RNFS.exists(VOICE_CACHE_INDEX_PATH);
     if (exists) {
@@ -343,8 +332,11 @@ async function loadVoiceIndexFromDisk(): Promise<void> {
         if (typeof v !== 'string' || v.trim().length === 0) {
           continue;
         }
+        // Never allow stale cached paths to shadow fresh bundled seed MP3s
+        if (seedMap[k]) {
+          continue;
+        }
         if (v.startsWith('asset://')) {
-          nextIndex[k] = v;
           continue;
         }
         const fileExists = await RNFS.exists(v).catch(() => false);
@@ -648,6 +640,7 @@ function speakCurrentChunk(generation: number) {
   const store = useTtsStore.getState();
   store.setCurrentText(chunk.text);
   store.setCurrentChunkText(chunk.text);
+  store.setChunkDurationMs(0);
   store.setStatus('playing');
   store.setSentenceProgress(chunkIndex + 1, chunkQueue.length, false, 0);
 
@@ -715,7 +708,7 @@ const handleNativeTtsStart = () => {
   useTtsStore.getState().setStatus('playing');
 };
 
-const handleOfflineAudioStart = () => {
+const handleOfflineAudioStart = (event?: Record<string, unknown>) => {
   if (activePlaybackMode === 'welcome_mp3') {
     useTtsStore.getState().setWelcomeStatus('playing', null);
     return;
@@ -724,7 +717,15 @@ const handleOfflineAudioStart = () => {
     return;
   }
   nativePaused = false;
-  useTtsStore.getState().setStatus('playing');
+  const durationMs =
+    typeof event?.durationMs === 'number' && event.durationMs > 0
+      ? event.durationMs
+      : 0;
+  const store = useTtsStore.getState();
+  if (durationMs > 0) {
+    store.setChunkDurationMs(durationMs);
+  }
+  store.setStatus('playing');
 };
 
 const handleTtsFinish = () => {
@@ -784,6 +785,7 @@ const handleTtsFinish = () => {
     }
     store.setStatus('idle');
     store.setCurrentChunkText('');
+    store.setChunkDurationMs(0);
     store.setSentenceProgress(chunkQueue.length, chunkQueue.length, false, 0);
     for (const listener of [...finishListeners]) {
       try {
@@ -1110,6 +1112,7 @@ export const ttsService = {
     store.setStatus('stopped');
     store.setCurrentText('');
     store.setCurrentChunkText('');
+    store.setChunkDurationMs(0);
     store.setSentenceProgress(0, 0, false, 0);
   },
 
@@ -1219,6 +1222,9 @@ export const ttsService = {
 
   async playWelcome(): Promise<boolean> {
     attachPlaybackListeners();
+    if (!initialized) {
+      await loadVoiceIndexFromDisk();
+    }
     const store = useTtsStore.getState();
 
     // Never overlap existing section narration or duplicate welcome playback
@@ -1229,39 +1235,41 @@ export const ttsService = {
     if (!OfflineAudioPlayer) {
       store.setWelcomeStatus(
         'unavailable',
-        `${APPROVED_VOICE_PROFILE.voiceId} audio player unavailable.`,
+        `${APPROVED_VOICE_PROFILE.displayName} audio player unavailable.`,
       );
       return false;
     }
 
-    const hasWelcomeAsset = await RNFS.existsAssets(
-      OFFLINE_AUDIO_PATHS.welcomeRelativeAsset,
-    ).catch(() => false);
-
-    if (!hasWelcomeAsset) {
-      store.setWelcomeStatus(
-        'unavailable',
-        `${APPROVED_VOICE_PROFILE.displayName} welcome audio unavailable on device.`,
-      );
-      return false;
+    clearPauseTimer();
+    try {
+      ttsNative.stop();
+    } catch {
+      // Ignore native TTS stop errors
     }
+
+    const candidates = [
+      OFFLINE_AUDIO_PATHS.welcomeSourceUri,
+      findVoiceClipForText('Welcome to I N S RAJALI.'),
+    ].filter((v): v is string => Boolean(v));
 
     activePlaybackMode = 'welcome_mp3';
     store.setWelcomeStatus('playing', null);
-    try {
-      await OfflineAudioPlayer.playSource(
-        OFFLINE_AUDIO_PATHS.welcomeSourceUri,
-        1.0,
-      );
-      return true;
-    } catch {
-      activePlaybackMode = 'offline_mp3';
-      store.setWelcomeStatus(
-        'unavailable',
-        `${APPROVED_VOICE_PROFILE.voiceId} welcome audio failed to play.`,
-      );
-      return false;
+
+    for (const source of candidates) {
+      try {
+        await OfflineAudioPlayer.playSource(source, 1.0);
+        return true;
+      } catch {
+        // Try next bundled welcome clip path
+      }
     }
+
+    activePlaybackMode = 'offline_mp3';
+    store.setWelcomeStatus(
+      'unavailable',
+      `${APPROVED_VOICE_PROFILE.displayName} welcome audio unavailable on device.`,
+    );
+    return false;
   },
 
   stopWelcome(): void {
