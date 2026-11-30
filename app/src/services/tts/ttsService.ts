@@ -1249,7 +1249,7 @@ export const ttsService = {
 
     const candidates = [
       OFFLINE_AUDIO_PATHS.welcomeSourceUri,
-      findVoiceClipForText('Welcome to I N S RAJAALI.'),
+      findVoiceClipForText('Welcome to I N S RAJALI.'),
     ].filter((v): v is string => Boolean(v));
 
     activePlaybackMode = 'welcome_mp3';
