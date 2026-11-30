@@ -8,7 +8,7 @@ import {
 import {StackScreenProps} from '@react-navigation/stack';
 import {VisitorStackParamList} from '../navigation/VisitorNavigator';
 import AircraftOutline from '../components/AircraftOutline/AircraftOutline';
-import NavalJetBackdrop from '../components/NavalJetBackdrop/NavalJetBackdrop';
+import ScreenBackground from '../components/ScreenBackground/ScreenBackground';
 import TTSControls from '../components/TTSControls/TTSControls';
 import {getGuidanceSteps, getLocationById} from '../services/db/realmQueries';
 import {ttsService} from '../services/tts/ttsService';
@@ -128,8 +128,7 @@ const GuidanceScreen: React.FC<Props> = ({navigation}) => {
   };
 
   return (
-    <View style={styles.container}>
-      <NavalJetBackdrop opacity={0.1} />
+    <ScreenBackground style={styles.container}>
       <View style={styles.topBar}>
         <TouchableOpacity
           style={styles.backButton}
@@ -255,14 +254,13 @@ const GuidanceScreen: React.FC<Props> = ({navigation}) => {
         canPrev={currentIndex > 0}
         canNext={currentIndex < steps.length - 1}
       />
-    </View>
+    </ScreenBackground>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
   },
   topBar: {
     height: 56,

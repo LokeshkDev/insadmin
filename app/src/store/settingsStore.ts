@@ -1,6 +1,7 @@
 import {create} from 'zustand';
 import {createJSONStorage, persist} from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {NARRATION_TIMING} from '../services/tts/narrationConfig';
 
 export interface SettingsState {
   assignedLocation: string;
@@ -37,7 +38,7 @@ const DEFAULT_SETTINGS = {
   lastSyncAt: null as string | null,
   adminPin: '202600',
   voiceoverEffectsEnabled: true,
-  sentencePauseMs: 1000,
+  sentencePauseMs: NARRATION_TIMING.fullStopPauseMs,
   idleTimeoutMinutes: 30,
   voicePreference: 'indian_female',
 };

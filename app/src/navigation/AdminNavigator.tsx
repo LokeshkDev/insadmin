@@ -1,7 +1,6 @@
 import React from 'react';
-import {View} from 'react-native';
-import {createStackNavigator} from '@react-navigation/stack';
-import NavalJetBackdrop from '../components/NavalJetBackdrop/NavalJetBackdrop';
+import {createStackNavigator, StackCardInterpolationProps} from '@react-navigation/stack';
+import ScreenBackground from '../components/ScreenBackground/ScreenBackground';
 import AdminDashboardScreen from '../screens/AdminDashboardScreen';
 import AdminLocationScreen from '../screens/AdminLocationScreen';
 import AdminSectionScreen from '../screens/AdminSectionScreen';
@@ -26,15 +25,33 @@ export type AdminStackParamList = {
 
 const Stack = createStackNavigator<AdminStackParamList>();
 
+const fadeSlideInterpolator = ({current}: StackCardInterpolationProps) => ({
+  cardStyle: {
+    opacity: current.progress,
+    transform: [
+      {
+        translateX: current.progress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [24, 0],
+        }),
+      },
+    ],
+  },
+});
+
 const AdminNavigator: React.FC = () => {
   return (
-    <View style={{flex: 1, backgroundColor: colors.background}}>
-      <NavalJetBackdrop opacity={0.1} />
+    <ScreenBackground>
       <Stack.Navigator
         initialRouteName="AdminDashboard"
         screenOptions={{
           headerShown: true,
           gestureEnabled: false,
+          cardStyleInterpolator: fadeSlideInterpolator,
+          transitionSpec: {
+            open: {animation: 'timing', config: {duration: 240}},
+            close: {animation: 'timing', config: {duration: 220}},
+          },
           headerStyle: {
             backgroundColor: colors.headerBg,
             borderBottomColor: colors.border,
@@ -91,7 +108,7 @@ const AdminNavigator: React.FC = () => {
         options={{title: 'Device Settings & Kiosk Info'}}
       />
       </Stack.Navigator>
-    </View>
+    </ScreenBackground>
   );
 };
 

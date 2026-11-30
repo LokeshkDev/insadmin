@@ -1,9 +1,12 @@
 import {create} from 'zustand';
 
 export type TtsStatus = 'idle' | 'playing' | 'paused' | 'stopped';
+export type WelcomeAudioStatus = 'idle' | 'playing' | 'unavailable';
 
 export interface TtsState {
   status: TtsStatus;
+  welcomeStatus: WelcomeAudioStatus;
+  audioUnavailableReason: string | null;
   currentText: string;
   currentInfoPointId: string | null;
   speechRate: number;
@@ -13,6 +16,8 @@ export interface TtsState {
   activePauseMs: number;
   currentChunkText: string;
   setStatus: (status: TtsStatus) => void;
+  setWelcomeStatus: (status: WelcomeAudioStatus, reason?: string | null) => void;
+  setAudioUnavailableReason: (reason: string | null) => void;
   setCurrentText: (text: string) => void;
   setCurrentInfoPointId: (infoPointId: string | null) => void;
   setSpeechRate: (rate: number) => void;
@@ -27,6 +32,8 @@ export interface TtsState {
 
 export const useTtsStore = create<TtsState>(set => ({
   status: 'idle',
+  welcomeStatus: 'idle',
+  audioUnavailableReason: null,
   currentText: '',
   currentInfoPointId: null,
   speechRate: 0.5,
@@ -36,6 +43,14 @@ export const useTtsStore = create<TtsState>(set => ({
   activePauseMs: 0,
   currentChunkText: '',
   setStatus: status => set({status}),
+  setWelcomeStatus: (welcomeStatus, reason = undefined) =>
+    set(state => ({
+      welcomeStatus,
+      audioUnavailableReason:
+        reason === undefined ? state.audioUnavailableReason : reason,
+    })),
+  setAudioUnavailableReason: audioUnavailableReason =>
+    set({audioUnavailableReason}),
   setCurrentText: currentText => set({currentText}),
   setCurrentInfoPointId: currentInfoPointId => set({currentInfoPointId}),
   setSpeechRate: speechRate => set({speechRate}),

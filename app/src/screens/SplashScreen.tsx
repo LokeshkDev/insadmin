@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, StyleSheet, Text, View} from 'react-native';
 import {StackScreenProps} from '@react-navigation/stack';
 import {VisitorStackParamList} from '../navigation/VisitorNavigator';
-import NavalJetBackdrop from '../components/NavalJetBackdrop/NavalJetBackdrop';
+import ScreenBackground from '../components/ScreenBackground/ScreenBackground';
 import NavyRajaliLogo from '../components/NavyRajaliLogo/NavyRajaliLogo';
 import {openRealm} from '../services/db/realmConfig';
 import {getDeviceConfig, seedInitialData} from '../services/db/realmQueries';
@@ -85,8 +85,7 @@ const SplashScreen: React.FC<Props> = ({navigation}) => {
   }, [navigation]);
 
   return (
-    <View style={styles.container}>
-      <NavalJetBackdrop opacity={0.1} />
+    <ScreenBackground style={styles.container}>
       <View style={styles.centerBox}>
         <NavyRajaliLogo size="large" />
         <View style={styles.divider} />
@@ -95,14 +94,13 @@ const SplashScreen: React.FC<Props> = ({navigation}) => {
           <Text style={styles.loadingText}>{statusMessage}</Text>
         </View>
       </View>
-    </View>
+    </ScreenBackground>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.xl,

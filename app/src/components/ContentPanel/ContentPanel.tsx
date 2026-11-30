@@ -1,5 +1,6 @@
-import React, {useEffect, useRef} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
+  AccessibilityInfo,
   Animated,
   FlatList,
   Image,
@@ -76,6 +77,106 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     time: 0,
   });
 
+  const ttsStatus = useTtsStore(state => state.status);
+  const currentTtsInfoPointId = useTtsStore(state => state.currentInfoPointId);
+  const currentChunkText = useTtsStore(state => state.currentChunkText);
+  const currentSentenceIndex = useTtsStore(state => state.currentSentenceIndex);
+
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [typedCount, setTypedCount] = useState(0);
+  const [forceFullText, setForceFullText] = useState(false);
+  const revealKeyRef = useRef<string>('');
+  const typewriterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(v => setReduceMotion(v))
+      .catch(() => undefined);
+  }, []);
+
+  const displayedPoints = selectedSectionId
+    ? infoPoints.filter(ip => ip.sectionId === selectedSectionId)
+    : infoPoints;
+
+  const activePoint =
+    displayedPoints.find(ip => ip._id === selectedInfoPointId) ||
+    displayedPoints[0] ||
+    null;
+
+  const activeBodyLength = (activePoint?.body || '').trim().length;
+  const nextRevealKey = activePoint
+    ? `${locationId}|${selectedSectionId || ''}|${activePoint._id}|${activeBodyLength}`
+    : '';
+
+  // Smooth typewriter reveal for the active info point, never restarting on minor redraws
+  useEffect(() => {
+    if (revealKeyRef.current === nextRevealKey) {
+      return;
+    }
+    revealKeyRef.current = nextRevealKey;
+
+    if (typewriterTimerRef.current) {
+      clearInterval(typewriterTimerRef.current);
+      typewriterTimerRef.current = null;
+    }
+
+    if (!activePoint || activeBodyLength === 0 || reduceMotion) {
+      setTypedCount(activeBodyLength);
+      setForceFullText(true);
+      return;
+    }
+
+    setForceFullText(false);
+    setTypedCount(0);
+
+    let current = 0;
+    const stepChars = 2;
+    const timer = setInterval(() => {
+      current += stepChars;
+      if (current >= activeBodyLength) {
+        setTypedCount(activeBodyLength);
+        clearInterval(timer);
+        typewriterTimerRef.current = null;
+      } else {
+        setTypedCount(current);
+      }
+    }, 20);
+    typewriterTimerRef.current = timer;
+
+    return () => {
+      clearInterval(timer);
+      if (typewriterTimerRef.current === timer) {
+        typewriterTimerRef.current = null;
+      }
+    };
+  }, [nextRevealKey, activePoint, activeBodyLength, reduceMotion]);
+
+  // If audio narration is active on this point, immediately ensure full text is visible
+  useEffect(() => {
+    if (
+      ttsStatus === 'playing' &&
+      activePoint &&
+      currentTtsInfoPointId === activePoint._id &&
+      !forceFullText
+    ) {
+      if (typewriterTimerRef.current) {
+        clearInterval(typewriterTimerRef.current);
+        typewriterTimerRef.current = null;
+      }
+      setTypedCount(activeBodyLength);
+      setForceFullText(true);
+    }
+  }, [ttsStatus, activePoint, currentTtsInfoPointId, forceFullText, activeBodyLength]);
+
+  const handleShowFullText = () => {
+    if (typewriterTimerRef.current) {
+      clearInterval(typewriterTimerRef.current);
+      typewriterTimerRef.current = null;
+    }
+    setTypedCount(activeBodyLength);
+    setForceFullText(true);
+  };
+
   const handleSectionPillPress = (sectionId: string) => {
     const now = Date.now();
     const isDouble =
@@ -88,19 +189,19 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
       onSectionDoublePress(sectionId);
     }
   };
-  const ttsStatus = useTtsStore(state => state.status);
-  const currentTtsInfoPointId = useTtsStore(state => state.currentInfoPointId);
-  const currentChunkText = useTtsStore(state => state.currentChunkText);
-  const currentSentenceIndex = useTtsStore(state => state.currentSentenceIndex);
 
   useEffect(() => {
-    slideAnim.setValue(50);
+    if (reduceMotion) {
+      slideAnim.setValue(0);
+      return;
+    }
+    slideAnim.setValue(36);
     Animated.timing(slideAnim, {
       toValue: 0,
-      duration: 280,
+      duration: 240,
       useNativeDriver: true,
     }).start();
-  }, [locationId, slideAnim]);
+  }, [locationId, slideAnim, reduceMotion]);
 
   const getImagesForInfoPoint = (infoPointId: string): ImageItem[] => {
     if (Array.isArray(images)) {
@@ -109,15 +210,33 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     return images[infoPointId] ?? [];
   };
 
-  const displayedPoints = selectedSectionId
-    ? infoPoints.filter(ip => ip.sectionId === selectedSectionId)
-    : infoPoints;
-
   const renderInfoPoint = ({item}: {item: InfoPoint}) => {
     const itemImages = getImagesForInfoPoint(item._id);
-    const isSelected = selectedInfoPointId === item._id;
+    const isSelected = activePoint?._id === item._id;
     const isSpeakingThis =
       ttsStatus === 'playing' && currentTtsInfoPointId === item._id;
+
+    const fullBody = (item.body || '').replace(/\s+/g, ' ').trim();
+    const isTypewritingThis =
+      isSelected &&
+      !forceFullText &&
+      !isSpeakingThis &&
+      typedCount < fullBody.length;
+
+    const sentences = splitSentences(item.body || '');
+    const isSpeakingActive = isSpeakingThis && sentences.length > 0;
+    const cleanChunk = currentChunkText.trim();
+    const exactIdx =
+      isSpeakingActive && cleanChunk.length > 0
+        ? sentences.findIndex(s => s.trim() === cleanChunk)
+        : -1;
+    const activeSentenceIdx = !isSpeakingActive
+      ? -1
+      : exactIdx >= 0
+        ? exactIdx
+        : currentSentenceIndex > 0
+          ? Math.min(currentSentenceIndex - 1, sentences.length - 1)
+          : -1;
 
     return (
       <TouchableOpacity
@@ -130,6 +249,16 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
         ]}>
         <View style={styles.cardHeaderRow}>
           <Text style={styles.cardTitle}>{item.title}</Text>
+          {isTypewritingThis ? (
+            <TouchableOpacity
+              onPress={handleShowFullText}
+              style={styles.showFullBtn}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Show full text immediately">
+              <Text style={styles.showFullBtnText}>Show full text</Text>
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity
             style={[
               styles.playButton,
@@ -145,47 +274,38 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
           </TouchableOpacity>
         </View>
 
-        {(() => {
-          const sentences = splitSentences(item.body || '');
-          const isSpeakingActive = isSpeakingThis && sentences.length > 0;
-          const cleanChunk = currentChunkText.trim();
-          const exactIdx = isSpeakingActive && cleanChunk.length > 0
-            ? sentences.findIndex(s => s.trim() === cleanChunk)
-            : -1;
-          const activeSentenceIdx = !isSpeakingActive
-            ? -1
-            : exactIdx >= 0
-              ? exactIdx
-              : currentSentenceIndex > 0
-                ? Math.min(currentSentenceIndex - 1, sentences.length - 1)
-                : -1;
-
-          return (
-            <View style={styles.sentencesWrap}>
-              {sentences.map((sentence, idx) => {
-                const isHighlighted = activeSentenceIdx === idx;
-                const isMuted = activeSentenceIdx >= 0 && !isHighlighted;
-                return (
-                  <View
-                    key={idx}
+        {isTypewritingThis ? (
+          <Text style={styles.cardBody}>
+            {fullBody.slice(0, typedCount)}
+            <Text style={styles.typewriterHiddenTail}>
+              {fullBody.slice(typedCount)}
+            </Text>
+          </Text>
+        ) : (
+          <View style={styles.sentencesWrap}>
+            {sentences.map((sentence, idx) => {
+              const isHighlighted = activeSentenceIdx === idx;
+              const isMuted = activeSentenceIdx >= 0 && !isHighlighted;
+              return (
+                <View
+                  key={idx}
+                  style={[
+                    styles.sentenceRow,
+                    isHighlighted && styles.sentenceHighlighted,
+                  ]}>
+                  <Text
                     style={[
-                      styles.sentenceRow,
-                      isHighlighted && styles.sentenceHighlighted,
+                      styles.cardBody,
+                      isHighlighted && styles.sentenceHighlightedText,
+                      isMuted && styles.sentenceMuted,
                     ]}>
-                    <Text
-                      style={[
-                        styles.cardBody,
-                        isHighlighted && styles.sentenceHighlightedText,
-                        isMuted && styles.sentenceMuted,
-                      ]}>
-                      {sentence}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-          );
-        })()}
+                    {sentence}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        )}
 
         {itemImages.length > 0 ? (
           <ScrollView
@@ -281,7 +401,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'rgba(242, 246, 252, 0.72)',
+    backgroundColor: 'rgba(242, 246, 252, 0.78)',
     padding: spacing.md,
   },
   headerBlock: {
@@ -311,7 +431,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderColor: colors.border,
     borderWidth: 1,
-    borderRadius: 20,
+    borderRadius: 4,
     paddingHorizontal: spacing.md,
     paddingVertical: 10,
     minHeight: 40,
@@ -337,7 +457,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderColor: colors.border,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 8,
     padding: spacing.md,
   },
   cardSelected: {
@@ -360,9 +480,24 @@ const styles = StyleSheet.create({
     fontSize: typography.bodyLG,
     fontWeight: typography.fontWeightBold,
   },
+  showFullBtn: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    minHeight: 34,
+    justifyContent: 'center',
+  },
+  showFullBtnText: {
+    color: colors.accent,
+    fontSize: 12,
+    fontWeight: typography.fontWeightSemibold,
+  },
   playButton: {
     backgroundColor: colors.accent,
-    borderRadius: 18,
+    borderRadius: 4,
     paddingHorizontal: 14,
     paddingVertical: 8,
     minHeight: 38,
@@ -381,6 +516,9 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: typography.bodyMD,
     lineHeight: 24,
+  },
+  typewriterHiddenTail: {
+    color: 'transparent',
   },
   sentencesWrap: {
     gap: 4,
@@ -410,7 +548,7 @@ const styles = StyleSheet.create({
   },
   thumbWrapper: {
     width: 140,
-    borderRadius: 8,
+    borderRadius: 4,
     overflow: 'hidden',
     backgroundColor: colors.headerBg,
     borderWidth: 1,
@@ -430,7 +568,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderColor: colors.border,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 8,
     padding: spacing.xl,
     alignItems: 'center',
   },

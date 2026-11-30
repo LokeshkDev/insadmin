@@ -1,7 +1,11 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
   Image,
   Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -50,6 +54,15 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   onStopAudio,
 }) => {
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
+  const scaleAnim = useRef(new Animated.Value(0.94)).current;
+  const opacityAnim = useRef(new Animated.Value(0)).current;
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(v => setReduceMotion(v))
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (visible) {
@@ -58,8 +71,50 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
         Math.min(initialIndex, Math.max(0, images.length - 1)),
       );
       setCurrentIndex(clamped);
+      if (reduceMotion) {
+        opacityAnim.setValue(1);
+        scaleAnim.setValue(1);
+      } else {
+        opacityAnim.setValue(0);
+        scaleAnim.setValue(0.94);
+        Animated.parallel([
+          Animated.timing(opacityAnim, {
+            toValue: 1,
+            duration: 220,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.timing(scaleAnim, {
+            toValue: 1,
+            duration: 240,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+        ]).start();
+      }
     }
-  }, [visible, initialIndex, images.length]);
+  }, [visible, initialIndex, images.length, opacityAnim, scaleAnim, reduceMotion]);
+
+  const handleAnimatedClose = () => {
+    if (reduceMotion) {
+      onClose();
+      return;
+    }
+    Animated.parallel([
+      Animated.timing(opacityAnim, {
+        toValue: 0,
+        duration: 170,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(scaleAnim, {
+        toValue: 0.94,
+        duration: 170,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start(() => onClose());
+  };
 
   const currentImage = images[currentIndex];
   const hasPrev = currentIndex > 0;
@@ -69,11 +124,22 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
     <Modal
       visible={visible}
       transparent={true}
-      animationType="fade"
+      animationType="none"
       supportedOrientations={['landscape']}
       statusBarTranslucent={true}
-      onRequestClose={onClose}>
-      <View style={styles.overlay}>
+      onRequestClose={handleAnimatedClose}>
+      <Animated.View style={[styles.overlay, {opacity: opacityAnim}]}>
+        {/* Tap-outside backdrop */}
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={handleAnimatedClose}
+          accessibilityLabel="Close image lightbox"
+        />
+        <Animated.View
+          style={[
+            styles.modalInner,
+            {transform: [{scale: scaleAnim}]},
+          ]}>
         <View style={styles.topBar}>
           <View style={styles.titleRow}>
             {title ? (
@@ -114,7 +180,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
               </TouchableOpacity>
             ) : null}
             <TouchableOpacity
-              onPress={onClose}
+              onPress={handleAnimatedClose}
               style={styles.closeButton}
               activeOpacity={0.75}
               accessibilityRole="button"
@@ -202,7 +268,8 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
             ) : null}
           </View>
         </View>
-      </View>
+        </Animated.View>
+      </Animated.View>
     </Modal>
   );
 };
@@ -210,9 +277,12 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(11, 24, 48, 0.94)',
-    justifyContent: 'space-between',
+    backgroundColor: 'rgba(11, 24, 48, 0.92)',
     padding: spacing.lg,
+  },
+  modalInner: {
+    flex: 1,
+    justifyContent: 'space-between',
   },
   topBar: {
     flexDirection: 'row',

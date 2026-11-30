@@ -11,7 +11,7 @@ import {colors} from '../../theme/colors';
 import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
 
-const RAJALI_CREST = require('../../assets/ins-rajali.png');
+const RAJALI_CREST = require('../../assets/crest_312.png');
 
 export interface HeaderProps {
   locationTitle: string;

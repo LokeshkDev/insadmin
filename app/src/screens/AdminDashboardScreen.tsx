@@ -12,7 +12,6 @@ import {
   StackScreenProps,
 } from '@react-navigation/stack';
 import {AdminStackParamList} from '../navigation/AdminNavigator';
-import NavalJetBackdrop from '../components/NavalJetBackdrop/NavalJetBackdrop';
 import {
   RootStackParamList,
   useAdminAuth,
@@ -160,7 +159,6 @@ const AdminDashboardScreen: React.FC<Props> = ({navigation}) => {
 
   return (
     <View style={styles.container}>
-      <NavalJetBackdrop opacity={0.1} />
       <View style={styles.header}>
         <Text style={styles.headerTitle}>⚓ INS RAJALI · ADMIN PANEL</Text>
         <View style={styles.headerRight}>
@@ -209,7 +207,6 @@ const AdminDashboardScreen: React.FC<Props> = ({navigation}) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
   },
   header: {
     height: 60,

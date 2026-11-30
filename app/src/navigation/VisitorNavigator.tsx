@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   createStackNavigator,
+  StackCardInterpolationProps,
   StackScreenProps,
 } from '@react-navigation/stack';
 import SplashScreen from '../screens/SplashScreen';
@@ -17,12 +18,26 @@ import {colors} from '../theme/colors';
 export type VisitorStackParamList = {
   Splash: undefined;
   Home: undefined;
-  Main: {locationId?: string} | undefined;
+  Main: {locationId?: string; sectionId?: string} | undefined;
   Guidance: undefined;
   ImageViewer: {images: ImageViewerItem[]; initialIndex?: number};
   Language: undefined;
   AdminLogin: undefined;
 };
+
+const fadeSlideInterpolator = ({current}: StackCardInterpolationProps) => ({
+  cardStyle: {
+    opacity: current.progress,
+    transform: [
+      {
+        translateX: current.progress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [28, 0],
+        }),
+      },
+    ],
+  },
+});
 
 const Stack = createStackNavigator<VisitorStackParamList>();
 
@@ -56,6 +71,11 @@ const VisitorNavigator: React.FC = () => {
         headerShown: false,
         gestureEnabled: false,
         cardStyle: {backgroundColor: colors.background},
+        cardStyleInterpolator: fadeSlideInterpolator,
+        transitionSpec: {
+          open: {animation: 'timing', config: {duration: 240}},
+          close: {animation: 'timing', config: {duration: 220}},
+        },
       }}>
       <Stack.Screen name="Splash" component={SplashScreen} />
       <Stack.Screen name="Home" component={HomeScreen} />

@@ -14,7 +14,7 @@ import {
   StackScreenProps,
 } from '@react-navigation/stack';
 import {VisitorStackParamList} from '../navigation/VisitorNavigator';
-import NavalJetBackdrop from '../components/NavalJetBackdrop/NavalJetBackdrop';
+import ScreenBackground from '../components/ScreenBackground/ScreenBackground';
 import {
   RootStackParamList,
   useAdminAuth,
@@ -160,8 +160,7 @@ const AdminLoginScreen: React.FC<Props> = ({navigation}) => {
   const isLocked = lockoutRemaining > 0;
 
   return (
-    <View style={styles.container}>
-      <NavalJetBackdrop opacity={0.1} />
+    <ScreenBackground style={styles.container}>
       <TouchableOpacity
         style={styles.backBtn}
         onPress={() => navigation.goBack()}
@@ -290,14 +289,13 @@ const AdminLoginScreen: React.FC<Props> = ({navigation}) => {
           )}
         </TouchableOpacity>
       </View>
-    </View>
+    </ScreenBackground>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.lg,

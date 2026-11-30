@@ -4,7 +4,7 @@ import {useFocusEffect} from '@react-navigation/native';
 import {StackScreenProps} from '@react-navigation/stack';
 import {VisitorStackParamList} from '../navigation/VisitorNavigator';
 import Header from '../components/Header/Header';
-import NavalJetBackdrop from '../components/NavalJetBackdrop/NavalJetBackdrop';
+import ScreenBackground from '../components/ScreenBackground/ScreenBackground';
 import AircraftOutline from '../components/AircraftOutline/AircraftOutline';
 import ContentPanel from '../components/ContentPanel/ContentPanel';
 import TTSControls from '../components/TTSControls/TTSControls';
@@ -28,6 +28,7 @@ type Props = StackScreenProps<VisitorStackParamList, 'Main'>;
 
 const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const initialLocationParam = route.params?.locationId;
+  const initialSectionParam = route.params?.sectionId;
   const assignedLocation = useSettingsStore(state => state.assignedLocation);
   const language = useSettingsStore(state => state.language);
 
@@ -76,14 +77,17 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   autoOpenedByTtsRef.current = viewerAutoOpenedByTts;
 
   const loadContentForLocation = useCallback(
-    (locId: string, lang: string) => {
+    (locId: string, lang: string, preferredSectionId?: string) => {
       const loaded = contentService.loadLocationContent(locId, lang);
       setSections(loaded.sections);
       setInfoPoints(loaded.infoPoints);
       setImagesByInfoPoint(loaded.imagesByInfoPoint);
 
       if (loaded.sections.length > 0) {
-        const firstSectionId = loaded.sections[0]._id;
+        const matched = preferredSectionId
+          ? loaded.sections.find(s => s._id === preferredSectionId)
+          : undefined;
+        const firstSectionId = matched ? matched._id : loaded.sections[0]._id;
         setSelectedSection(firstSectionId);
         const firstPoint = loaded.infoPointsBySection[firstSectionId]?.[0];
         if (firstPoint) {
@@ -119,7 +123,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       const startLoc =
         initialLocationParam || assignedLocation || allLocs[0]?._id || 'cockpit';
       setSelectedLocation(startLoc);
-      loadContentForLocation(startLoc, language);
+      loadContentForLocation(startLoc, language, initialSectionParam);
     };
 
     init();
@@ -139,6 +143,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   }, [
     assignedLocation,
     initialLocationParam,
+    initialSectionParam,
     language,
     loadContentForLocation,
     setLocations,
@@ -197,13 +202,16 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
           contentState.setInfoPoints(loaded.infoPoints);
           contentState.setImagesByInfoPoint(loaded.imagesByInfoPoint);
           const nextSectionId =
-            loaded.sections.length > 0 &&
-            (!contentState.selectedSectionId ||
-              !loaded.sections.some(
-                s => s._id === contentState.selectedSectionId,
-              ))
-              ? loaded.sections[0]._id
-              : contentState.selectedSectionId;
+            initialSectionParam &&
+            loaded.sections.some(s => s._id === initialSectionParam)
+              ? initialSectionParam
+              : loaded.sections.length > 0 &&
+                  (!contentState.selectedSectionId ||
+                    !loaded.sections.some(
+                      s => s._id === contentState.selectedSectionId,
+                    ))
+                ? loaded.sections[0]._id
+                : contentState.selectedSectionId;
 
           if (nextSectionId !== contentState.selectedSectionId) {
             contentState.setSelectedSection(nextSectionId);
@@ -227,7 +235,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       return () => {
         active = false;
       };
-    }, [initialLocationParam]),
+    }, [initialLocationParam, initialSectionParam]),
   );
 
   const handleLocationPress = (locationId: string) => {
@@ -502,8 +510,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const currentLocation = locations.find(l => l._id === selectedLocationId);
 
   return (
-    <View style={styles.container}>
-      <NavalJetBackdrop opacity={0.12} />
+    <ScreenBackground style={styles.container}>
       <Header
         locationTitle={currentLocation?.title || 'Aircraft Station'}
         onHomePress={() => {
@@ -572,14 +579,13 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
           setAutoLinkedImageOpen(false);
         }}
       />
-    </View>
+    </ScreenBackground>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
   },
   splitRow: {
     flex: 1,

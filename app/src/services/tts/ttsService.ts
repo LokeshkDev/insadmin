@@ -4,6 +4,13 @@ import Tts from 'react-native-tts';
 import seedVoiceIndex from '../../assets/seed_voice_index.json';
 import {useSettingsStore} from '../../store/settingsStore';
 import {useTtsStore} from '../../store/ttsStore';
+import {
+  APPROVED_VOICE_PROFILE,
+  DilipManifestEntry,
+  NARRATION_TIMING,
+  OFFLINE_AUDIO_PATHS,
+  resolvePunctuationPauseMs,
+} from './narrationConfig';
 
 type TtsEventName =
   | 'tts-start'
@@ -295,6 +302,39 @@ async function loadVoiceIndexFromDisk(): Promise<void> {
     ...(seedVoiceIndex as Record<string, string>),
   };
   try {
+    const hasDilipManifest = await RNFS.existsAssets(
+      OFFLINE_AUDIO_PATHS.manifestRelativeAsset,
+    ).catch(() => false);
+    if (hasDilipManifest) {
+      const rawManifest = await RNFS.readFileAssets(
+        OFFLINE_AUDIO_PATHS.manifestRelativeAsset,
+        'utf8',
+      );
+      const manifestData = JSON.parse(rawManifest) as {
+        entries?: DilipManifestEntry[];
+        textMap?: Record<string, string>;
+      };
+      if (manifestData.textMap) {
+        for (const [k, v] of Object.entries(manifestData.textMap)) {
+          if (typeof v === 'string' && v.trim().length > 0) {
+            nextIndex[k] = v.startsWith('asset://') ? v : `asset://${v}`;
+          }
+        }
+      }
+      if (Array.isArray(manifestData.entries)) {
+        for (const entry of manifestData.entries) {
+          if (entry.script && entry.narrationFile) {
+            nextIndex[entry.script] = entry.narrationFile.startsWith('asset://')
+              ? entry.narrationFile
+              : `asset://${entry.narrationFile}`;
+          }
+        }
+      }
+    }
+  } catch {
+    // Manifest optional until paid Dilip export bundle is added
+  }
+  try {
     const exists = await RNFS.exists(VOICE_CACHE_INDEX_PATH);
     if (exists) {
       const raw = await RNFS.readFile(VOICE_CACHE_INDEX_PATH, 'utf8');
@@ -326,7 +366,7 @@ let activeVoiceLabel = 'Neerja Expressive · Indian Lady (en-IN Offline)';
 
 let initialized = false;
 let nativePaused = false;
-let activePlaybackMode: 'offline_mp3' | 'native' = 'native';
+let activePlaybackMode: 'offline_mp3' | 'native' | 'welcome_mp3' = 'native';
 let finishListeners: Array<() => void> = [];
 let offlineAudioSubs: Array<{remove: () => void}> = [];
 let eventSubscriptions: Array<{
@@ -625,7 +665,18 @@ function speakCurrentChunk(generation: number) {
     );
     const clipSource = findVoiceClipForText(chunk.text);
     if (clipSource && OfflineAudioPlayer) {
+      store.setAudioUnavailableReason(null);
       playOfflineClipOrFallback(clipSource, chunk.text, generation, speedRate);
+      return;
+    }
+
+    if (NARRATION_TIMING.offlineOnlyVisitorPlayback) {
+      // Strictly offline during visitor sessions; do not perform network TTS or substitute voice
+      store.setAudioUnavailableReason(
+        `Offline audio clip unavailable for this segment (${APPROVED_VOICE_PROFILE.voiceId} offline bundle).`,
+      );
+      activePlaybackMode = 'offline_mp3';
+      handleTtsFinish();
       return;
     }
 
@@ -672,6 +723,10 @@ const handleNativeTtsStart = () => {
 };
 
 const handleOfflineAudioStart = () => {
+  if (activePlaybackMode === 'welcome_mp3') {
+    useTtsStore.getState().setWelcomeStatus('playing', null);
+    return;
+  }
   if (activePlaybackMode !== 'offline_mp3') {
     return;
   }
@@ -690,10 +745,14 @@ const handleTtsFinish = () => {
 
   const currentChunk = chunkQueue[chunkIndex];
   const hasNext = chunkIndex + 1 < chunkQueue.length;
-  const defaultPauseMs = Math.max(
-    0,
-    useSettingsStore.getState().sentencePauseMs ?? 1000,
-  );
+  const configuredFullStop = useSettingsStore.getState().sentencePauseMs;
+  const effectiveFullStopMs =
+    typeof configuredFullStop === 'number' && configuredFullStop >= 0
+      ? configuredFullStop
+      : NARRATION_TIMING.fullStopPauseMs;
+  const defaultPauseMs = currentChunk
+    ? resolvePunctuationPauseMs(currentChunk.text, effectiveFullStopMs)
+    : effectiveFullStopMs;
   const pauseMs =
     currentChunk?.explicitPauseMs !== null &&
     currentChunk?.explicitPauseMs !== undefined
@@ -762,6 +821,11 @@ const handleNativeTtsFinish = () => {
 };
 
 const handleOfflineAudioFinish = () => {
+  if (activePlaybackMode === 'welcome_mp3') {
+    activePlaybackMode = 'offline_mp3';
+    useTtsStore.getState().setWelcomeStatus('idle');
+    return;
+  }
   if (activePlaybackMode !== 'offline_mp3') {
     return;
   }
@@ -786,6 +850,16 @@ const handleTtsError = () => {
 };
 
 const handleOfflineAudioError = () => {
+  if (activePlaybackMode === 'welcome_mp3') {
+    activePlaybackMode = 'offline_mp3';
+    useTtsStore
+      .getState()
+      .setWelcomeStatus(
+        'unavailable',
+        `Welcome audio (${APPROVED_VOICE_PROFILE.voiceId}) unavailable on device.`,
+      );
+    return;
+  }
   if (activePlaybackMode !== 'offline_mp3') {
     return;
   }
@@ -904,6 +978,8 @@ export const ttsService = {
       return;
     }
 
+    // Never overlap homepage welcome voice-over with section narration
+    useTtsStore.getState().setWelcomeStatus('idle');
     attachPlaybackListeners();
     if (!initialized) {
       loadVoiceIndexFromDisk().catch(() => undefined);
@@ -1146,6 +1222,62 @@ export const ttsService = {
     return installed.some(lang =>
       lang.toLowerCase().startsWith(targetPrefix),
     );
+  },
+
+  async playWelcome(): Promise<boolean> {
+    attachPlaybackListeners();
+    const store = useTtsStore.getState();
+
+    // Never overlap existing section narration or duplicate welcome playback
+    if (store.status === 'playing' || store.welcomeStatus === 'playing') {
+      return false;
+    }
+
+    if (!OfflineAudioPlayer) {
+      store.setWelcomeStatus(
+        'unavailable',
+        `${APPROVED_VOICE_PROFILE.voiceId} audio player unavailable.`,
+      );
+      return false;
+    }
+
+    const hasWelcomeAsset = await RNFS.existsAssets(
+      OFFLINE_AUDIO_PATHS.welcomeRelativeAsset,
+    ).catch(() => false);
+
+    if (!hasWelcomeAsset) {
+      // Strictly report missing Dilip voice file instead of silently substituting another voice
+      store.setWelcomeStatus(
+        'unavailable',
+        `${APPROVED_VOICE_PROFILE.voiceId} welcome audio not bundled (${APPROVED_VOICE_PROFILE.licenseNote})`,
+      );
+      return false;
+    }
+
+    activePlaybackMode = 'welcome_mp3';
+    store.setWelcomeStatus('playing', null);
+    try {
+      await OfflineAudioPlayer.playSource(
+        OFFLINE_AUDIO_PATHS.welcomeSourceUri,
+        1.0,
+      );
+      return true;
+    } catch {
+      activePlaybackMode = 'offline_mp3';
+      store.setWelcomeStatus(
+        'unavailable',
+        `${APPROVED_VOICE_PROFILE.voiceId} welcome audio failed to play.`,
+      );
+      return false;
+    }
+  },
+
+  stopWelcome(): void {
+    if (activePlaybackMode === 'welcome_mp3') {
+      activePlaybackMode = 'offline_mp3';
+      OfflineAudioPlayer?.stop().catch(() => undefined);
+    }
+    useTtsStore.getState().setWelcomeStatus('idle');
   },
 
   onFinish(callback: () => void): () => void {
