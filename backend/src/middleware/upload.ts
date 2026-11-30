@@ -4,14 +4,19 @@ import multer, { FileFilterCallback } from 'multer';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 
-const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
-const ALLOWED_MIME_TYPES = new Set([
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
+const ALLOWED_EXTENSIONS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.gif',
+  '.bmp',
+  '.jfif',
+  '.avif',
+  '.heic',
+  '.heif',
 ]);
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB
+const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024; // 15MB (fits inside MongoDB 16MB BSON doc limit)
 
 export function getUploadDir(): string {
   return path.resolve(process.env.UPLOAD_DIR || './uploads');
@@ -29,7 +34,7 @@ const storage = multer.diskStorage({
     });
   },
   filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
+    const ext = path.extname(file.originalname || '').toLowerCase();
     const safeExt = ALLOWED_EXTENSIONS.has(ext) ? ext : '.jpg';
     cb(null, `${uuidv4()}${safeExt}`);
   },
@@ -40,16 +45,20 @@ function fileFilter(
   file: Express.Multer.File,
   cb: FileFilterCallback
 ): void {
-  const ext = path.extname(file.originalname).toLowerCase();
-  const mime = file.mimetype.toLowerCase();
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  const mime = (file.mimetype || '').toLowerCase().trim();
 
-  if (ALLOWED_EXTENSIONS.has(ext) && ALLOWED_MIME_TYPES.has(mime)) {
+  const hasImageMime = mime.startsWith('image/');
+  const hasGenericMime = mime === '' || mime === 'application/octet-stream';
+  const hasAllowedExt = ALLOWED_EXTENSIONS.has(ext);
+
+  if (hasImageMime || (hasGenericMime && hasAllowedExt)) {
     cb(null, true);
     return;
   }
 
   const error = new Error(
-    'Invalid file type. Only jpg, jpeg, png, and webp images are allowed.'
+    `Invalid image type (${file.mimetype || ext || 'unknown'}). Please choose a JPG, PNG, or WEBP image.`
   ) as Error & { statusCode?: number };
   error.statusCode = 400;
   cb(error);

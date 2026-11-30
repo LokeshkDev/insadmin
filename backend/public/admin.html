@@ -1216,21 +1216,77 @@
       });
     }
 
+    async function prepareImageFileForUpload(file) {
+      const extMatch = (file.name || '').toLowerCase().match(/\.[a-z0-9]+$/);
+      const ext = extMatch ? extMatch[0] : '';
+      const webSafeExts = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+      const needsOptimize = file.size > 4 * 1024 * 1024 || !webSafeExts.has(ext);
+      if (!needsOptimize) {
+        return file;
+      }
+      return new Promise((resolve) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          try {
+            const maxDim = 1920;
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            if (w > maxDim || h > maxDim) {
+              const ratio = Math.min(maxDim / w, maxDim / h);
+              w = Math.max(1, Math.round(w * ratio));
+              h = Math.max(1, Math.round(h * ratio));
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            const isPng = ext === '.png' || (file.type || '').toLowerCase() === 'image/png';
+            const outMime = isPng ? 'image/png' : 'image/jpeg';
+            canvas.toBlob((blob) => {
+              URL.revokeObjectURL(url);
+              if (blob && blob.size > 0) {
+                const base = (file.name || 'photo').replace(/\.[^.]+$/, '');
+                const outName = base + (isPng ? '.png' : '.jpg');
+                resolve(new File([blob], outName, { type: outMime }));
+              } else {
+                resolve(file);
+              }
+            }, outMime, 0.88);
+          } catch (_e) {
+            URL.revokeObjectURL(url);
+            resolve(file);
+          }
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          resolve(file);
+        };
+        img.src = url;
+      });
+    }
+
     async function uploadImage() {
-      const ipId = document.getElementById('imgInfoPointSelect').value;
+      const ipId = (document.getElementById('imgInfoPointSelect').value || '').trim();
       const fileInput = document.getElementById('imgFileInput');
       const caption = document.getElementById('imgCaptionInput').value.trim();
       const linkedSentence = document.getElementById('imgLinkedSentenceSelect').value;
-      if (!ipId || !fileInput.files[0]) {
-        notice('Select a topic and image file first.', false);
+      if (!ipId) {
+        notice('Select or create a Topic (Info Point) first before uploading.', false);
         return;
       }
-      const fd = new FormData();
-      fd.append('infoPointId', ipId);
-      fd.append('caption', caption);
-      if (linkedSentence) fd.append('linkedSentenceIndex', linkedSentence);
-      fd.append('image', fileInput.files[0]);
+      if (!fileInput.files || !fileInput.files[0]) {
+        notice('Select an image file first.', false);
+        return;
+      }
       try {
+        const preparedFile = await prepareImageFileForUpload(fileInput.files[0]);
+        const fd = new FormData();
+        fd.append('infoPointId', ipId);
+        fd.append('caption', caption);
+        if (linkedSentence) fd.append('linkedSentenceIndex', linkedSentence);
+        fd.append('image', preparedFile, preparedFile.name || 'upload.jpg');
         await api('/api/images/upload', {
           method: 'POST',
           headers: { Authorization: 'Bearer ' + token },

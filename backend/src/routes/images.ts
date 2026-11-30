@@ -48,13 +48,15 @@ router.post(
 
       const { infoPointId, caption, displayOrder, linkedSentenceIndex } =
         req.body ?? {};
-      if (typeof infoPointId !== 'string' || !infoPointId.trim()) {
+      const cleanInfoPointId =
+        typeof infoPointId === 'string' ? infoPointId.trim() : '';
+      if (!cleanInfoPointId) {
         await unlinkIfExists(req.file.path);
         res.status(400).json({ error: 'infoPointId is required' });
         return;
       }
 
-      const infoPointExists = await InfoPoint.exists({ _id: infoPointId });
+      const infoPointExists = await InfoPoint.exists({ _id: cleanInfoPointId });
       if (!infoPointExists) {
         await unlinkIfExists(req.file.path);
         res.status(404).json({ error: 'InfoPoint not found' });
@@ -63,19 +65,22 @@ router.post(
 
       const parsedOrder =
         displayOrder !== undefined ? Number(displayOrder) : 0;
+      const rawLinkedStr =
+        linkedSentenceIndex !== undefined && linkedSentenceIndex !== null
+          ? String(linkedSentenceIndex).trim()
+          : '';
       const parsedLinkedSentence =
-        linkedSentenceIndex !== undefined &&
-        linkedSentenceIndex !== null &&
-        String(linkedSentenceIndex).trim() !== '' &&
-        Number.isFinite(Number(linkedSentenceIndex)) &&
-        Number(linkedSentenceIndex) > 0
-          ? Math.round(Number(linkedSentenceIndex))
+        rawLinkedStr !== '' &&
+        rawLinkedStr !== 'null' &&
+        Number.isFinite(Number(rawLinkedStr)) &&
+        Number(rawLinkedStr) > 0
+          ? Math.round(Number(rawLinkedStr))
           : null;
       const fileBuffer = await fs.promises.readFile(req.file.path);
 
       const image = await Image.create({
         _id: uuidv4(),
-        infoPointId,
+        infoPointId: cleanInfoPointId,
         filename: req.file.filename,
         originalName: req.file.originalname,
         localPath: req.file.path,
@@ -108,11 +113,14 @@ async function handleUpdateImage(
     const updates: Record<string, unknown> = {};
 
     if (caption !== undefined) {
-      if (typeof caption !== 'string') {
+      if (caption === null) {
+        updates.caption = '';
+      } else if (typeof caption !== 'string') {
         res.status(400).json({ error: 'caption must be a string' });
         return;
+      } else {
+        updates.caption = caption.trim();
       }
-      updates.caption = caption.trim();
     }
 
     if (displayOrder !== undefined) {
@@ -125,13 +133,12 @@ async function handleUpdateImage(
     }
 
     if (linkedSentenceIndex !== undefined) {
-      if (
-        linkedSentenceIndex === null ||
-        String(linkedSentenceIndex).trim() === ''
-      ) {
+      const rawLinked =
+        linkedSentenceIndex === null ? '' : String(linkedSentenceIndex).trim();
+      if (rawLinked === '' || rawLinked === 'null' || rawLinked === '0') {
         updates.linkedSentenceIndex = null;
       } else {
-        const parsedIdx = Number(linkedSentenceIndex);
+        const parsedIdx = Number(rawLinked);
         if (!Number.isFinite(parsedIdx) || parsedIdx < 1) {
           res.status(400).json({
             error: 'linkedSentenceIndex must be a positive integer or null',
