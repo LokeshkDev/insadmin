@@ -64,7 +64,7 @@ const EntryScreen: React.FC<Props> = ({navigation}) => {
 
         <TouchableOpacity
           style={styles.enterButton}
-          onPress={() => navigation.replace('Home')}
+          onPress={() => navigation.replace('Home', {autoPlayWelcome: true})}
           activeOpacity={0.85}
           accessibilityRole="button"
           accessibilityLabel="Enter Aircraft Museum Homepage">

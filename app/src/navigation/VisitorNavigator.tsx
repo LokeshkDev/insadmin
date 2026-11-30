@@ -19,7 +19,7 @@ import {colors} from '../theme/colors';
 export type VisitorStackParamList = {
   Splash: undefined;
   Entry: undefined;
-  Home: undefined;
+  Home: {autoPlayWelcome?: boolean} | undefined;
   Main: {locationId?: string; sectionId?: string} | undefined;
   Guidance: undefined;
   ImageViewer: {images: ImageViewerItem[]; initialIndex?: number};

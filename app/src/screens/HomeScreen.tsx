@@ -108,7 +108,7 @@ function customCoordsToSideviewPct(
   };
 }
 
-const HomeScreen: React.FC<Props> = ({navigation}) => {
+const HomeScreen: React.FC<Props> = ({navigation, route}) => {
   const {width: windowWidth, height: windowHeight} = useWindowDimensions();
   const assignedLocation = useSettingsStore(state => state.assignedLocation);
   const contentRevision = useContentStore(state => state.contentRevision);
@@ -239,8 +239,11 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
           setSelectedHomeLocId(initialLocId);
           loadSectionCardsForLocation(initialLocId);
 
-          // Play welcome voice-over once per fresh homepage entry
-          ttsService.playWelcome().catch(() => undefined);
+          // Auto-play welcome audio ONLY when entering Homepage from the Entry screen
+          if (route.params?.autoPlayWelcome) {
+            navigation.setParams({autoPlayWelcome: undefined});
+            ttsService.playWelcome().catch(() => undefined);
+          }
         } catch {
           // Keep UI functional even if DB or audio fails
         }
@@ -259,6 +262,8 @@ const HomeScreen: React.FC<Props> = ({navigation}) => {
       contentRevision,
       flightProgress,
       loadSectionCardsForLocation,
+      navigation,
+      route.params?.autoPlayWelcome,
     ]),
   );
 
@@ -1020,10 +1025,8 @@ const styles = StyleSheet.create({
     fontWeight: typography.fontWeightBold,
   },
   sectionsStage: {
-    backgroundColor: 'rgba(255, 255, 255, 0.84)',
-    borderColor: 'rgba(11, 31, 58, 0.14)',
-    borderWidth: 1,
-    borderRadius: 4,
+    backgroundColor: 'transparent',
+    borderWidth: 0,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
   },

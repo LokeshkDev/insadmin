@@ -10,6 +10,7 @@ import ContentPanel from '../components/ContentPanel/ContentPanel';
 import TTSControls from '../components/TTSControls/TTSControls';
 import ImageViewer, {
   ImageViewerItem,
+  PopupOriginPoint,
 } from '../components/ImageViewer/ImageViewer';
 import {openRealm} from '../services/db/realmConfig';
 import {seedInitialData} from '../services/db/realmQueries';
@@ -71,10 +72,47 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const [viewerImages, setViewerImages] = useState<ImageViewerItem[]>([]);
   const [viewerIndex, setViewerIndex] = useState(0);
   const [viewerTitle, setViewerTitle] = useState<string | undefined>(undefined);
+  const [viewerStationLabel, setViewerStationLabel] = useState<string | undefined>(undefined);
+  const [viewerOrigin, setViewerOrigin] = useState<PopupOriginPoint | null>(null);
   const [viewerAutoOpenedByTts, setViewerAutoOpenedByTts] = useState(false);
   const [autoLinkedImageOpen, setAutoLinkedImageOpen] = useState(false);
   const autoOpenedByTtsRef = useRef(false);
+  const leftPanelRef = useRef<View | null>(null);
+  const leftPanelBoxRef = useRef<{x: number; y: number; w: number; h: number}>({
+    x: 40,
+    y: 90,
+    w: 360,
+    h: 520,
+  });
   autoOpenedByTtsRef.current = viewerAutoOpenedByTts;
+
+  const getStationOriginPoint = useCallback(
+    (locId: string): PopupOriginPoint => {
+      const box = leftPanelBoxRef.current;
+      const defaults: Record<string, {cx: number; cy: number}> = {
+        nose: {cx: 150, cy: 38},
+        cockpit: {cx: 150, cy: 58},
+        wingPort: {cx: 86, cy: 156},
+        wingStbd: {cx: 214, cy: 156},
+        fuselage: {cx: 150, cy: 212},
+        tail: {cx: 150, cy: 344},
+      };
+      const locObj = locations.find(l => l._id === locId);
+      const normX =
+        typeof locObj?.mapX === 'number'
+          ? locObj.mapX / 300
+          : (defaults[locId]?.cx ?? 150) / 300;
+      const normY =
+        typeof locObj?.mapY === 'number'
+          ? locObj.mapY / 500
+          : (defaults[locId]?.cy ?? 200) / 400;
+      return {
+        x: box.x + box.w * normX,
+        y: box.y + box.h * normY,
+      };
+    },
+    [locations],
+  );
 
   const loadContentForLocation = useCallback(
     (locId: string, lang: string, preferredSectionId?: string) => {
@@ -308,6 +346,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       setViewerImages(matchingImages);
       setViewerIndex(0);
       setViewerTitle(buildBreadcrumb(pt));
+      setViewerStationLabel(
+        locations.find(l => l._id === selectedLocationId)?.title || selectedLocationId,
+      );
+      setViewerOrigin(getStationOriginPoint(selectedLocationId));
       setViewerAutoOpenedByTts(true);
       setAutoLinkedImageOpen(true);
       setViewerVisible(true);
@@ -355,6 +397,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       setViewerImages(pointImages);
       setViewerIndex(0);
       setViewerTitle(buildBreadcrumb(infoPoint));
+      setViewerStationLabel(
+        locations.find(l => l._id === selectedLocationId)?.title || selectedLocationId,
+      );
+      setViewerOrigin(getStationOriginPoint(selectedLocationId));
       setViewerAutoOpenedByTts(true);
       setAutoLinkedImageOpen(false);
       setViewerVisible(true);
@@ -366,6 +412,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
         setViewerImages(firstSentenceMatch);
         setViewerIndex(0);
         setViewerTitle(buildBreadcrumb(infoPoint));
+        setViewerStationLabel(
+          locations.find(l => l._id === selectedLocationId)?.title || selectedLocationId,
+        );
+        setViewerOrigin(getStationOriginPoint(selectedLocationId));
         setViewerAutoOpenedByTts(true);
         setAutoLinkedImageOpen(true);
         setViewerVisible(true);
@@ -401,6 +451,8 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     setViewerAutoOpenedByTts(false);
     setAutoLinkedImageOpen(false);
     setViewerTitle(buildBreadcrumb(point) || currentLocation?.title || 'Exhibit Gallery');
+    setViewerStationLabel(currentLocation?.title || selectedLocationId);
+    setViewerOrigin(getStationOriginPoint(selectedLocationId));
     setViewerImages(images);
     setViewerIndex(index);
     setViewerVisible(true);
@@ -449,6 +501,8 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     setViewerAutoOpenedByTts(false);
     setAutoLinkedImageOpen(false);
     setViewerTitle(`${galleryTitle} (${collected.length})`);
+    setViewerStationLabel(locLabel);
+    setViewerOrigin(getStationOriginPoint(targetLocationId));
     setViewerImages(collected);
     setViewerIndex(0);
     setViewerVisible(true);
@@ -540,7 +594,16 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       />
 
       <View style={styles.splitRow}>
-        <View style={styles.leftPanel}>
+        <View
+          ref={leftPanelRef}
+          onLayout={() => {
+            leftPanelRef.current?.measureInWindow?.((x, y, w, h) => {
+              if (w > 0 && h > 0) {
+                leftPanelBoxRef.current = {x, y, w, h};
+              }
+            });
+          }}
+          style={styles.leftPanel}>
           <AircraftOutline
             selectedLocation={selectedLocationId}
             assignedLocation={assignedLocation}
@@ -586,6 +649,8 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
         images={viewerImages}
         initialIndex={viewerIndex}
         title={viewerTitle}
+        stationLabel={viewerStationLabel}
+        originPoint={viewerOrigin}
         isAutoReading={viewerAutoOpenedByTts && ttsStatus === 'playing'}
         onStopAudio={handleStopTTS}
         onClose={() => {
