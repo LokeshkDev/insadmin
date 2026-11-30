@@ -734,11 +734,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
                 <Text style={styles.sectionsHeading}>
                   {(activeStationObj?.title || 'Station').toUpperCase()} SECTIONS
                 </Text>
-                <Text style={styles.sectionsSub}>
-                  Tap any section card to view diagrams, photos &amp; audio narration
-                </Text>
               </View>
-
               <View style={styles.cardsRow}>
                 {sectionCards.map(card => {
                   const isPressed = pressedSectionId === card.section._id;
