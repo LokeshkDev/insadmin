@@ -22,6 +22,77 @@ export function getPackagesDir(): string {
   return path.resolve(process.env.PACKAGES_DIR || './packages');
 }
 
+function toSafeBuffer(raw: unknown): Buffer | null {
+  if (!raw) {
+    return null;
+  }
+  if (Buffer.isBuffer(raw)) {
+    return raw;
+  }
+  if (raw instanceof Uint8Array) {
+    return Buffer.from(raw);
+  }
+  const maybeBinary = raw as {
+    buffer?: unknown;
+    value?: (asRaw?: boolean) => unknown;
+  };
+  if (typeof maybeBinary.value === 'function') {
+    try {
+      const extracted = maybeBinary.value(true);
+      if (Buffer.isBuffer(extracted) || extracted instanceof Uint8Array) {
+        return Buffer.from(extracted);
+      }
+    } catch {
+      // Fall through to .buffer check
+    }
+  }
+  if (
+    Buffer.isBuffer(maybeBinary.buffer) ||
+    maybeBinary.buffer instanceof Uint8Array
+  ) {
+    return Buffer.from(maybeBinary.buffer);
+  }
+  return null;
+}
+
+async function resolveNextUniqueVersion(): Promise<string> {
+  const existingDocs = await ContentVersion.find({}, { version: 1, isActive: 1, publishedAt: 1 })
+    .sort({ publishedAt: -1 })
+    .lean();
+
+  const existingSet = new Set(existingDocs.map((d) => String(d.version)));
+  let maxMajor = 1;
+  let maxMinor = 0;
+  let maxPatch = 0;
+
+  for (const doc of existingDocs) {
+    const match = String(doc.version || '').match(/^v?(\d+)\.(\d+)\.(\d+)$/i);
+    if (!match) {
+      continue;
+    }
+    const maj = Number(match[1]);
+    const min = Number(match[2]);
+    const pat = Number(match[3]);
+    if (
+      maj > maxMajor ||
+      (maj === maxMajor && min > maxMinor) ||
+      (maj === maxMajor && min === maxMinor && pat > maxPatch)
+    ) {
+      maxMajor = maj;
+      maxMinor = min;
+      maxPatch = pat;
+    }
+  }
+
+  let candidatePatch = maxPatch + 1;
+  let version = `${maxMajor}.${maxMinor}.${candidatePatch}`;
+  while (existingSet.has(version)) {
+    candidatePatch += 1;
+    version = `${maxMajor}.${maxMinor}.${candidatePatch}`;
+  }
+  return version;
+}
+
 interface PackagedInfoPoint extends IInfoPoint {
   images: Array<{
     _id: string;
@@ -54,7 +125,7 @@ export async function buildPackage(
   const [locations, sections, infoPoints, images, guidanceSteps, translations] =
     await Promise.all([
       Location.find().sort({ displayOrder: 1 }).lean(),
-      Section.find().sort({ displayOrder: 1 }).lean(),
+      Section.find().select('+coverImage.data').sort({ displayOrder: 1 }).lean(),
       InfoPoint.find().sort({ displayOrder: 1 }).lean(),
       Image.find().select('+data').sort({ displayOrder: 1 }).lean(),
       GuidanceStep.find().sort({ stepOrder: 1 }).lean(),
@@ -72,10 +143,10 @@ export async function buildPackage(
   for (const ip of infoPoints) {
     const ipImages = (imagesByInfoPoint.get(ip._id) ?? []).map((img) => ({
       _id: img._id,
-      filename: img.filename,
-      originalName: img.originalName,
-      caption: img.caption,
-      displayOrder: img.displayOrder,
+      filename: img.filename || `${img._id}.jpg`,
+      originalName: img.originalName || '',
+      caption: img.caption || '',
+      displayOrder: img.displayOrder ?? 0,
       linkedSentenceIndex:
         typeof img.linkedSentenceIndex === 'number'
           ? img.linkedSentenceIndex
@@ -90,7 +161,7 @@ export async function buildPackage(
       highlightW: typeof img.highlightW === 'number' ? img.highlightW : null,
       highlightH: typeof img.highlightH === 'number' ? img.highlightH : null,
       highlightLabel: img.highlightLabel || '',
-      packagePath: `media/${img.filename}`,
+      packagePath: `media/${img.filename || `${img._id}.jpg`}`,
     }));
     const list = infoPointsBySection.get(ip.sectionId) ?? [];
     list.push({ ...ip, images: ipImages });
@@ -98,10 +169,43 @@ export async function buildPackage(
   }
 
   const sectionsByLocation = new Map<string, PackagedSection[]>();
+  const packagedSectionImages: Array<{
+    _id: string;
+    sectionId: string;
+    filename: string;
+    packagePath: string;
+    updatedAt: string;
+  }> = [];
+
   for (const sec of sections) {
+    const cleanCover = sec.coverImage?.filename
+      ? {
+          filename: sec.coverImage.filename,
+          localPath: sec.coverImage.localPath,
+          mimeType: sec.coverImage.mimeType,
+          updatedAt: sec.coverImage.updatedAt,
+        }
+      : null;
+
+    if (cleanCover?.filename) {
+      packagedSectionImages.push({
+        _id: sec._id,
+        sectionId: sec._id,
+        filename: cleanCover.filename,
+        packagePath: `media/${cleanCover.filename}`,
+        updatedAt: cleanCover.updatedAt
+          ? new Date(cleanCover.updatedAt).toISOString()
+          : new Date().toISOString(),
+      });
+    }
+
     const list = sectionsByLocation.get(sec.locationId) ?? [];
     list.push({
-      ...sec,
+      _id: sec._id,
+      locationId: sec.locationId,
+      title: sec.title,
+      displayOrder: sec.displayOrder,
+      coverImage: cleanCover,
       infoPoints: infoPointsBySection.get(sec._id) ?? [],
     });
     sectionsByLocation.set(sec.locationId, list);
@@ -122,23 +226,7 @@ export async function buildPackage(
     // Non-fatal if Edge synthesis is temporarily unreachable
   }
 
-  const prevActive = await ContentVersion.findOne({ isActive: true })
-    .sort({ publishedAt: -1 })
-    .lean();
-
-  let version = '1.0.1';
-  if (prevActive?.version) {
-    const semverMatch = prevActive.version.match(/^v?(\d+)\.(\d+)\.(\d+)$/i);
-    if (semverMatch) {
-      const major = Number(semverMatch[1]);
-      const minor = Number(semverMatch[2]);
-      const patch = Number(semverMatch[3]) + 1;
-      version = `${major}.${minor}.${patch}`;
-    } else {
-      const totalCount = await ContentVersion.countDocuments();
-      version = `1.0.${totalCount + 1}`;
-    }
-  }
+  const version = await resolveNextUniqueVersion();
   const generatedAt = new Date().toISOString();
 
   const contentPayload = JSON.stringify(
@@ -146,6 +234,7 @@ export async function buildPackage(
       version,
       generatedAt,
       locations: packagedLocations,
+      sectionImages: packagedSectionImages,
     },
     null,
     2
@@ -177,28 +266,65 @@ export async function buildPackage(
     archiveName: string;
   }> = [];
   const seenMediaNames = new Set<string>();
+
   for (const img of images) {
-    const resolvedDiskPath = path.resolve(img.localPath);
+    if (!img.filename) {
+      continue;
+    }
     const archiveName = `media/${img.filename}`;
     if (seenMediaNames.has(archiveName)) {
       continue;
     }
-    if (fs.existsSync(resolvedDiskPath)) {
+    const resolvedDiskPath =
+      typeof img.localPath === 'string' && img.localPath.trim().length > 0
+        ? path.resolve(img.localPath)
+        : '';
+    if (resolvedDiskPath && fs.existsSync(resolvedDiskPath)) {
       seenMediaNames.add(archiveName);
       mediaFilesToInclude.push({
         diskPath: resolvedDiskPath,
         archiveName,
       });
-    } else if (img.data) {
-      const rawData = img.data as unknown;
-      const buf = Buffer.isBuffer(rawData)
-        ? rawData
-        : Buffer.from((rawData as { buffer?: Uint8Array }).buffer || (rawData as Uint8Array));
+    } else {
+      const buf = toSafeBuffer(img.data);
+      if (buf && buf.length > 0) {
+        seenMediaNames.add(archiveName);
+        mediaFilesToInclude.push({
+          buffer: buf,
+          archiveName,
+        });
+      }
+    }
+  }
+
+  for (const sec of sections) {
+    const cover = sec.coverImage;
+    if (!cover?.filename) {
+      continue;
+    }
+    const archiveName = `media/${cover.filename}`;
+    if (seenMediaNames.has(archiveName)) {
+      continue;
+    }
+    const resolvedDiskPath =
+      typeof cover.localPath === 'string' && cover.localPath.trim().length > 0
+        ? path.resolve(cover.localPath)
+        : '';
+    if (resolvedDiskPath && fs.existsSync(resolvedDiskPath)) {
       seenMediaNames.add(archiveName);
       mediaFilesToInclude.push({
-        buffer: buf,
+        diskPath: resolvedDiskPath,
         archiveName,
       });
+    } else {
+      const buf = toSafeBuffer(cover.data);
+      if (buf && buf.length > 0) {
+        seenMediaNames.add(archiveName);
+        mediaFilesToInclude.push({
+          buffer: buf,
+          archiveName,
+        });
+      }
     }
   }
 
@@ -233,7 +359,7 @@ export async function buildPackage(
 
   await new Promise<void>((resolve, reject) => {
     const output = fs.createWriteStream(zipPath);
-    const archive = archiver('zip', { zlib: { level: 9 } });
+    const archive = archiver('zip', { zlib: { level: 5 } });
 
     output.on('close', () => resolve());
     output.on('error', (err) => reject(err));

@@ -16,6 +16,7 @@ import {useFocusEffect} from '@react-navigation/native';
 import {StackScreenProps} from '@react-navigation/stack';
 import {launchImageLibrary} from 'react-native-image-picker';
 import RNFS from 'react-native-fs';
+import Svg, {Circle, Line, Polygon} from 'react-native-svg';
 import {AdminStackParamList} from '../navigation/AdminNavigator';
 import {
   deleteImage,
@@ -467,18 +468,78 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
                   resizeMode="contain"
                 />
                 {highlightBox ? (
-                  <View
-                    pointerEvents="none"
-                    style={[
-                      styles.hlOverlayBox,
-                      {
-                        left: `${highlightBox.x * 100}%`,
-                        top: `${highlightBox.y * 100}%`,
-                        width: `${highlightBox.w * 100}%`,
-                        height: `${highlightBox.h * 100}%`,
-                      },
-                    ]}
-                  />
+                  <>
+                    <View
+                      pointerEvents="none"
+                      style={[
+                        styles.hlOverlayBox,
+                        {
+                          left: `${highlightBox.x * 100}%`,
+                          top: `${highlightBox.y * 100}%`,
+                          width: `${highlightBox.w * 100}%`,
+                          height: `${highlightBox.h * 100}%`,
+                        },
+                      ]}
+                    />
+                    {(() => {
+                      const w = Math.max(1, previewBoxSize.w);
+                      const h = Math.max(1, previewBoxSize.h);
+                      const cx = (highlightBox.x + highlightBox.w / 2) * w;
+                      const cy = (highlightBox.y + highlightBox.h / 2) * h;
+                      const fromBelow = highlightBox.y < 0.24;
+                      const tipY = fromBelow
+                        ? Math.min(h - 6, (highlightBox.y + highlightBox.h) * h + 2)
+                        : Math.max(6, highlightBox.y * h - 2);
+                      const tailY = fromBelow ? Math.min(h - 4, tipY + 34) : Math.max(4, tipY - 34);
+                      const tailX = cx < w / 2 ? Math.min(w - 10, cx + 16) : Math.max(10, cx - 16);
+                      const angle = Math.atan2(tipY - tailY, cx - tailX);
+                      const headLen = 11;
+                      const p1x = cx - headLen * Math.cos(angle - Math.PI / 6);
+                      const p1y = tipY - headLen * Math.sin(angle - Math.PI / 6);
+                      const p2x = cx - headLen * Math.cos(angle + Math.PI / 6);
+                      const p2y = tipY - headLen * Math.sin(angle + Math.PI / 6);
+                      return (
+                        <Svg
+                          width={w}
+                          height={h}
+                          style={StyleSheet.absoluteFill}
+                          pointerEvents="none">
+                          <Line
+                            x1={tailX}
+                            y1={tailY}
+                            x2={cx}
+                            y2={tipY}
+                            stroke="#0B1F3A"
+                            strokeWidth={6}
+                            strokeLinecap="round"
+                          />
+                          <Line
+                            x1={tailX}
+                            y1={tailY}
+                            x2={cx}
+                            y2={tipY}
+                            stroke="#F59E0B"
+                            strokeWidth={3}
+                            strokeLinecap="round"
+                          />
+                          <Polygon
+                            points={`${cx},${tipY} ${p1x},${p1y} ${p2x},${p2y}`}
+                            fill="#F59E0B"
+                            stroke="#0B1F3A"
+                            strokeWidth={1.5}
+                          />
+                          <Circle
+                            cx={cx}
+                            cy={cy}
+                            r={4}
+                            fill="#F59E0B"
+                            stroke="#0B1F3A"
+                            strokeWidth={1.5}
+                          />
+                        </Svg>
+                      );
+                    })()}
+                  </>
                 ) : null}
               </Pressable>
             ) : null}

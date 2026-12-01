@@ -1,5 +1,5 @@
-import React, {useEffect, useState} from 'react';
-import {ActivityIndicator, Animated, StyleSheet, Text, View} from 'react-native';
+import React, {useEffect, useRef} from 'react';
+import {ActivityIndicator, Animated, Easing, StyleSheet, View} from 'react-native';
 import {StackScreenProps} from '@react-navigation/stack';
 import {VisitorStackParamList} from '../navigation/VisitorNavigator';
 import ScreenBackground from '../components/ScreenBackground/ScreenBackground';
@@ -10,29 +10,45 @@ import {contentService} from '../services/content/contentService';
 import {ttsService} from '../services/tts/ttsService';
 import {useSettingsStore} from '../store/settingsStore';
 import {useContentStore} from '../store/contentStore';
-import {colors} from '../theme/colors';
-import {useReduceMotion, useRiseIn, useSweepRule} from '../theme/motion';
-import {typography} from '../theme/typography';
+import {USE_NATIVE_DRIVER, useReduceMotion, useRiseIn} from '../theme/motion';
 import {spacing} from '../theme/spacing';
 
 type Props = StackScreenProps<VisitorStackParamList, 'Splash'>;
 
 const SplashScreen: React.FC<Props> = ({navigation}) => {
-  const [statusMessage, setStatusMessage] = useState(
-    'Loading assigned station...',
-  );
   const reduceMotion = useReduceMotion();
-  const dividerRuleAnim = useSweepRule({
-    delay: 300,
-    duration: 520,
-    reduceMotion,
-  });
   const loaderAnim = useRiseIn({
-    delay: 420,
-    duration: 420,
-    distance: 14,
+    delay: 260,
+    duration: 440,
+    distance: 16,
     reduceMotion,
   });
+  const loaderPulse = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (reduceMotion) {
+      loaderPulse.setValue(1);
+      return;
+    }
+    const pulseLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(loaderPulse, {
+          toValue: 1.12,
+          duration: 750,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(loaderPulse, {
+          toValue: 1,
+          duration: 750,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ]),
+    );
+    pulseLoop.start();
+    return () => pulseLoop.stop();
+  }, [loaderPulse, reduceMotion]);
 
   useEffect(() => {
     let active = true;
@@ -68,19 +84,8 @@ const SplashScreen: React.FC<Props> = ({navigation}) => {
           contentStore.setSelectedLocation(effectiveLocation);
 
           await ttsService.init();
-
-          if (active) {
-            const matchedLoc = allLocations.find(
-              l => l._id === effectiveLocation,
-            );
-            if (matchedLoc) {
-              setStatusMessage(`Station ready: ${matchedLoc.title}`);
-            }
-          }
-        } catch (err) {
-          if (active) {
-            setStatusMessage('Continuing in offline recovery mode...');
-          }
+        } catch {
+          // Continue in offline recovery mode seamlessly
         }
       })();
 
@@ -100,11 +105,18 @@ const SplashScreen: React.FC<Props> = ({navigation}) => {
   return (
     <ScreenBackground style={styles.container}>
       <View style={styles.centerBox}>
-        <NavyRajaliLogo size="large" animate={true} />
-        <Animated.View style={[styles.divider, dividerRuleAnim]} />
-        <Animated.View style={[styles.loaderRow, loaderAnim]}>
-          <ActivityIndicator size="small" color={colors.accent} />
-          <Text style={styles.loadingText}>{statusMessage}</Text>
+        <NavyRajaliLogo size="large" animate={true} showText={false} />
+        <Animated.View
+          style={[
+            styles.loaderBadge,
+            loaderAnim,
+            {transform: [...(loaderAnim.transform || []), {scale: loaderPulse}]},
+          ]}>
+          <ActivityIndicator
+            size="large"
+            color="#F59E0B"
+            accessibilityLabel="Loading museum archive"
+          />
         </Animated.View>
       </View>
     </ScreenBackground>
@@ -120,25 +132,18 @@ const styles = StyleSheet.create({
   },
   centerBox: {
     alignItems: 'center',
-    maxWidth: 640,
+    justifyContent: 'center',
+    gap: 28,
   },
-  divider: {
-    width: 210,
-    height: 2,
-    backgroundColor: colors.accent,
-    marginVertical: spacing.lg,
-    borderRadius: 1,
-  },
-  loaderRow: {
-    flexDirection: 'row',
+  loaderBadge: {
+    width: 66,
+    height: 66,
+    borderRadius: 33,
+    backgroundColor: 'rgba(11, 31, 58, 0.86)',
+    borderWidth: 2,
+    borderColor: '#F59E0B',
     alignItems: 'center',
-    gap: spacing.sm,
-  },
-  loadingText: {
-    color: colors.textMuted,
-    fontFamily: typography.fontMono,
-    fontSize: 12,
-    letterSpacing: 0.8,
+    justifyContent: 'center',
   },
 });
 

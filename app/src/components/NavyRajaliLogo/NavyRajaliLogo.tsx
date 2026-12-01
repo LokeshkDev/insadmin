@@ -1,8 +1,9 @@
-import React from 'react';
-import {Animated, Image, StyleSheet, Text, View} from 'react-native';
+import React, {useEffect, useRef} from 'react';
+import {Animated, Easing, Image, StyleSheet, Text, View} from 'react-native';
 import {colors} from '../../theme/colors';
 import {
   SplitHeadline,
+  USE_NATIVE_DRIVER,
   useReduceMotion,
   useRiseIn,
   useScaleIn,
@@ -12,6 +13,7 @@ import {typography} from '../../theme/typography';
 export interface NavyRajaliLogoProps {
   size?: 'large' | 'compact';
   animate?: boolean;
+  showText?: boolean;
 }
 
 const RAJALI_CREST = require('../../assets/crest_312.png');
@@ -19,11 +21,13 @@ const RAJALI_CREST = require('../../assets/crest_312.png');
 const NavyRajaliLogo: React.FC<NavyRajaliLogoProps> = ({
   size = 'large',
   animate = true,
+  showText = true,
 }) => {
   const isLarge = size === 'large';
-  const imgDim = isLarge ? 168 : 76;
+  const imgDim = isLarge ? 178 : 76;
   const sysReduce = useReduceMotion();
   const reduceMotion = !animate || sysReduce;
+  const haloAnim = useRef(new Animated.Value(0)).current;
 
   const crestAnim = useScaleIn({
     delay: 40,
@@ -44,37 +48,104 @@ const NavyRajaliLogo: React.FC<NavyRajaliLogoProps> = ({
     reduceMotion,
   });
 
+  useEffect(() => {
+    if (reduceMotion) {
+      haloAnim.setValue(0.4);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(haloAnim, {
+          toValue: 1,
+          duration: 1400,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(haloAnim, {
+          toValue: 0,
+          duration: 0,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [haloAnim, reduceMotion]);
+
+  const haloDim = imgDim + 44;
+
   return (
     <View style={styles.container}>
-      <Animated.View style={crestAnim}>
-        <Image
-          source={RAJALI_CREST}
-          style={[styles.crestImage, {width: imgDim, height: imgDim}]}
-          resizeMode="contain"
-          accessibilityLabel="INS Rajali Emblem"
+      <Animated.View style={[styles.crestStage, crestAnim]}>
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.haloRing,
+            {
+              width: haloDim,
+              height: haloDim,
+              borderRadius: haloDim / 2,
+              opacity: reduceMotion
+                ? 0.35
+                : haloAnim.interpolate({
+                    inputRange: [0, 0.25, 1],
+                    outputRange: [0, 0.7, 0],
+                  }),
+              transform: [
+                {
+                  scale: reduceMotion
+                    ? 1
+                    : haloAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0.92, 1.24],
+                      }),
+                },
+              ],
+            },
+          ]}
         />
+        <View
+          style={[
+            styles.crestHighlightFrame,
+            {
+              width: imgDim + 24,
+              height: imgDim + 24,
+              borderRadius: (imgDim + 24) / 2,
+            },
+          ]}>
+          <Image
+            source={RAJALI_CREST}
+            style={[styles.crestImage, {width: imgDim, height: imgDim}]}
+            resizeMode="contain"
+            accessibilityLabel="INS Rajali Emblem"
+          />
+        </View>
       </Animated.View>
 
-      <Animated.View style={tagAnim}>
-        <Text style={[styles.stationTag, !isLarge && styles.stationTagCompact]}>
-          INDIAN NAVY · NAVAL AIR STATION
-        </Text>
-      </Animated.View>
+      {showText ? (
+        <>
+          <Animated.View style={tagAnim}>
+            <Text style={[styles.stationTag, !isLarge && styles.stationTagCompact]}>
+              INDIAN NAVY · NAVAL AIR STATION
+            </Text>
+          </Animated.View>
 
-      <SplitHeadline
-        text="NAVY RAJALI"
-        delay={220}
-        stepMs={95}
-        duration={460}
-        reduceMotion={reduceMotion}
-        textStyle={[styles.brandTitle, !isLarge && styles.brandTitleCompact]}
-      />
+          <SplitHeadline
+            text="NAVY RAJALI"
+            delay={220}
+            stepMs={95}
+            duration={460}
+            reduceMotion={reduceMotion}
+            textStyle={[styles.brandTitle, !isLarge && styles.brandTitleCompact]}
+          />
 
-      <Animated.View style={subAnim}>
-        <Text style={[styles.subTitle, !isLarge && styles.subTitleCompact]}>
-          INS RAJALI AIRCRAFT MUSEUM
-        </Text>
-      </Animated.View>
+          <Animated.View style={subAnim}>
+            <Text style={[styles.subTitle, !isLarge && styles.subTitleCompact]}>
+              INS RAJALI AIRCRAFT MUSEUM
+            </Text>
+          </Animated.View>
+        </>
+      ) : null}
     </View>
   );
 };
@@ -82,6 +153,22 @@ const NavyRajaliLogo: React.FC<NavyRajaliLogoProps> = ({
 const styles = StyleSheet.create({
   container: {
     alignItems: 'center',
+  },
+  crestStage: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  haloRing: {
+    position: 'absolute',
+    borderWidth: 2,
+    borderColor: '#F59E0B',
+  },
+  crestHighlightFrame: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
+    borderWidth: 2,
+    borderColor: 'rgba(245, 158, 11, 0.72)',
   },
   crestImage: {
     borderRadius: 12,

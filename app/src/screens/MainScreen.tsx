@@ -460,7 +460,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       autoLinkedImageOpenRef.current = false;
     }
 
-    ttsService.speak(infoPoint.ttsText, language);
+    ttsService.speak(infoPoint.ttsText || infoPoint.body, language);
   };
 
   const handleStopTTS = () => {

@@ -13,6 +13,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import Svg, {Circle, Line, Polygon} from 'react-native-svg';
 import {
   AnimaxxingPressable,
   DRAMATIC_OUT,
@@ -96,6 +97,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   const ruleProgress = useRef(new Animated.Value(0)).current;
   const imageProgress = useRef(new Animated.Value(1)).current;
   const hlPulse = useRef(new Animated.Value(1)).current;
+  const arrowBob = useRef(new Animated.Value(0)).current;
 
   // Zoom + Pan interactive state
   const zoomScale = useRef(new Animated.Value(1)).current;
@@ -280,27 +282,44 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   useEffect(() => {
     if (!visible || !hasHighlight || reduceMotion) {
       hlPulse.setValue(1);
+      arrowBob.setValue(0);
       return;
     }
     const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(hlPulse, {
-          toValue: 0.45,
-          duration: 720,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: USE_NATIVE_DRIVER,
-        }),
-        Animated.timing(hlPulse, {
-          toValue: 1,
-          duration: 720,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: USE_NATIVE_DRIVER,
-        }),
+      Animated.parallel([
+        Animated.sequence([
+          Animated.timing(hlPulse, {
+            toValue: 0.45,
+            duration: 720,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.timing(hlPulse, {
+            toValue: 1,
+            duration: 720,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+        ]),
+        Animated.sequence([
+          Animated.timing(arrowBob, {
+            toValue: 1,
+            duration: 720,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.timing(arrowBob, {
+            toValue: 0,
+            duration: 720,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+        ]),
       ]),
     );
     loop.start();
     return () => loop.stop();
-  }, [hlPulse, hasHighlight, reduceMotion, visible]);
+  }, [arrowBob, hlPulse, hasHighlight, reduceMotion, visible]);
 
   const panResponder = useMemo(
     () =>
@@ -644,26 +663,121 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
                       resizeMode="contain"
                     />
                     {hasHighlight ? (
-                      <Animated.View
-                        pointerEvents="none"
-                        style={[
-                          styles.highlightBox,
-                          {
-                            left: `${(currentImage.highlightX ?? 0) * 100}%`,
-                            top: `${(currentImage.highlightY ?? 0) * 100}%`,
-                            width: `${(currentImage.highlightW ?? 0.2) * 100}%`,
-                            height: `${(currentImage.highlightH ?? 0.2) * 100}%`,
-                            opacity: hlPulse,
-                          },
-                        ]}>
-                        {currentImage.highlightLabel ? (
-                          <View style={styles.highlightBadge}>
-                            <Text style={styles.highlightBadgeText}>
-                              {currentImage.highlightLabel}
-                            </Text>
-                          </View>
-                        ) : null}
-                      </Animated.View>
+                      <>
+                        <Animated.View
+                          pointerEvents="none"
+                          style={[
+                            styles.highlightBox,
+                            {
+                              left: `${(currentImage.highlightX ?? 0) * 100}%`,
+                              top: `${(currentImage.highlightY ?? 0) * 100}%`,
+                              width: `${(currentImage.highlightW ?? 0.2) * 100}%`,
+                              height: `${(currentImage.highlightH ?? 0.2) * 100}%`,
+                              opacity: hlPulse,
+                            },
+                          ]}
+                        />
+                        {(() => {
+                          const rw = Math.max(1, renderedRect.w);
+                          const rh = Math.max(1, renderedRect.h);
+                          const hx = currentImage.highlightX ?? 0;
+                          const hy = currentImage.highlightY ?? 0;
+                          const hw = currentImage.highlightW ?? 0.2;
+                          const hh = currentImage.highlightH ?? 0.2;
+                          const cx = (hx + hw / 2) * rw;
+                          const cy = (hy + hh / 2) * rh;
+                          const fromBelow = hy < 0.24;
+                          const tipY = fromBelow
+                            ? Math.min(rh - 8, (hy + hh) * rh + 3)
+                            : Math.max(8, hy * rh - 3);
+                          const tailY = fromBelow
+                            ? Math.min(rh - 10, tipY + 46)
+                            : Math.max(10, tipY - 46);
+                          const tailX =
+                            cx < rw / 2
+                              ? Math.min(rw - 16, cx + 22)
+                              : Math.max(16, cx - 22);
+                          const angle = Math.atan2(tipY - tailY, cx - tailX);
+                          const headLen = 14;
+                          const p1x = cx - headLen * Math.cos(angle - Math.PI / 6);
+                          const p1y = tipY - headLen * Math.sin(angle - Math.PI / 6);
+                          const p2x = cx - headLen * Math.cos(angle + Math.PI / 6);
+                          const p2y = tipY - headLen * Math.sin(angle + Math.PI / 6);
+                          const bobDir = fromBelow ? -6 : 6;
+
+                          return (
+                            <Animated.View
+                              pointerEvents="none"
+                              style={[
+                                StyleSheet.absoluteFill,
+                                {
+                                  transform: [
+                                    {
+                                      translateY: arrowBob.interpolate({
+                                        inputRange: [0, 1],
+                                        outputRange: [0, bobDir],
+                                      }),
+                                    },
+                                  ],
+                                },
+                              ]}>
+                              <Svg width={rw} height={rh}>
+                                <Line
+                                  x1={tailX}
+                                  y1={tailY}
+                                  x2={cx}
+                                  y2={tipY}
+                                  stroke="#0B1F3A"
+                                  strokeWidth={7}
+                                  strokeLinecap="round"
+                                />
+                                <Line
+                                  x1={tailX}
+                                  y1={tailY}
+                                  x2={cx}
+                                  y2={tipY}
+                                  stroke="#F59E0B"
+                                  strokeWidth={3.5}
+                                  strokeLinecap="round"
+                                />
+                                <Polygon
+                                  points={`${cx},${tipY} ${p1x},${p1y} ${p2x},${p2y}`}
+                                  fill="#F59E0B"
+                                  stroke="#0B1F3A"
+                                  strokeWidth={2}
+                                />
+                                <Circle
+                                  cx={cx}
+                                  cy={cy}
+                                  r={5}
+                                  fill="#F59E0B"
+                                  stroke="#0B1F3A"
+                                  strokeWidth={2}
+                                />
+                              </Svg>
+                              {currentImage.highlightLabel ? (
+                                <View
+                                  style={[
+                                    styles.highlightBadge,
+                                    {
+                                      left: Math.max(
+                                        8,
+                                        Math.min(rw - 180, tailX - 60),
+                                      ),
+                                      top: fromBelow
+                                        ? Math.min(rh - 28, tailY + 6)
+                                        : Math.max(4, tailY - 28),
+                                    },
+                                  ]}>
+                                  <Text style={styles.highlightBadgeText}>
+                                    {currentImage.highlightLabel}
+                                  </Text>
+                                </View>
+                              ) : null}
+                            </Animated.View>
+                          );
+                        })()}
+                      </>
                     ) : null}
                   </Animated.View>
                 ) : (
@@ -896,14 +1010,12 @@ const styles = StyleSheet.create({
   },
   highlightBadge: {
     position: 'absolute',
-    top: -26,
-    left: 0,
-    backgroundColor: 'rgba(11, 31, 58, 0.92)',
+    backgroundColor: 'rgba(11, 31, 58, 0.94)',
     borderColor: '#F59E0B',
     borderWidth: 1,
     borderRadius: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
   },
   highlightBadgeText: {
     color: '#FBBF24',
