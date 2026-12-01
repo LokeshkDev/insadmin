@@ -44,6 +44,34 @@ You do **not** need Android Studio IDE. You only need the lightweight Android Co
 
 > Alternatively, use VS Code's **Run and Debug** panel (`F5`) with `Debug Android (React Native)` or `Debug Backend (Node.js)`.
 
+### 3. Browser Preview (before building the APK)
+
+Preview the app UI in your desktop browser first, then build/install the APK once you're happy with it:
+
+```bash
+cd app
+npm install
+npm run web          # opens http://localhost:5173 automatically
+```
+
+The preview runs the real app through `react-native-web`, with browser shims for the native-only modules (Realm, TTS, filesystem, storage, pickers). Content uses the offline seed data. Narration plays through the browser's speech synthesis.
+
+To do a production-style build of the preview (optional):
+
+```bash
+cd app
+npm run web:build
+npm run web:preview  # serves the built bundle
+```
+
+When the preview looks good, build the Android APK the usual way:
+
+```bash
+cd app/android
+.\gradlew.bat assembleDebug --max-workers=1
+# APK: app/android/app/build/outputs/apk/debug/app-debug.apk
+```
+
 ---
 
 ## 6 Aircraft Stations

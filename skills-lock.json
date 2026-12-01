@@ -1,0 +1,75 @@
+{
+  "version": 2,
+  "skills": {
+    "animaxxing": {
+      "source": "johnpolacek/animaxxing-skills",
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "sourceType": "github",
+      "skillPath": "skills/animaxxing/SKILL.md",
+      "computedHash": "1eea598b1e18d1fe593bcebb1f5038cb96b750e771c9362dfacc6929fa5d5b86"
+    },
+    "animaxxing-webgl": {
+      "source": "johnpolacek/animaxxing-skills",
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "sourceType": "github",
+      "skillPath": "skills/animaxxing-webgl/SKILL.md",
+      "computedHash": "c51bfeaa55ff0f5c90fb083e765b01211173542780db11452b4f5c780b1f9ec1"
+    },
+    "gsap-astro": {
+      "source": "johnpolacek/animaxxing-skills",
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "sourceType": "github",
+      "skillPath": "skills/gsap-astro/SKILL.md",
+      "computedHash": "72185b8f5128c81880c17547da1be38e90459af03dd6b4bd8ebd300c756518f6"
+    },
+    "gsap-nextjs": {
+      "source": "johnpolacek/animaxxing-skills",
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "sourceType": "github",
+      "skillPath": "skills/gsap-nextjs/SKILL.md",
+      "computedHash": "e5e57ccd09e52b0ba75b552b0aaa42f204cb6d2b39df8e6fd8b486ff669ee7fc"
+    },
+    "gsap-nuxt": {
+      "source": "johnpolacek/animaxxing-skills",
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "sourceType": "github",
+      "skillPath": "skills/gsap-nuxt/SKILL.md",
+      "computedHash": "1e0565cf8b0090a0436a7d327033814981f91ee8c2311e878ac43eb0cfb1e997"
+    },
+    "gsap-react-router": {
+      "source": "johnpolacek/animaxxing-skills",
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "sourceType": "github",
+      "skillPath": "skills/gsap-react-router/SKILL.md",
+      "computedHash": "dc33520ad90b376f53579882164752948caea563839fa16d1295085cf59411f2"
+    },
+    "gsap-sveltekit": {
+      "source": "johnpolacek/animaxxing-skills",
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "sourceType": "github",
+      "skillPath": "skills/gsap-sveltekit/SKILL.md",
+      "computedHash": "2fd80c26079f9e50a9ea1ab71ad9d85ef26efa3f09b654b350157bc99083bed5"
+    },
+    "gsap-tanstack-router": {
+      "source": "johnpolacek/animaxxing-skills",
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "sourceType": "github",
+      "skillPath": "skills/gsap-tanstack-router/SKILL.md",
+      "computedHash": "9766fab5b3361892d32861018bfc8cc789ca131c2ae9b9d8e36b6c4b42dbccd5"
+    },
+    "gsap-vanilla": {
+      "source": "johnpolacek/animaxxing-skills",
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "sourceType": "github",
+      "skillPath": "skills/gsap-vanilla/SKILL.md",
+      "computedHash": "8d6995667ea923988153eddf9b42bf8e9690ef85604b864b28ba15dda40544b3"
+    },
+    "style-animaxxing": {
+      "source": "johnpolacek/animaxxing-skills",
+      "commit": "8ddf542ec239b018ba43ce0878842205c529b1c6",
+      "sourceType": "github",
+      "skillPath": "skills/style-animaxxing/SKILL.md",
+      "computedHash": "13dc5f38e3ee4cd3d05179465f18db4b9168ab391f2a5c94a5c902b14ea3a6f9"
+    }
+  }
+}
