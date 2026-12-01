@@ -46,11 +46,15 @@ export interface ImageViewerProps {
   images: ImageViewerItem[];
   initialIndex: number;
   onClose: () => void;
+  onDismissStart?: () => void;
   title?: string;
   stationLabel?: string;
   originPoint?: PopupOriginPoint | null;
   isAutoReading?: boolean;
+  ttsStatus?: 'idle' | 'playing' | 'paused' | 'stopped';
+  onTogglePauseAudio?: () => void;
   onStopAudio?: () => void;
+  useModal?: boolean;
 }
 
 function normalizeImageUri(localPath: string): string {
@@ -79,9 +83,13 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   images,
   initialIndex,
   onClose,
+  onDismissStart,
   originPoint,
   isAutoReading = false,
+  ttsStatus = 'idle',
+  onTogglePauseAudio,
   onStopAudio,
+  useModal = true,
 }) => {
   const {width: windowWidth, height: windowHeight} = useWindowDimensions();
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
@@ -98,6 +106,10 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   const imageProgress = useRef(new Animated.Value(1)).current;
   const hlPulse = useRef(new Animated.Value(1)).current;
   const arrowBob = useRef(new Animated.Value(0)).current;
+  const wasVisibleRef = useRef(false);
+  const prevImgKeyRef = useRef('');
+  const closingRef = useRef(false);
+  const closeFailsafeRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Zoom + Pan interactive state
   const zoomScale = useRef(new Animated.Value(1)).current;
@@ -185,6 +197,12 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
 
   useEffect(() => {
     if (!visible) {
+      wasVisibleRef.current = false;
+      closingRef.current = false;
+      if (closeFailsafeRef.current) {
+        clearTimeout(closeFailsafeRef.current);
+        closeFailsafeRef.current = null;
+      }
       return;
     }
 
@@ -193,6 +211,15 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
       Math.min(initialIndex, Math.max(0, images.length - 1)),
     );
     setCurrentIndex(clamped);
+
+    // If popup is ALREADY visible and images updated (e.g. switching from one highlighted phrase to next),
+    // keep the outer backdrop & stage steady so there is zero collapse or blink!
+    if (wasVisibleRef.current) {
+      closingRef.current = false;
+      return;
+    }
+    wasVisibleRef.current = true;
+    closingRef.current = false;
     resetZoom(false);
 
     backdropOpacity.stopAnimation();
@@ -216,27 +243,27 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
     Animated.parallel([
       Animated.timing(backdropOpacity, {
         toValue: 1,
-        duration: 280,
+        duration: 240,
         easing: SIGNATURE_EASING,
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
       Animated.timing(flightProgress, {
         toValue: 1,
-        duration: 440,
+        duration: 360,
         easing: DRAMATIC_OUT,
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
       Animated.timing(chromeProgress, {
         toValue: 1,
-        duration: 360,
-        delay: 110,
+        duration: 300,
+        delay: 70,
         easing: DRAMATIC_OUT,
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
       Animated.timing(ruleProgress, {
         toValue: 1,
-        duration: 480,
-        delay: 150,
+        duration: 380,
+        delay: 100,
         easing: SIGNATURE_EASING,
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
@@ -244,7 +271,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   }, [
     visible,
     initialIndex,
-    images.length,
+    images,
     backdropOpacity,
     flightProgress,
     chromeProgress,
@@ -253,24 +280,39 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
     resetZoom,
   ]);
 
+  const currentImage = images[currentIndex] || images[0];
+  const activeImageKey = currentImage
+    ? `${currentImage._id || ''}_${currentImage.localPath}`
+    : '';
+
   useEffect(() => {
-    imageProgress.stopAnimation();
-    setImgAspect(null);
+    if (!visible) {
+      prevImgKeyRef.current = '';
+      return;
+    }
+    if (prevImgKeyRef.current === activeImageKey) {
+      return;
+    }
+    const isSwitchingInPlace = prevImgKeyRef.current !== '';
+    prevImgKeyRef.current = activeImageKey;
     resetZoom(false);
-    if (!visible || reduceMotion) {
+
+    if (reduceMotion || !isSwitchingInPlace) {
       imageProgress.setValue(1);
       return;
     }
-    imageProgress.setValue(0);
+
+    // Smooth cross-glide transition when switching between consecutive highlighted text images
+    imageProgress.stopAnimation();
+    imageProgress.setValue(0.18);
     Animated.timing(imageProgress, {
       toValue: 1,
-      duration: 320,
+      duration: 260,
       easing: DRAMATIC_OUT,
       useNativeDriver: USE_NATIVE_DRIVER,
     }).start();
-  }, [currentIndex, visible, reduceMotion, imageProgress, resetZoom]);
+  }, [activeImageKey, visible, reduceMotion, imageProgress, resetZoom]);
 
-  const currentImage = images[currentIndex];
   const hasHighlight =
     typeof currentImage?.highlightX === 'number' &&
     typeof currentImage?.highlightY === 'number' &&
@@ -394,36 +436,51 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
     }
   };
 
-  const handleAnimatedClose = () => {
-    if (reduceMotion) {
+  const handleAnimatedClose = useCallback(() => {
+    if (closingRef.current) {
+      return;
+    }
+    closingRef.current = true;
+    onDismissStart?.();
+
+    const finishClose = () => {
+      if (closeFailsafeRef.current) {
+        clearTimeout(closeFailsafeRef.current);
+        closeFailsafeRef.current = null;
+      }
       onClose();
+    };
+
+    if (reduceMotion) {
+      finishClose();
       return;
     }
     backdropOpacity.stopAnimation();
     flightProgress.stopAnimation();
     chromeProgress.stopAnimation();
 
+    closeFailsafeRef.current = setTimeout(finishClose, 210);
     Animated.parallel([
       Animated.timing(backdropOpacity, {
         toValue: 0,
-        duration: 220,
+        duration: 160,
         easing: Easing.in(Easing.cubic),
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
       Animated.timing(flightProgress, {
         toValue: 0,
-        duration: 240,
+        duration: 170,
         easing: Easing.in(Easing.cubic),
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
       Animated.timing(chromeProgress, {
         toValue: 0,
-        duration: 180,
+        duration: 140,
         easing: Easing.in(Easing.cubic),
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
-    ]).start(() => onClose());
-  };
+    ]).start(() => finishClose());
+  }, [backdropOpacity, chromeProgress, flightProgress, onClose, onDismissStart, reduceMotion]);
 
   const handleStep = (delta: -1 | 1) => {
     const next = currentIndex + delta;
@@ -510,6 +567,384 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
         }
       : {};
 
+  if (!useModal && !visible) {
+    return null;
+  }
+
+  const viewerContent = (
+    <Animated.View
+      style={[
+        useModal ? styles.overlay : styles.inlineOverlay,
+        {opacity: backdropOpacity},
+      ]}>
+      {/* Full-bleed backdrop dismisses immediately on any touch outside the image */}
+      <Pressable
+        style={StyleSheet.absoluteFill}
+        onPress={handleAnimatedClose}
+        accessibilityRole="button"
+        accessibilityLabel="Close exhibit popup"
+      />
+
+      {/* Fully Transparent Floating Stage (box-none so taps outside image fall through to backdrop!) */}
+      <Animated.View
+        pointerEvents="box-none"
+        style={[
+          styles.transparentStage,
+          {
+            opacity: stageOpacity,
+            transform: [{translateX}, {translateY}, {scale: stageScale}],
+          },
+        ]}>
+        <View pointerEvents="box-none" style={styles.viewerRow}>
+          {images.length > 1 ? (
+            <AnimaxxingPressable
+              onPress={() => handleStep(-1)}
+              disabled={!hasPrev}
+              style={[styles.navArrow, !hasPrev && styles.navArrowDisabled]}
+              accessibilityRole="button"
+              accessibilityLabel="Previous image"
+              reduceMotion={reduceMotion}>
+              <Text style={styles.navArrowText}>←</Text>
+            </AnimaxxingPressable>
+          ) : null}
+
+          <View
+            pointerEvents="box-none"
+            onLayout={e => {
+              const {width, height} = e.nativeEvent.layout;
+              if (width > 0 && height > 0) {
+                setMountSize({w: width, h: height});
+              }
+            }}
+            style={styles.imageMount}
+            {...panResponder.panHandlers}
+            {...(webWheelProp as object)}>
+            {currentImage ? (
+              <Animated.View
+                style={[
+                  {
+                    width: renderedRect.w,
+                    height: renderedRect.h,
+                    opacity: imageProgress,
+                    transform: [
+                      {translateX: slideOffsetX},
+                      {translateX: panX},
+                      {translateY: panY},
+                      {scale: slideScale},
+                      {scale: zoomScale},
+                    ],
+                  },
+                ]}>
+                <Pressable
+                  onPress={handleImageDoubleTap}
+                  style={{width: '100%', height: '100%'}}>
+                  <Image
+                    source={{uri: normalizeImageUri(currentImage.localPath)}}
+                    onLoad={e => {
+                      const src = e.nativeEvent?.source;
+                      if (src?.width && src?.height) {
+                        setImgAspect({w: src.width, h: src.height});
+                      }
+                    }}
+                    style={styles.image}
+                    resizeMode="contain"
+                  />
+                  {hasHighlight ? (
+                    <>
+                      <Animated.View
+                        pointerEvents="none"
+                        style={[
+                          styles.highlightBox,
+                          {
+                            left: `${(currentImage.highlightX ?? 0) * 100}%`,
+                            top: `${(currentImage.highlightY ?? 0) * 100}%`,
+                            width: `${(currentImage.highlightW ?? 0.2) * 100}%`,
+                            height: `${(currentImage.highlightH ?? 0.2) * 100}%`,
+                            opacity: hlPulse,
+                          },
+                        ]}
+                      />
+                      {(() => {
+                        const rw = Math.max(1, renderedRect.w);
+                        const rh = Math.max(1, renderedRect.h);
+                        const hx = currentImage.highlightX ?? 0;
+                        const hy = currentImage.highlightY ?? 0;
+                        const hw = currentImage.highlightW ?? 0.2;
+                        const hh = currentImage.highlightH ?? 0.2;
+                        const cx = (hx + hw / 2) * rw;
+                        const cy = (hy + hh / 2) * rh;
+                        const fromBelow = hy < 0.24;
+                        const tipY = fromBelow
+                          ? Math.min(rh - 8, (hy + hh) * rh + 3)
+                          : Math.max(8, hy * rh - 3);
+                        const tailY = fromBelow
+                          ? Math.min(rh - 10, tipY + 46)
+                          : Math.max(10, tipY - 46);
+                        const tailX =
+                          cx < rw / 2
+                            ? Math.min(rw - 16, cx + 22)
+                            : Math.max(16, cx - 22);
+                        const angle = Math.atan2(tipY - tailY, cx - tailX);
+                        const headLen = 14;
+                        const p1x = cx - headLen * Math.cos(angle - Math.PI / 6);
+                        const p1y = tipY - headLen * Math.sin(angle - Math.PI / 6);
+                        const p2x = cx - headLen * Math.cos(angle + Math.PI / 6);
+                        const p2y = tipY - headLen * Math.sin(angle + Math.PI / 6);
+                        const bobDir = fromBelow ? -6 : 6;
+
+                        return (
+                          <Animated.View
+                            pointerEvents="none"
+                            style={[
+                              StyleSheet.absoluteFill,
+                              {
+                                transform: [
+                                  {
+                                    translateY: arrowBob.interpolate({
+                                      inputRange: [0, 1],
+                                      outputRange: [0, bobDir],
+                                    }),
+                                  },
+                                ],
+                              },
+                            ]}>
+                            <Svg width={rw} height={rh}>
+                              <Line
+                                x1={tailX}
+                                y1={tailY}
+                                x2={cx}
+                                y2={tipY}
+                                stroke="#0B1F3A"
+                                strokeWidth={7}
+                                strokeLinecap="round"
+                              />
+                              <Line
+                                x1={tailX}
+                                y1={tailY}
+                                x2={cx}
+                                y2={tipY}
+                                stroke="#F59E0B"
+                                strokeWidth={3.5}
+                                strokeLinecap="round"
+                              />
+                              <Polygon
+                                points={`${cx},${tipY} ${p1x},${p1y} ${p2x},${p2y}`}
+                                fill="#F59E0B"
+                                stroke="#0B1F3A"
+                                strokeWidth={2}
+                              />
+                              <Circle
+                                cx={cx}
+                                cy={cy}
+                                r={5}
+                                fill="#F59E0B"
+                                stroke="#0B1F3A"
+                                strokeWidth={2}
+                              />
+                            </Svg>
+                            {currentImage.highlightLabel ? (
+                              <View
+                                style={[
+                                  styles.highlightBadge,
+                                  {
+                                    left: Math.max(
+                                      8,
+                                      Math.min(rw - 180, tailX - 60),
+                                    ),
+                                    top: fromBelow
+                                      ? Math.min(rh - 28, tailY + 6)
+                                      : Math.max(4, tailY - 28),
+                                  },
+                                ]}>
+                                <Text style={styles.highlightBadgeText}>
+                                  {currentImage.highlightLabel}
+                                </Text>
+                              </View>
+                            ) : null}
+                          </Animated.View>
+                        );
+                      })()}
+                    </>
+                  ) : null}
+                </Pressable>
+              </Animated.View>
+            ) : (
+              <Text style={styles.emptyText}>Image unavailable</Text>
+            )}
+          </View>
+
+          {images.length > 1 ? (
+            <AnimaxxingPressable
+              onPress={() => handleStep(1)}
+              disabled={!hasNext}
+              style={[styles.navArrow, !hasNext && styles.navArrowDisabled]}
+              accessibilityRole="button"
+              accessibilityLabel="Next image"
+              reduceMotion={reduceMotion}>
+              <Text style={styles.navArrowText}>→</Text>
+            </AnimaxxingPressable>
+          ) : null}
+        </View>
+
+        {/* Transparent Floating Caption + Counter Strip */}
+        <Animated.View
+          pointerEvents="box-none"
+          style={[
+            styles.bottomSection,
+            {
+              opacity: chromeOpacity,
+              transform: [{translateY: chromeTranslateY}],
+            },
+          ]}>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.captionRule,
+              {transform: [{scaleX: ruleProgress}]},
+            ]}
+          />
+
+          <View pointerEvents="none" style={styles.captionRow}>
+            <Text style={styles.captionText} numberOfLines={2}>
+              {currentImage?.caption ||
+                'INS Rajali Naval Aviation Archival Photograph'}
+            </Text>
+            {images.length > 1 ? (
+              <Text style={styles.counterText}>
+                {currentIndex + 1} / {images.length}
+              </Text>
+            ) : null}
+          </View>
+
+          {images.length > 1 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.thumbStrip}>
+              {images.map((img, idx) => {
+                const selected = idx === currentIndex;
+                return (
+                  <AnimaxxingPressable
+                    key={img._id || `${img.localPath}_${idx}`}
+                    onPress={() => {
+                      setSlideDir(idx >= currentIndex ? 1 : -1);
+                      setCurrentIndex(idx);
+                    }}
+                    style={[
+                      styles.thumbItem,
+                      selected && styles.thumbItemSelected,
+                    ]}
+                    reduceMotion={reduceMotion}>
+                    <Image
+                      source={{uri: normalizeImageUri(img.localPath)}}
+                      style={styles.thumbImg}
+                      resizeMode="cover"
+                    />
+                  </AnimaxxingPressable>
+                );
+              })}
+            </ScrollView>
+          ) : null}
+        </Animated.View>
+      </Animated.View>
+
+      {/* Floating Top Bar rendered AFTER stage with high elevation so Pause / Stop / Close ALWAYS respond */}
+      <Animated.View
+        pointerEvents="box-none"
+        style={[
+          styles.floatingTopBar,
+          {
+            opacity: chromeOpacity,
+            transform: [{translateY: chromeTranslateY}],
+          },
+        ]}>
+        <View style={styles.zoomPill}>
+          <AnimaxxingPressable
+            onPress={() =>
+              applyZoomImmediate(
+                currentZoomRef.current - 0.35,
+                undefined,
+                undefined,
+                true,
+              )
+            }
+            disabled={zoomPct <= 100}
+            style={styles.zoomBtn}
+            reduceMotion={reduceMotion}
+            accessibilityRole="button"
+            accessibilityLabel="Zoom out image">
+            <Text style={styles.zoomBtnText}>−</Text>
+          </AnimaxxingPressable>
+
+          <AnimaxxingPressable
+            onPress={() => resetZoom(true)}
+            style={styles.zoomPctBtn}
+            reduceMotion={reduceMotion}
+            accessibilityRole="button"
+            accessibilityLabel="Reset image zoom">
+            <Text style={styles.zoomPctText}>{zoomPct}%</Text>
+          </AnimaxxingPressable>
+
+          <AnimaxxingPressable
+            onPress={() =>
+              applyZoomImmediate(
+                currentZoomRef.current + 0.35,
+                undefined,
+                undefined,
+                true,
+              )
+            }
+            disabled={zoomPct >= 350}
+            style={styles.zoomBtn}
+            reduceMotion={reduceMotion}
+            accessibilityRole="button"
+            accessibilityLabel="Zoom in image">
+            <Text style={styles.zoomBtnText}>+</Text>
+          </AnimaxxingPressable>
+        </View>
+
+        {onTogglePauseAudio && (ttsStatus === 'playing' || ttsStatus === 'paused') ? (
+          <AnimaxxingPressable
+            onPress={onTogglePauseAudio}
+            style={styles.pauseAudioBtn}
+            reduceMotion={reduceMotion}
+            accessibilityRole="button"
+            accessibilityLabel={
+              ttsStatus === 'paused' ? 'Resume audio' : 'Pause audio'
+            }>
+            <Text style={styles.pauseAudioText}>
+              {ttsStatus === 'paused' ? '▶ RESUME' : '⏸ PAUSE'}
+            </Text>
+          </AnimaxxingPressable>
+        ) : null}
+
+        {isAutoReading && onStopAudio ? (
+          <AnimaxxingPressable
+            onPress={onStopAudio}
+            style={styles.stopAudioBtn}
+            reduceMotion={reduceMotion}
+            accessibilityRole="button"
+            accessibilityLabel="Stop audio narration">
+            <Text style={styles.stopAudioText}>■ STOP</Text>
+          </AnimaxxingPressable>
+        ) : null}
+
+        <AnimaxxingPressable
+          onPress={handleAnimatedClose}
+          style={styles.closeButton}
+          accessibilityRole="button"
+          accessibilityLabel="Close image viewer"
+          reduceMotion={reduceMotion}>
+          <Text style={styles.closeIcon}>CLOSE  ✕</Text>
+        </AnimaxxingPressable>
+      </Animated.View>
+    </Animated.View>
+  );
+
+  if (!useModal) {
+    return viewerContent;
+  }
+
   return (
     <Modal
       visible={visible}
@@ -518,347 +953,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
       supportedOrientations={['landscape']}
       statusBarTranslucent={true}
       onRequestClose={handleAnimatedClose}>
-      <Animated.View style={[styles.overlay, {opacity: backdropOpacity}]}>
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={handleAnimatedClose}
-          accessibilityLabel="Close exhibit popup"
-        />
-
-        {/* Floating Top Bar: Zoom Controls + Optional Stop Audio + Close */}
-        <Animated.View
-          style={[
-            styles.floatingTopBar,
-            {
-              opacity: chromeOpacity,
-              transform: [{translateY: chromeTranslateY}],
-            },
-          ]}>
-          <View style={styles.zoomPill}>
-            <AnimaxxingPressable
-              onPress={() =>
-                applyZoomImmediate(
-                  currentZoomRef.current - 0.35,
-                  undefined,
-                  undefined,
-                  true,
-                )
-              }
-              disabled={zoomPct <= 100}
-              style={styles.zoomBtn}
-              reduceMotion={reduceMotion}
-              accessibilityRole="button"
-              accessibilityLabel="Zoom out image">
-              <Text style={styles.zoomBtnText}>−</Text>
-            </AnimaxxingPressable>
-
-            <AnimaxxingPressable
-              onPress={() => resetZoom(true)}
-              style={styles.zoomPctBtn}
-              reduceMotion={reduceMotion}
-              accessibilityRole="button"
-              accessibilityLabel="Reset image zoom">
-              <Text style={styles.zoomPctText}>{zoomPct}%</Text>
-            </AnimaxxingPressable>
-
-            <AnimaxxingPressable
-              onPress={() =>
-                applyZoomImmediate(
-                  currentZoomRef.current + 0.35,
-                  undefined,
-                  undefined,
-                  true,
-                )
-              }
-              disabled={zoomPct >= 350}
-              style={styles.zoomBtn}
-              reduceMotion={reduceMotion}
-              accessibilityRole="button"
-              accessibilityLabel="Zoom in image">
-              <Text style={styles.zoomBtnText}>+</Text>
-            </AnimaxxingPressable>
-          </View>
-
-          {isAutoReading && onStopAudio ? (
-            <AnimaxxingPressable
-              onPress={onStopAudio}
-              style={styles.stopAudioBtn}
-              reduceMotion={reduceMotion}
-              accessibilityRole="button"
-              accessibilityLabel="Stop audio narration">
-              <Text style={styles.stopAudioText}>STOP AUDIO</Text>
-            </AnimaxxingPressable>
-          ) : null}
-
-          <AnimaxxingPressable
-            onPress={handleAnimatedClose}
-            style={styles.closeButton}
-            accessibilityRole="button"
-            accessibilityLabel="Close image viewer"
-            reduceMotion={reduceMotion}>
-            <Text style={styles.closeIcon}>CLOSE  ✕</Text>
-          </AnimaxxingPressable>
-        </Animated.View>
-
-        {/* Fully Transparent Floating Stage */}
-        <Animated.View
-          style={[
-            styles.transparentStage,
-            {
-              opacity: stageOpacity,
-              transform: [{translateX}, {translateY}, {scale: stageScale}],
-            },
-          ]}>
-          <View style={styles.viewerRow}>
-            {images.length > 1 ? (
-              <AnimaxxingPressable
-                onPress={() => handleStep(-1)}
-                disabled={!hasPrev}
-                style={[styles.navArrow, !hasPrev && styles.navArrowDisabled]}
-                accessibilityRole="button"
-                accessibilityLabel="Previous image"
-                reduceMotion={reduceMotion}>
-                <Text style={styles.navArrowText}>←</Text>
-              </AnimaxxingPressable>
-            ) : null}
-
-            <View
-              onLayout={e => {
-                const {width, height} = e.nativeEvent.layout;
-                if (width > 0 && height > 0) {
-                  setMountSize({w: width, h: height});
-                }
-              }}
-              style={styles.imageMount}
-              {...panResponder.panHandlers}
-              {...(webWheelProp as object)}>
-              <Pressable
-                onPress={handleImageDoubleTap}
-                style={styles.pinchSurface}>
-                {currentImage ? (
-                  <Animated.View
-                    style={[
-                      {
-                        width: renderedRect.w,
-                        height: renderedRect.h,
-                        opacity: imageProgress,
-                        transform: [
-                          {translateX: slideOffsetX},
-                          {translateX: panX},
-                          {translateY: panY},
-                          {scale: slideScale},
-                          {scale: zoomScale},
-                        ],
-                      },
-                    ]}>
-                    <Image
-                      source={{uri: normalizeImageUri(currentImage.localPath)}}
-                      onLoad={e => {
-                        const src = e.nativeEvent?.source;
-                        if (src?.width && src?.height) {
-                          setImgAspect({w: src.width, h: src.height});
-                        }
-                      }}
-                      style={styles.image}
-                      resizeMode="contain"
-                    />
-                    {hasHighlight ? (
-                      <>
-                        <Animated.View
-                          pointerEvents="none"
-                          style={[
-                            styles.highlightBox,
-                            {
-                              left: `${(currentImage.highlightX ?? 0) * 100}%`,
-                              top: `${(currentImage.highlightY ?? 0) * 100}%`,
-                              width: `${(currentImage.highlightW ?? 0.2) * 100}%`,
-                              height: `${(currentImage.highlightH ?? 0.2) * 100}%`,
-                              opacity: hlPulse,
-                            },
-                          ]}
-                        />
-                        {(() => {
-                          const rw = Math.max(1, renderedRect.w);
-                          const rh = Math.max(1, renderedRect.h);
-                          const hx = currentImage.highlightX ?? 0;
-                          const hy = currentImage.highlightY ?? 0;
-                          const hw = currentImage.highlightW ?? 0.2;
-                          const hh = currentImage.highlightH ?? 0.2;
-                          const cx = (hx + hw / 2) * rw;
-                          const cy = (hy + hh / 2) * rh;
-                          const fromBelow = hy < 0.24;
-                          const tipY = fromBelow
-                            ? Math.min(rh - 8, (hy + hh) * rh + 3)
-                            : Math.max(8, hy * rh - 3);
-                          const tailY = fromBelow
-                            ? Math.min(rh - 10, tipY + 46)
-                            : Math.max(10, tipY - 46);
-                          const tailX =
-                            cx < rw / 2
-                              ? Math.min(rw - 16, cx + 22)
-                              : Math.max(16, cx - 22);
-                          const angle = Math.atan2(tipY - tailY, cx - tailX);
-                          const headLen = 14;
-                          const p1x = cx - headLen * Math.cos(angle - Math.PI / 6);
-                          const p1y = tipY - headLen * Math.sin(angle - Math.PI / 6);
-                          const p2x = cx - headLen * Math.cos(angle + Math.PI / 6);
-                          const p2y = tipY - headLen * Math.sin(angle + Math.PI / 6);
-                          const bobDir = fromBelow ? -6 : 6;
-
-                          return (
-                            <Animated.View
-                              pointerEvents="none"
-                              style={[
-                                StyleSheet.absoluteFill,
-                                {
-                                  transform: [
-                                    {
-                                      translateY: arrowBob.interpolate({
-                                        inputRange: [0, 1],
-                                        outputRange: [0, bobDir],
-                                      }),
-                                    },
-                                  ],
-                                },
-                              ]}>
-                              <Svg width={rw} height={rh}>
-                                <Line
-                                  x1={tailX}
-                                  y1={tailY}
-                                  x2={cx}
-                                  y2={tipY}
-                                  stroke="#0B1F3A"
-                                  strokeWidth={7}
-                                  strokeLinecap="round"
-                                />
-                                <Line
-                                  x1={tailX}
-                                  y1={tailY}
-                                  x2={cx}
-                                  y2={tipY}
-                                  stroke="#F59E0B"
-                                  strokeWidth={3.5}
-                                  strokeLinecap="round"
-                                />
-                                <Polygon
-                                  points={`${cx},${tipY} ${p1x},${p1y} ${p2x},${p2y}`}
-                                  fill="#F59E0B"
-                                  stroke="#0B1F3A"
-                                  strokeWidth={2}
-                                />
-                                <Circle
-                                  cx={cx}
-                                  cy={cy}
-                                  r={5}
-                                  fill="#F59E0B"
-                                  stroke="#0B1F3A"
-                                  strokeWidth={2}
-                                />
-                              </Svg>
-                              {currentImage.highlightLabel ? (
-                                <View
-                                  style={[
-                                    styles.highlightBadge,
-                                    {
-                                      left: Math.max(
-                                        8,
-                                        Math.min(rw - 180, tailX - 60),
-                                      ),
-                                      top: fromBelow
-                                        ? Math.min(rh - 28, tailY + 6)
-                                        : Math.max(4, tailY - 28),
-                                    },
-                                  ]}>
-                                  <Text style={styles.highlightBadgeText}>
-                                    {currentImage.highlightLabel}
-                                  </Text>
-                                </View>
-                              ) : null}
-                            </Animated.View>
-                          );
-                        })()}
-                      </>
-                    ) : null}
-                  </Animated.View>
-                ) : (
-                  <Text style={styles.emptyText}>Image unavailable</Text>
-                )}
-              </Pressable>
-            </View>
-
-            {images.length > 1 ? (
-              <AnimaxxingPressable
-                onPress={() => handleStep(1)}
-                disabled={!hasNext}
-                style={[styles.navArrow, !hasNext && styles.navArrowDisabled]}
-                accessibilityRole="button"
-                accessibilityLabel="Next image"
-                reduceMotion={reduceMotion}>
-                <Text style={styles.navArrowText}>→</Text>
-              </AnimaxxingPressable>
-            ) : null}
-          </View>
-
-          {/* Transparent Floating Caption + Counter Strip */}
-          <Animated.View
-            style={[
-              styles.bottomSection,
-              {
-                opacity: chromeOpacity,
-                transform: [{translateY: chromeTranslateY}],
-              },
-            ]}>
-            <Animated.View
-              style={[
-                styles.captionRule,
-                {transform: [{scaleX: ruleProgress}]},
-              ]}
-            />
-
-            <View style={styles.captionRow}>
-              <Text style={styles.captionText} numberOfLines={2}>
-                {currentImage?.caption ||
-                  'INS Rajali Naval Aviation Archival Photograph'}
-              </Text>
-              {images.length > 1 ? (
-                <Text style={styles.counterText}>
-                  {currentIndex + 1} / {images.length}
-                </Text>
-              ) : null}
-            </View>
-
-            {images.length > 1 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.thumbStrip}>
-                {images.map((img, idx) => {
-                  const selected = idx === currentIndex;
-                  return (
-                    <AnimaxxingPressable
-                      key={img._id || `${img.localPath}_${idx}`}
-                      onPress={() => {
-                        setSlideDir(idx >= currentIndex ? 1 : -1);
-                        setCurrentIndex(idx);
-                      }}
-                      style={[
-                        styles.thumbItem,
-                        selected && styles.thumbItemSelected,
-                      ]}
-                      reduceMotion={reduceMotion}>
-                      <Image
-                        source={{uri: normalizeImageUri(img.localPath)}}
-                        style={styles.thumbImg}
-                        resizeMode="cover"
-                      />
-                    </AnimaxxingPressable>
-                  );
-                })}
-              </ScrollView>
-            ) : null}
-          </Animated.View>
-        </Animated.View>
-      </Animated.View>
+      {viewerContent}
     </Modal>
   );
 };
@@ -872,14 +967,40 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.lg,
   },
+  inlineOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 80,
+    elevation: 80,
+    backgroundColor: 'rgba(5, 11, 22, 0.82)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
+  },
   floatingTopBar: {
     position: 'absolute',
-    top: spacing.lg,
-    right: spacing.xl,
-    zIndex: 20,
+    top: spacing.md,
+    right: spacing.lg,
+    zIndex: 60,
+    elevation: 60,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+  },
+  pauseAudioBtn: {
+    backgroundColor: 'rgba(217, 119, 6, 0.28)',
+    borderColor: '#F59E0B',
+    borderWidth: 1,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  pauseAudioText: {
+    color: '#FEF3C7',
+    fontFamily: typography.fontMono,
+    fontSize: 11,
+    fontWeight: typography.fontWeightBold,
+    letterSpacing: 1.0,
   },
   zoomPill: {
     flexDirection: 'row',

@@ -93,7 +93,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const autoPopupHoldOpenRef = useRef(false);
   const activeAutoTriggerKeyRef = useRef('');
   const playbackSessionIdRef = useRef(0);
-  const dismissedSessionRef = useRef<number | null>(null);
+  const dismissedAutoKeysRef = useRef<Set<string>>(new Set());
   const leftPanelRef = useRef<View | null>(null);
   const leftPanelBoxRef = useRef<{x: number; y: number; w: number; h: number}>({
     x: 40,
@@ -347,16 +347,16 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       .trim();
   }, []);
 
-  const isImageActiveAtMoment = useCallback(
+  const getImageActiveMatch = useCallback(
     (
       img: ImageItem,
       chunkText: string,
       progress: number,
-    ): boolean => {
+    ): {active: boolean; startRatio: number} => {
       const phrase = normalizePhrase(img.linkedPhrase);
       const normChunk = normalizePhrase(chunkText);
       if (!phrase || !normChunk) {
-        return false;
+        return {active: false, startRatio: -1};
       }
 
       let matchIdx = normChunk.indexOf(phrase);
@@ -372,7 +372,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
           const tailPos = normChunk.indexOf(tail3);
           if (headPos >= 0) {
             matchIdx = headPos;
-            matchLen = tailPos >= headPos ? tailPos + tail3.length - headPos : normChunk.length - headPos;
+            matchLen =
+              tailPos >= headPos
+                ? tailPos + tail3.length - headPos
+                : normChunk.length - headPos;
           } else if (tailPos >= 0) {
             matchIdx = tailPos;
             matchLen = tail3.length;
@@ -381,30 +384,31 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       }
 
       if (matchIdx < 0) {
-        return false;
+        return {active: false, startRatio: -1};
       }
 
-      const startRatio = Math.max(0, matchIdx / normChunk.length - 0.08);
+      const exactRatio = matchIdx / normChunk.length;
+      const startRatio = Math.max(0, exactRatio - 0.08);
       if (img.autoCloseOnEnd === false || img.linkedPhraseEndMode === 'manual') {
-        return progress >= startRatio;
+        return {active: progress >= startRatio, startRatio: exactRatio};
       }
       if (img.linkedPhraseEndMode === 'phrase') {
         const endRatio = Math.min(1, (matchIdx + matchLen) / normChunk.length + 0.14);
-        return progress >= startRatio && progress <= endRatio;
+        return {
+          active: progress >= startRatio && progress <= endRatio,
+          startRatio: exactRatio,
+        };
       }
-      return progress >= startRatio;
+      return {active: progress >= startRatio, startRatio: exactRatio};
     },
     [normalizePhrase],
   );
 
   useEffect(() => {
     const activeTtsPointId = currentTtsInfoPointId || selectedInfoPointId;
-    if (ttsStatus !== 'playing' || !activeTtsPointId) {
-      if (ttsStatus === 'stopped' || ttsStatus === 'idle') {
-        activeAutoTriggerKeyRef.current = '';
-      }
+    if (!activeTtsPointId || ttsStatus === 'idle' || ttsStatus === 'stopped') {
+      activeAutoTriggerKeyRef.current = '';
       if (autoLinkedImageOpenRef.current && !autoPopupHoldOpenRef.current) {
-        activeAutoTriggerKeyRef.current = '';
         setViewerVisible(false);
         setViewerAutoOpenedByTts(false);
         autoLinkedImageOpenRef.current = false;
@@ -412,8 +416,8 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       return;
     }
 
-    // If user closed the auto-popup during this reading session, keep it closed until manually touched or next Play
-    if (dismissedSessionRef.current === playbackSessionIdRef.current) {
+    // While paused, keep any visible popup steady so visitor can inspect/zoom or close manually
+    if (ttsStatus === 'paused') {
       return;
     }
 
@@ -426,12 +430,26 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     }
 
     const pt = infoPoints.find(ip => ip._id === activeTtsPointId) || null;
-    const matchingImages = pointImages.filter(img =>
-      isImageActiveAtMoment(img, currentChunkText, chunkProgress),
-    );
+    const activeEntries = pointImages
+      .map(img => ({img, match: getImageActiveMatch(img, currentChunkText, chunkProgress)}))
+      .filter(entry => entry.match.active);
+
+    // When multiple highlighted phrases exist in the same sentence, switch smoothly to the
+    // most recently reached highlight group instead of locking on the first phrase's image.
+    let matchingImages: ImageItem[] = [];
+    if (activeEntries.length > 0) {
+      const latestStart = Math.max(...activeEntries.map(e => e.match.startRatio));
+      matchingImages = activeEntries
+        .filter(e => Math.abs(e.match.startRatio - latestStart) <= 0.015)
+        .map(e => e.img);
+    }
 
     if (matchingImages.length > 0) {
       const nextKey = matchingImages.map(m => m._id).join('|');
+      // If user explicitly dismissed this specific phrase popup during this session, keep it closed until touched
+      if (dismissedAutoKeysRef.current.has(nextKey)) {
+        return;
+      }
       if (
         nextKey === activeAutoTriggerKeyRef.current &&
         autoLinkedImageOpenRef.current
@@ -452,15 +470,14 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       setViewerAutoOpenedByTts(true);
       autoLinkedImageOpenRef.current = true;
       setViewerVisible(true);
-    } else if (
-      !isBetweenSentences &&
-      autoLinkedImageOpenRef.current &&
-      !autoPopupHoldOpenRef.current
-    ) {
-      activeAutoTriggerKeyRef.current = '';
-      setViewerVisible(false);
-      setViewerAutoOpenedByTts(false);
-      autoLinkedImageOpenRef.current = false;
+    } else if (autoLinkedImageOpenRef.current && !autoPopupHoldOpenRef.current) {
+      const chunkEndsSentence = /[.!?]["')\]]*$/.test(currentChunkText.trim());
+      if (!isBetweenSentences || chunkEndsSentence) {
+        activeAutoTriggerKeyRef.current = '';
+        setViewerVisible(false);
+        setViewerAutoOpenedByTts(false);
+        autoLinkedImageOpenRef.current = false;
+      }
     }
   }, [
     currentChunkText,
@@ -475,7 +492,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     selectedLocationId,
     getStationOriginPoint,
     buildBreadcrumb,
-    isImageActiveAtMoment,
+    getImageActiveMatch,
   ]);
 
   const handleTTSPlayForPoint = (infoPoint: InfoPoint) => {
@@ -495,7 +512,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     }
 
     playbackSessionIdRef.current += 1;
-    dismissedSessionRef.current = null;
+    dismissedAutoKeysRef.current.clear();
     activeAutoTriggerKeyRef.current = '';
     setSelectedInfoPoint(infoPoint._id);
     setCurrentInfoPointId(infoPoint._id);
@@ -666,53 +683,91 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       backgroundResizeMode="contain"
       backgroundImageStyle={styles.brandWatermark}
       style={styles.container}>
-      <Header
-        locationTitle={currentLocation?.title || 'Aircraft Station'}
-        onAdminLongPress={() => {
-          ttsService.stop();
-          navigation.navigate('AdminLogin');
-        }}
-        isSyncing={isSyncing || isAutoSyncing}
-      />
-
-      <View style={styles.splitRow}>
-        <Animated.View
-          ref={leftPanelRef}
-          onLayout={() => {
-            leftPanelRef.current?.measureInWindow?.((x, y, w, h) => {
-              if (w > 0 && h > 0) {
-                leftPanelBoxRef.current = {x, y, w, h};
-              }
-            });
+      <View style={styles.stageContainer}>
+        <Header
+          locationTitle={currentLocation?.title || 'Aircraft Station'}
+          onAdminLongPress={() => {
+            ttsService.stop();
+            navigation.navigate('AdminLogin');
           }}
-          style={[styles.leftPanel, leftPanelAnim]}>
-          <AircraftOutline
-            selectedLocation={selectedLocationId}
-            assignedLocation={assignedLocation}
-            customLocations={locations}
-            onLocationPress={handleLocationPress}
-            onLocationDoublePress={handleLocationDoublePress}
-            isSpeaking={ttsStatus === 'playing'}
-          />
-        </Animated.View>
+          isSyncing={isSyncing || isAutoSyncing}
+        />
 
-        <View style={styles.rightPanel}>
-          <ContentPanel
-            locationId={selectedLocationId}
-            locationTitle={currentLocation?.title}
-            locationIntro={currentLocation?.shortIntro}
-            sections={sections}
-            infoPoints={infoPoints}
-            images={imagesByInfoPoint}
-            selectedSectionId={selectedSectionId}
-            selectedInfoPointId={selectedInfoPointId}
-            onSectionChange={handleSectionChange}
-            onSectionDoublePress={handleSectionDoublePress}
-            onInfoPointSelect={handleInfoPointSelect}
-            onImagePress={handleImagePress}
-            onTTSPlay={handleTTSPlayForPoint}
-          />
+        <View style={styles.splitRow}>
+          <Animated.View
+            ref={leftPanelRef}
+            onLayout={() => {
+              leftPanelRef.current?.measureInWindow?.((x, y, w, h) => {
+                if (w > 0 && h > 0) {
+                  leftPanelBoxRef.current = {x, y, w, h};
+                }
+              });
+            }}
+            style={[styles.leftPanel, leftPanelAnim]}>
+            <AircraftOutline
+              selectedLocation={selectedLocationId}
+              assignedLocation={assignedLocation}
+              customLocations={locations}
+              onLocationPress={handleLocationPress}
+              onLocationDoublePress={handleLocationDoublePress}
+              isSpeaking={ttsStatus === 'playing'}
+            />
+          </Animated.View>
+
+          <View style={styles.rightPanel}>
+            <ContentPanel
+              locationId={selectedLocationId}
+              locationTitle={currentLocation?.title}
+              locationIntro={currentLocation?.shortIntro}
+              sections={sections}
+              infoPoints={infoPoints}
+              images={imagesByInfoPoint}
+              selectedSectionId={selectedSectionId}
+              selectedInfoPointId={selectedInfoPointId}
+              onSectionChange={handleSectionChange}
+              onSectionDoublePress={handleSectionDoublePress}
+              onInfoPointSelect={handleInfoPointSelect}
+              onImagePress={handleImagePress}
+              onTTSPlay={handleTTSPlayForPoint}
+            />
+          </View>
         </View>
+
+        <ImageViewer
+          useModal={false}
+          visible={viewerVisible}
+          images={viewerImages}
+          initialIndex={viewerIndex}
+          title={viewerTitle}
+          stationLabel={viewerStationLabel}
+          originPoint={viewerOrigin}
+          isAutoReading={viewerAutoOpenedByTts && (ttsStatus === 'playing' || ttsStatus === 'paused')}
+          ttsStatus={ttsStatus}
+          onTogglePauseAudio={() => {
+            if (ttsStatus === 'playing') {
+              ttsService.pause();
+            } else if (ttsStatus === 'paused') {
+              ttsService.resume();
+            }
+          }}
+          onStopAudio={handleStopTTS}
+          onDismissStart={() => {
+            if (autoOpenedByTtsRef.current && activeAutoTriggerKeyRef.current) {
+              dismissedAutoKeysRef.current.add(activeAutoTriggerKeyRef.current);
+            }
+            activeAutoTriggerKeyRef.current = '';
+          }}
+          onClose={() => {
+            if (autoOpenedByTtsRef.current && activeAutoTriggerKeyRef.current) {
+              dismissedAutoKeysRef.current.add(activeAutoTriggerKeyRef.current);
+            }
+            activeAutoTriggerKeyRef.current = '';
+            autoPopupHoldOpenRef.current = false;
+            setViewerVisible(false);
+            setViewerAutoOpenedByTts(false);
+            autoLinkedImageOpenRef.current = false;
+          }}
+        />
       </View>
 
       <TTSControls
@@ -726,26 +781,6 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
         canPrev={canPrev}
         canNext={canNext}
       />
-
-      <ImageViewer
-        visible={viewerVisible}
-        images={viewerImages}
-        initialIndex={viewerIndex}
-        title={viewerTitle}
-        stationLabel={viewerStationLabel}
-        originPoint={viewerOrigin}
-        isAutoReading={viewerAutoOpenedByTts && ttsStatus === 'playing'}
-        onStopAudio={handleStopTTS}
-        onClose={() => {
-          if (autoOpenedByTtsRef.current) {
-            dismissedSessionRef.current = playbackSessionIdRef.current;
-          }
-          autoPopupHoldOpenRef.current = false;
-          setViewerVisible(false);
-          setViewerAutoOpenedByTts(false);
-          autoLinkedImageOpenRef.current = false;
-        }}
-      />
     </ScreenBackground>
   );
 };
@@ -755,6 +790,12 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
     height: '100%',
+    overflow: 'hidden',
+  },
+  stageContainer: {
+    flex: 1,
+    minHeight: 0,
+    position: 'relative',
     overflow: 'hidden',
   },
   brandWatermark: {
