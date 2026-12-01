@@ -21,16 +21,19 @@ import {
   deleteSection,
   deleteSectionImage,
   getAllSectionImages,
+  getImages,
   getInfoPoints,
   getLocationById,
   getLocations,
   getSections,
+  upsertImage,
   upsertInfoPoint,
   upsertSection,
   upsertSectionImage,
 } from '../services/db/realmQueries';
 import {ttsService} from '../services/tts/ttsService';
 import {
+  ImageItem,
   InfoPoint,
   Location,
   Section,
@@ -40,6 +43,7 @@ import {useSettingsStore} from '../store/settingsStore';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
 import {spacing} from '../theme/spacing';
+import {splitSentences} from '../utils/sentenceSplitter';
 
 type Props = StackScreenProps<AdminStackParamList, 'AdminSection'>;
 
@@ -90,6 +94,10 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   );
   const [sectionTitleInput, setSectionTitleInput] = useState('');
   const [sectionOrderInput, setSectionOrderInput] = useState('1');
+  const [sectionModalImagePath, setSectionModalImagePath] = useState<string | null>(
+    null,
+  );
+  const [sectionModalRemoveImg, setSectionModalRemoveImg] = useState(false);
 
   // InfoPoint modal state
   const [ipModalOpen, setIpModalOpen] = useState(false);
@@ -99,6 +107,12 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   const [ipBodyInput, setIpBodyInput] = useState('');
   const [ipTtsInput, setIpTtsInput] = useState('');
   const [ipOrderInput, setIpOrderInput] = useState('1');
+  const [ipImages, setIpImages] = useState<ImageItem[]>([]);
+  const [activeSentenceNum, setActiveSentenceNum] = useState<number | null>(
+    null,
+  );
+  const [markerEndInput, setMarkerEndInput] = useState('');
+  const [markerAutoClose, setMarkerAutoClose] = useState(true);
 
   const refreshData = useCallback(() => {
     setAllLocations(getLocations());
@@ -138,6 +152,8 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     setEditingSectionId(undefined);
     setSectionTitleInput('');
     setSectionOrderInput(String(sections.length + 1));
+    setSectionModalImagePath(null);
+    setSectionModalRemoveImg(false);
     setSectionModalOpen(true);
   };
 
@@ -145,7 +161,44 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     setEditingSectionId(sec._id);
     setSectionTitleInput(sec.title);
     setSectionOrderInput(String(sec.displayOrder));
+    setSectionModalImagePath(sectionImages[sec._id] || null);
+    setSectionModalRemoveImg(false);
     setSectionModalOpen(true);
+  };
+
+  const pickImageForSectionModal = async () => {
+    try {
+      const result = await launchImageLibrary({
+        mediaType: 'photo',
+        selectionLimit: 1,
+      });
+      if (result.didCancel || !result.assets || result.assets.length === 0) {
+        return;
+      }
+      const asset = result.assets[0];
+      if (!asset.uri) {
+        return;
+      }
+      const sourcePath = asset.uri.startsWith('file://')
+        ? decodeURIComponent(asset.uri.replace(/^file:\/\//, ''))
+        : asset.uri;
+      const mediaDir = `${RNFS.DocumentDirectoryPath}/museum_media`;
+      await RNFS.mkdir(mediaDir);
+      const rawExt =
+        asset.fileName?.split('.').pop() ||
+        asset.type?.split('/').pop() ||
+        'jpg';
+      const ext =
+        rawExt.replace(/[^a-zA-Z0-9]/g, '').toLowerCase().slice(0, 5) || 'jpg';
+      const destPath = `${mediaDir}/section_draft_${Date.now()}.${ext}`;
+      await RNFS.copyFile(sourcePath, destPath);
+      setSectionModalImagePath(destPath);
+      setSectionModalRemoveImg(false);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Could not select section image.';
+      Alert.alert('Image Import Failed', msg);
+    }
   };
 
   const saveSection = () => {
@@ -158,6 +211,12 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
       title: sectionTitleInput.trim(),
       displayOrder: parseInt(sectionOrderInput, 10) || 1,
     });
+    if (sectionModalImagePath) {
+      upsertSectionImage(saved._id, sectionModalImagePath);
+    } else if (sectionModalRemoveImg) {
+      deleteSectionImage(saved._id);
+    }
+    bumpContentRevision();
     setSectionModalOpen(false);
     setExpandedSectionId(saved._id);
     refreshData();
@@ -253,6 +312,8 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     setIpBodyInput('');
     setIpTtsInput('');
     setIpOrderInput(String(count + 1));
+    setIpImages([]);
+    setActiveSentenceNum(null);
     setIpModalOpen(true);
   };
 
@@ -263,7 +324,104 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     setIpBodyInput(ip.body);
     setIpTtsInput(ip.ttsText);
     setIpOrderInput(String(ip.displayOrder));
+    setIpImages(getImages(ip._id));
+    setActiveSentenceNum(null);
     setIpModalOpen(true);
+  };
+
+  const ensureInfoPointDraftSaved = (): string | null => {
+    if (editingIpId) {
+      return editingIpId;
+    }
+    if (!ipTitleInput.trim() || !ipBodyInput.trim()) {
+      Alert.alert(
+        'Enter Text First',
+        'Please enter Topic Title and Body Text before linking sentence images.',
+      );
+      return null;
+    }
+    const saved = upsertInfoPoint({
+      sectionId: ipTargetSectionId,
+      title: ipTitleInput.trim(),
+      body: ipBodyInput.trim(),
+      ttsText: ipTtsInput.trim() || ipBodyInput.trim(),
+      displayOrder: parseInt(ipOrderInput, 10) || 1,
+    });
+    setEditingIpId(saved._id);
+    refreshData();
+    return saved._id;
+  };
+
+  const linkImageAtSentence = (img: ImageItem, sentenceNum: number) => {
+    const parsedEnd = parseInt(markerEndInput, 10);
+    const endIdx =
+      !Number.isNaN(parsedEnd) && parsedEnd >= sentenceNum
+        ? parsedEnd
+        : sentenceNum;
+    upsertImage({
+      _id: img._id,
+      infoPointId: img.infoPointId,
+      localPath: img.localPath,
+      caption: img.caption,
+      displayOrder: img.displayOrder,
+      linkedSentenceIndex: sentenceNum,
+      linkedEndSentenceIndex: endIdx,
+      autoCloseOnEnd: markerAutoClose,
+      highlightX: img.highlightX,
+      highlightY: img.highlightY,
+      highlightW: img.highlightW,
+      highlightH: img.highlightH,
+      highlightLabel: img.highlightLabel,
+    });
+    bumpContentRevision();
+    setIpImages(getImages(img.infoPointId));
+  };
+
+  const uploadAndLinkSentenceImage = async (sentenceNum: number) => {
+    const ipId = ensureInfoPointDraftSaved();
+    if (!ipId) {
+      return;
+    }
+    try {
+      const result = await launchImageLibrary({
+        mediaType: 'photo',
+        selectionLimit: 1,
+      });
+      if (result.didCancel || !result.assets || result.assets.length === 0) {
+        return;
+      }
+      const asset = result.assets[0];
+      if (!asset.uri) {
+        return;
+      }
+      const sourcePath = asset.uri.startsWith('file://')
+        ? decodeURIComponent(asset.uri.replace(/^file:\/\//, ''))
+        : asset.uri;
+      const mediaDir = `${RNFS.DocumentDirectoryPath}/museum_media`;
+      await RNFS.mkdir(mediaDir);
+      const ext = asset.fileName?.split('.').pop() || 'jpg';
+      const destPath = `${mediaDir}/exhibit_${Date.now()}.${ext}`;
+      await RNFS.copyFile(sourcePath, destPath);
+      const parsedEnd = parseInt(markerEndInput, 10);
+      const endIdx =
+        !Number.isNaN(parsedEnd) && parsedEnd >= sentenceNum
+          ? parsedEnd
+          : sentenceNum;
+      upsertImage({
+        infoPointId: ipId,
+        localPath: destPath,
+        caption: asset.fileName || 'Museum Exhibit Image',
+        linkedSentenceIndex: sentenceNum,
+        linkedEndSentenceIndex: endIdx,
+        autoCloseOnEnd: markerAutoClose,
+      });
+      bumpContentRevision();
+      setIpImages(getImages(ipId));
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Could not import selected image.';
+      Alert.alert('Image Import Failed', msg);
+    }
   };
 
   const saveInfoPoint = () => {
@@ -278,6 +436,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
       ttsText: ipTtsInput.trim() || ipBodyInput.trim(),
       displayOrder: parseInt(ipOrderInput, 10) || 1,
     });
+    bumpContentRevision();
     setIpModalOpen(false);
     refreshData();
   };
@@ -479,6 +638,37 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
               keyboardType="numeric"
               style={styles.input}
             />
+            <Text style={styles.fieldLabel}>Section Card Image</Text>
+            <View style={styles.sectionMediaRow}>
+              {sectionModalImagePath ? (
+                <Image
+                  source={{uri: normalizeImageUri(sectionModalImagePath)}}
+                  style={styles.sectionThumb}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View style={styles.sectionThumbEmpty}>
+                  <Text style={styles.sectionThumbEmptyText}>NO IMAGE</Text>
+                </View>
+              )}
+              <TouchableOpacity
+                style={styles.smallBtn}
+                onPress={pickImageForSectionModal}>
+                <Text style={styles.smallBtnText}>
+                  {sectionModalImagePath ? 'Change Image' : 'Upload Image'}
+                </Text>
+              </TouchableOpacity>
+              {sectionModalImagePath ? (
+                <TouchableOpacity
+                  style={[styles.smallBtn, styles.deleteBtn]}
+                  onPress={() => {
+                    setSectionModalImagePath(null);
+                    setSectionModalRemoveImg(true);
+                  }}>
+                  <Text style={styles.deleteBtnText}>Remove</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
             <View style={styles.modalActions}>
               <TouchableOpacity
                 style={styles.cancelBtn}
@@ -567,6 +757,141 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                   onPress={() => ttsService.stop()}>
                   <Text style={styles.smallBtnText}>⏹ Stop TTS</Text>
                 </TouchableOpacity>
+              </View>
+
+              <View style={styles.markerSection}>
+                <Text style={styles.fieldLabel}>
+                  Mark Text Sentence to Show Popup Image
+                </Text>
+                {splitSentences(ipTtsInput.trim() || ipBodyInput.trim()).map(
+                  (sentenceText, idx) => {
+                    const num = idx + 1;
+                    const linked = ipImages.filter(
+                      im => im.linkedSentenceIndex === num,
+                    );
+                    const isOpen = activeSentenceNum === num;
+                    return (
+                      <View key={num} style={styles.markerRow}>
+                        <View style={styles.markerTopRow}>
+                          <Text style={styles.markerSentenceTxt} numberOfLines={2}>
+                            #{num}: {sentenceText}
+                          </Text>
+                          <TouchableOpacity
+                            style={styles.smallBtn}
+                            onPress={() => {
+                              if (isOpen) {
+                                setActiveSentenceNum(null);
+                                return;
+                              }
+                              const id = ensureInfoPointDraftSaved();
+                              if (!id) {
+                                return;
+                              }
+                              setIpImages(getImages(id));
+                              setActiveSentenceNum(num);
+                              setMarkerEndInput(
+                                String(
+                                  linked[0]?.linkedEndSentenceIndex || num,
+                                ),
+                              );
+                              setMarkerAutoClose(
+                                linked[0]
+                                  ? linked[0].autoCloseOnEnd !== false
+                                  : true,
+                              );
+                            }}>
+                            <Text style={styles.smallBtnText}>
+                              {isOpen ? 'Done' : 'Mark Start'}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                        {linked.length > 0 ? (
+                          <Text style={styles.markerLinkedMeta}>
+                            🖼 Linked: {linked.map(im => im.caption || 'Photo').join(', ')}{' '}
+                            ({linked[0].autoCloseOnEnd === false
+                              ? 'Optional manual close'
+                              : `Closes after #${linked[0].linkedEndSentenceIndex || num}`})
+                          </Text>
+                        ) : null}
+                        {isOpen ? (
+                          <View style={styles.markerPickerCard}>
+                            <View style={styles.markerRuleRow}>
+                              <Text style={styles.smallBtnText}>End #:</Text>
+                              <TextInput
+                                value={markerEndInput}
+                                onChangeText={setMarkerEndInput}
+                                keyboardType="numeric"
+                                style={[styles.input, {width: 64, paddingVertical: 5}]}
+                              />
+                              <TouchableOpacity
+                                style={[
+                                  styles.smallBtn,
+                                  !markerAutoClose && {
+                                    borderColor: colors.highlight,
+                                    backgroundColor: 'rgba(217,119,6,0.16)',
+                                  },
+                                ]}
+                                onPress={() =>
+                                  setMarkerAutoClose(prev => !prev)
+                                }>
+                                <Text style={styles.smallBtnText}>
+                                  {markerAutoClose
+                                    ? 'Auto-close: ON'
+                                    : 'Manual close'}
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                style={styles.saveBtn}
+                                onPress={() => uploadAndLinkSentenceImage(num)}>
+                                <Text style={styles.saveBtnText}>
+                                  + Upload
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                            {ipImages.length > 0 ? (
+                              <ScrollView
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                contentContainerStyle={{gap: 8, paddingTop: 8}}>
+                                {ipImages.map(img => (
+                                  <TouchableOpacity
+                                    key={img._id}
+                                    onPress={() => linkImageAtSentence(img, num)}
+                                    style={[
+                                      styles.miniPickThumb,
+                                      img.linkedSentenceIndex === num &&
+                                        styles.miniPickThumbActive,
+                                    ]}>
+                                    <Image
+                                      source={{
+                                        uri: normalizeImageUri(img.localPath),
+                                      }}
+                                      style={{
+                                        width: 78,
+                                        height: 52,
+                                        borderRadius: 4,
+                                      }}
+                                      resizeMode="cover"
+                                    />
+                                    <Text
+                                      style={{fontSize: 10, color: colors.text}}
+                                      numberOfLines={1}>
+                                      {img.caption || 'Photo'}
+                                    </Text>
+                                  </TouchableOpacity>
+                                ))}
+                              </ScrollView>
+                            ) : (
+                              <Text style={styles.mutedHint}>
+                                No images on this point yet — tap "+ Upload".
+                              </Text>
+                            )}
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  },
+                )}
               </View>
 
               <View style={styles.modalActions}>
@@ -884,6 +1209,66 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: typography.bodyMD,
     fontWeight: typography.fontWeightBold,
+  },
+  markerSection: {
+    marginTop: spacing.sm,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    gap: 6,
+  },
+  markerRow: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 8,
+    gap: 4,
+  },
+  markerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  markerSentenceTxt: {
+    flex: 1,
+    color: colors.text,
+    fontSize: typography.caption,
+  },
+  markerLinkedMeta: {
+    color: colors.highlight,
+    fontSize: 11,
+    fontWeight: typography.fontWeightBold,
+  },
+  markerPickerCard: {
+    marginTop: 6,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  markerRuleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  miniPickThumb: {
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    borderRadius: 6,
+    padding: 4,
+    width: 88,
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+  },
+  miniPickThumbActive: {
+    borderColor: colors.highlight,
+  },
+  mutedHint: {
+    color: colors.textMuted,
+    fontSize: 12,
+    marginTop: 6,
   },
 });
 

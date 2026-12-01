@@ -229,7 +229,8 @@ export async function downloadPackage(
 
 interface SyncImageEntry {
   _id: string;
-  infoPointId: string;
+  infoPointId?: string;
+  sectionId?: string;
   filename?: string;
   localPath?: string;
   downloadUrl?: string;
@@ -237,6 +238,13 @@ interface SyncImageEntry {
   displayOrder?: number;
   linkedSentenceIndex?: number | null;
   linkedEndSentenceIndex?: number | null;
+  autoCloseOnEnd?: boolean;
+  highlightX?: number | null;
+  highlightY?: number | null;
+  highlightW?: number | null;
+  highlightH?: number | null;
+  highlightLabel?: string;
+  updatedAt?: string;
 }
 
 interface SyncAudioClipEntry {
@@ -450,6 +458,10 @@ export async function syncNow(
       ? (validation.contentData.images as SyncImageEntry[])
       : [];
 
+    const rawSectionImages = Array.isArray(validation.contentData.sectionImages)
+      ? (validation.contentData.sectionImages as SyncImageEntry[])
+      : [];
+
     const rawAudioClips = Array.isArray(validation.contentData.audioClips)
       ? (validation.contentData.audioClips as SyncAudioClipEntry[])
       : [];
@@ -459,8 +471,14 @@ export async function syncNow(
       baseUrl,
       rawImages,
       pct => {
-        report(45 + Math.round(pct * 0.35));
+        report(45 + Math.round(pct * 0.30));
       },
+    );
+
+    const downloadedSectionImages = await downloadBundleImages(
+      baseUrl,
+      rawSectionImages,
+      () => undefined,
     );
 
     report(82);
@@ -476,6 +494,7 @@ export async function syncNow(
       ...validation.contentData,
       version: authoritativeVersion,
       images: downloadedImages,
+      sectionImages: downloadedSectionImages,
     };
 
     report(90);

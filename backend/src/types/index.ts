@@ -19,11 +19,20 @@ export interface ILocation {
   mapY?: number;
 }
 
+export interface ISectionCoverImage {
+  filename: string;
+  localPath: string;
+  mimeType?: string;
+  data?: unknown;
+  updatedAt?: Date;
+}
+
 export interface ISection {
   _id: string;
   locationId: string;
   title: string;
   displayOrder: number;
+  coverImage?: ISectionCoverImage | null;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -49,6 +58,12 @@ export interface IImage {
   displayOrder: number;
   linkedSentenceIndex?: number | null;
   linkedEndSentenceIndex?: number | null;
+  autoCloseOnEnd?: boolean;
+  highlightX?: number | null;
+  highlightY?: number | null;
+  highlightW?: number | null;
+  highlightH?: number | null;
+  highlightLabel?: string;
   mimeType?: string;
   data?: unknown;
   createdAt?: Date;

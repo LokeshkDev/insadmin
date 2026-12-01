@@ -41,6 +41,12 @@ export interface ImageItem {
   displayOrder: number;
   linkedSentenceIndex?: number;
   linkedEndSentenceIndex?: number;
+  autoCloseOnEnd?: boolean;
+  highlightX?: number;
+  highlightY?: number;
+  highlightW?: number;
+  highlightH?: number;
+  highlightLabel?: string;
 }
 
 export interface GuidanceStep {

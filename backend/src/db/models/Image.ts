@@ -45,6 +45,35 @@ const imageSchema = new Schema<IImage>(
       required: false,
       default: null,
     },
+    autoCloseOnEnd: {
+      type: Boolean,
+      default: true,
+    },
+    highlightX: {
+      type: Number,
+      required: false,
+      default: null,
+    },
+    highlightY: {
+      type: Number,
+      required: false,
+      default: null,
+    },
+    highlightW: {
+      type: Number,
+      required: false,
+      default: null,
+    },
+    highlightH: {
+      type: Number,
+      required: false,
+      default: null,
+    },
+    highlightLabel: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     mimeType: {
       type: String,
       default: 'image/jpeg',

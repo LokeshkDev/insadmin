@@ -26,6 +26,7 @@ function normalizePath(filePath: string): string {
 function extractPayload(parsed: Record<string, unknown>): {
   locations: unknown[];
   sections: unknown[];
+  sectionImages: unknown[];
   infoPoints: unknown[];
   images: unknown[];
   guidanceSteps: unknown[];
@@ -39,6 +40,7 @@ function extractPayload(parsed: Record<string, unknown>): {
   return {
     locations: Array.isArray(source.locations) ? source.locations : [],
     sections: Array.isArray(source.sections) ? source.sections : [],
+    sectionImages: Array.isArray(source.sectionImages) ? source.sectionImages : [],
     infoPoints: Array.isArray(source.infoPoints) ? source.infoPoints : [],
     images: Array.isArray(source.images) ? source.images : [],
     guidanceSteps: Array.isArray(source.guidanceSteps) ? source.guidanceSteps : [],
@@ -187,6 +189,24 @@ export function applyContentJSON(
       );
     }
 
+    for (const secImg of payload.sectionImages) {
+      const item = secImg as Record<string, unknown>;
+      if (!item.sectionId || !item.localPath) {
+        continue;
+      }
+      const secId = String(item.sectionId);
+      realm.create(
+        'SectionImageObj',
+        {
+          _id: secId,
+          sectionId: secId,
+          localPath: String(item.localPath),
+          updatedAt: item.updatedAt ? String(item.updatedAt) : now,
+        },
+        Realm.UpdateMode.Modified,
+      );
+    }
+
     for (const ip of payload.infoPoints) {
       const item = ip as Record<string, unknown>;
       realm.create(
@@ -223,6 +243,21 @@ export function applyContentJSON(
             item.linkedEndSentenceIndex > 0
               ? Math.round(item.linkedEndSentenceIndex)
               : undefined,
+          autoCloseOnEnd:
+            typeof item.autoCloseOnEnd === 'boolean'
+              ? item.autoCloseOnEnd
+              : true,
+          highlightX:
+            typeof item.highlightX === 'number' ? item.highlightX : undefined,
+          highlightY:
+            typeof item.highlightY === 'number' ? item.highlightY : undefined,
+          highlightW:
+            typeof item.highlightW === 'number' ? item.highlightW : undefined,
+          highlightH:
+            typeof item.highlightH === 'number' ? item.highlightH : undefined,
+          highlightLabel: item.highlightLabel
+            ? String(item.highlightLabel)
+            : undefined,
         },
         Realm.UpdateMode.Modified,
       );

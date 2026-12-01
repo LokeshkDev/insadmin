@@ -1,8 +1,8 @@
 import {Platform} from 'react-native';
 
 /**
- * Neat, formal editorial typography system tailored for the Indian Navy
- * INS Rajali Museum kiosk (100% offline-safe native stacks + clean web stacks).
+ * Educational Museum Typography powered offline by bundled MuseoModerno
+ * (`MuseoModerno-Regular`, `Medium`, `SemiBold`, `Bold`).
  */
 export const typography = {
   headingXL: 32,
@@ -18,29 +18,29 @@ export const typography = {
   fontWeightSemibold: '600' as const,
   fontWeightRegular: '400' as const,
   fontFamily: Platform.select({
-    android: 'sans-serif',
-    web: '"Plus Jakarta Sans", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif',
-    default: 'System',
+    android: 'MuseoModerno-Regular',
+    web: '"MuseoModerno-Regular", "MuseoModerno", sans-serif',
+    default: 'MuseoModerno-Regular',
   }) as string,
   fontSans: Platform.select({
-    android: 'sans-serif',
-    web: '"Plus Jakarta Sans", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif',
-    default: 'System',
+    android: 'MuseoModerno-Regular',
+    web: '"MuseoModerno-Regular", "MuseoModerno", sans-serif',
+    default: 'MuseoModerno-Regular',
   }) as string,
   fontSansMedium: Platform.select({
-    android: 'sans-serif-medium',
-    web: '"Plus Jakarta Sans", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif',
-    default: 'System',
+    android: 'MuseoModerno-Medium',
+    web: '"MuseoModerno-Medium", "MuseoModerno", sans-serif',
+    default: 'MuseoModerno-Medium',
   }) as string,
   fontSerif: Platform.select({
-    android: 'serif',
-    web: '"Playfair Display", Georgia, "Times New Roman", serif',
-    default: 'serif',
+    android: 'MuseoModerno-Bold',
+    web: '"MuseoModerno-Bold", "MuseoModerno", sans-serif',
+    default: 'MuseoModerno-Bold',
   }) as string,
   fontMono: Platform.select({
-    android: 'monospace',
-    web: '"JetBrains Mono", "Consolas", "Courier New", monospace',
-    default: 'monospace',
+    android: 'MuseoModerno-SemiBold',
+    web: '"MuseoModerno-SemiBold", "MuseoModerno", sans-serif',
+    default: 'MuseoModerno-SemiBold',
   }) as string,
 } as const;
 

@@ -6,6 +6,7 @@ import morgan from 'morgan';
 import multer from 'multer';
 import path from 'path';
 import { Image } from './db/models/Image';
+import { Section } from './db/models/Section';
 import { getUploadDir } from './middleware/upload';
 import authRouter from './routes/auth';
 import guidanceRouter from './routes/guidance';
@@ -86,19 +87,35 @@ app.get(
         .select('+data +mimeType')
         .lean();
 
-      if (!imageDoc || !imageDoc.data) {
+      if (imageDoc && imageDoc.data) {
+        const rawData = imageDoc.data as unknown;
+        const buf = Buffer.isBuffer(rawData)
+          ? rawData
+          : Buffer.from((rawData as { buffer?: Uint8Array }).buffer || (rawData as Uint8Array));
+
+        res.setHeader('Content-Type', imageDoc.mimeType || 'image/jpeg');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.send(buf);
+        return;
+      }
+
+      const secDoc = await Section.findOne({ 'coverImage.filename': safeName })
+        .select('+coverImage.data +coverImage.mimeType')
+        .lean();
+
+      if (!secDoc?.coverImage?.data) {
         res.status(404).json({ error: 'Image not found' });
         return;
       }
 
-      const rawData = imageDoc.data as unknown;
-      const buf = Buffer.isBuffer(rawData)
-        ? rawData
-        : Buffer.from((rawData as { buffer?: Uint8Array }).buffer || (rawData as Uint8Array));
+      const rawSecData = secDoc.coverImage.data as unknown;
+      const secBuf = Buffer.isBuffer(rawSecData)
+        ? rawSecData
+        : Buffer.from((rawSecData as { buffer?: Uint8Array }).buffer || (rawSecData as Uint8Array));
 
-      res.setHeader('Content-Type', imageDoc.mimeType || 'image/jpeg');
+      res.setHeader('Content-Type', secDoc.coverImage.mimeType || 'image/jpeg');
       res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.send(buf);
+      res.send(secBuf);
     } catch (error) {
       next(error);
     }

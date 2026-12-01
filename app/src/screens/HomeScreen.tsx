@@ -262,11 +262,12 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
     ? locById.get(selectedHomeLocId)
     : undefined;
 
+  const rowMaxWidth = Math.min(windowWidth - spacing.xl * 2, 1180);
   const cardWidth = Math.max(
-    220,
-    Math.min(320, (windowWidth - spacing.xl * 2 - spacing.md * 3) / 3),
+    250,
+    Math.min(365, Math.floor((rowMaxWidth - spacing.lg * 2) / 3)),
   );
-  const cardHeight = Math.max(185, Math.min(252, windowHeight * 0.29));
+  const cardHeight = Math.max(225, Math.min(305, Math.round(windowHeight * 0.36)));
 
   const renderSectionCard = (
     card: SectionCardData,
@@ -441,29 +442,6 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
                   <Text style={styles.sectionsHeading}>
                     {(activeStationObj?.title || 'Station').toUpperCase()} SECTIONS
                   </Text>
-                  {allGroups.length > 0 ? (
-                    <AnimaxxingPressable
-                      onPress={() => setShowAll(prev => !prev)}
-                      reduceMotion={reduceMotion}
-                      style={[
-                        styles.allBtn,
-                        showAll && styles.allBtnActive,
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        showAll
-                          ? 'Show only current station sections'
-                          : 'Show all locations and their sections'
-                      }>
-                      <Text
-                        style={[
-                          styles.allBtnText,
-                          showAll && styles.allBtnTextActive,
-                        ]}>
-                        {showAll ? 'CURRENT ONLY' : 'ALL'}
-                      </Text>
-                    </AnimaxxingPressable>
-                  ) : null}
                 </View>
                 <Animated.View style={[styles.sectionsRule, headerRuleStyle]} />
               </View>
@@ -472,6 +450,77 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
                 {sectionCards.map((card, idx) =>
                   renderSectionCard(card, selectedHomeLocId as string, idx),
                 )}
+
+                {allGroups.length > 0 ? (
+                  <StaggerReveal
+                    key="all_stations_card"
+                    index={sectionCards.length}
+                    baseDelay={110}
+                    stepMs={80}
+                    duration={440}
+                    distance={26}
+                    scaleFrom={0.93}
+                    reduceMotion={reduceMotion}
+                    triggerKey={`${selectedHomeLocId}_${showAll ? 'all' : 'cur'}`}>
+                    <AnimaxxingPressable
+                      onPress={() => setShowAll(prev => !prev)}
+                      reduceMotion={reduceMotion}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        showAll
+                          ? 'Show only current station sections'
+                          : 'Show all locations and their sections'
+                      }
+                      style={[
+                        styles.sectionCard,
+                        styles.allCardSurface,
+                        {width: cardWidth, height: cardHeight},
+                      ]}>
+                      <View
+                        style={[
+                          styles.cardAccentStripe,
+                          styles.allCardStripe,
+                        ]}
+                      />
+                      <View style={styles.cardMediaBox}>
+                        <Image
+                          source={SECTION_FALLBACK}
+                          style={styles.cardFallbackImage}
+                          resizeMode="cover"
+                        />
+                        <View style={styles.allCardOverlayTint} />
+                        <View style={styles.plateBadge}>
+                          <View style={styles.plateDot} />
+                          <Text style={styles.plateBadgeText}>
+                            {showAll ? 'CUR' : 'ALL'}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={styles.cardHairline} />
+                      <View style={styles.cardEditorialBody}>
+                        <View style={styles.cardTopMetaRow}>
+                          <Text style={styles.cardMetaMono}>
+                            FULL AIRCRAFT · {allGroups.length}{' '}
+                            {allGroups.length === 1 ? 'STATION' : 'STATIONS'}
+                          </Text>
+                        </View>
+                        <Text style={styles.cardTitle} numberOfLines={2}>
+                          {showAll ? 'Current Station Only' : 'All Stations & Exhibits'}
+                        </Text>
+                        <View style={styles.cardFooterRow}>
+                          <Text style={styles.cardExploreText}>
+                            {showAll ? 'CURRENT ONLY' : 'ALL'}
+                          </Text>
+                          <View style={styles.playAffordance}>
+                            <Text style={styles.playAffordanceIcon}>
+                              {showAll ? '↑' : '→'}
+                            </Text>
+                          </View>
+                        </View>
+                      </View>
+                    </AnimaxxingPressable>
+                  </StaggerReveal>
+                ) : null}
               </View>
 
               {showAll ? (
@@ -603,23 +652,30 @@ const styles = StyleSheet.create({
   },
   scrollBody: {
     flexGrow: 1,
-    paddingHorizontal: spacing.md,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
     gap: spacing.md,
   },
   sectionsStage: {
+    width: '100%',
+    maxWidth: 1200,
+    alignItems: 'center',
     backgroundColor: 'transparent',
     borderWidth: 0,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
   sectionsHeaderWrap: {
+    width: '100%',
+    alignItems: 'center',
     marginBottom: spacing.md,
   },
   sectionsHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
     marginBottom: spacing.xs + 2,
     flexWrap: 'wrap',
     gap: spacing.sm,
@@ -632,36 +688,28 @@ const styles = StyleSheet.create({
   sectionsHeading: {
     color: '#0B1F3A',
     fontFamily: typography.fontMono,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: typography.fontWeightBold,
-    letterSpacing: 1.8,
-  },
-  allBtn: {
-    backgroundColor: 'rgba(11, 61, 145, 0.08)',
-    borderColor: 'rgba(11, 61, 145, 0.35)',
-    borderWidth: 1,
-    borderRadius: 4,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-  },
-  allBtnActive: {
-    backgroundColor: '#0B3D91',
-    borderColor: '#0B3D91',
-  },
-  allBtnText: {
-    color: '#0B3D91',
-    fontFamily: typography.fontMono,
-    fontSize: 11,
-    fontWeight: typography.fontWeightBold,
-    letterSpacing: 1.0,
-  },
-  allBtnTextActive: {
-    color: '#FFFFFF',
+    letterSpacing: 2.0,
+    textAlign: 'center',
   },
   cardsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.md,
+    justifyContent: 'center',
+    alignItems: 'stretch',
+    gap: spacing.lg,
+    width: '100%',
+  },
+  allCardSurface: {
+    borderColor: 'rgba(180, 83, 9, 0.45)',
+  },
+  allCardStripe: {
+    backgroundColor: '#B45309',
+  },
+  allCardOverlayTint: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(11, 31, 58, 0.36)',
   },
   sectionCard: {
     borderRadius: 6,

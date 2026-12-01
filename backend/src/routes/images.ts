@@ -52,6 +52,12 @@ router.post(
         displayOrder,
         linkedSentenceIndex,
         linkedEndSentenceIndex,
+        autoCloseOnEnd,
+        highlightX,
+        highlightY,
+        highlightW,
+        highlightH,
+        highlightLabel,
       } = req.body ?? {};
       const cleanInfoPointId =
         typeof infoPointId === 'string' ? infoPointId.trim() : '';
@@ -93,6 +99,20 @@ router.post(
         Number(rawEndStr) >= parsedLinkedSentence
           ? Math.round(Number(rawEndStr))
           : null;
+      const parseUnitFloat = (val: unknown): number | null => {
+        if (val === undefined || val === null || val === '' || val === 'null') {
+          return null;
+        }
+        const num = Number(val);
+        if (!Number.isFinite(num) || num < 0 || num > 1) {
+          return null;
+        }
+        return Number(num.toFixed(4));
+      };
+      const parsedAutoClose =
+        autoCloseOnEnd === undefined || autoCloseOnEnd === null
+          ? true
+          : !(autoCloseOnEnd === false || autoCloseOnEnd === 'false' || autoCloseOnEnd === '0');
       const fileBuffer = await fs.promises.readFile(req.file.path);
 
       const image = await Image.create({
@@ -105,6 +125,12 @@ router.post(
         displayOrder: Number.isFinite(parsedOrder) ? parsedOrder : 0,
         linkedSentenceIndex: parsedLinkedSentence,
         linkedEndSentenceIndex: parsedEndSentence,
+        autoCloseOnEnd: parsedAutoClose,
+        highlightX: parseUnitFloat(highlightX),
+        highlightY: parseUnitFloat(highlightY),
+        highlightW: parseUnitFloat(highlightW),
+        highlightH: parseUnitFloat(highlightH),
+        highlightLabel: typeof highlightLabel === 'string' ? highlightLabel.trim() : '',
         mimeType: req.file.mimetype || 'image/jpeg',
         data: fileBuffer,
       });
@@ -132,6 +158,12 @@ async function handleUpdateImage(
       displayOrder,
       linkedSentenceIndex,
       linkedEndSentenceIndex,
+      autoCloseOnEnd,
+      highlightX,
+      highlightY,
+      highlightW,
+      highlightH,
+      highlightLabel,
     } = req.body ?? {};
     const updates: Record<string, unknown> = {};
 
@@ -189,6 +221,39 @@ async function handleUpdateImage(
         }
         updates.linkedEndSentenceIndex = Math.round(parsedEnd);
       }
+    }
+
+    if (autoCloseOnEnd !== undefined) {
+      updates.autoCloseOnEnd = !(
+        autoCloseOnEnd === false ||
+        autoCloseOnEnd === 'false' ||
+        autoCloseOnEnd === '0'
+      );
+    }
+
+    for (const [key, raw] of [
+      ['highlightX', highlightX],
+      ['highlightY', highlightY],
+      ['highlightW', highlightW],
+      ['highlightH', highlightH],
+    ] as const) {
+      if (raw !== undefined) {
+        if (raw === null || raw === '' || raw === 'null') {
+          updates[key] = null;
+        } else {
+          const n = Number(raw);
+          if (!Number.isFinite(n) || n < 0 || n > 1) {
+            res.status(400).json({ error: `${key} must be between 0 and 1 or null` });
+            return;
+          }
+          updates[key] = Number(n.toFixed(4));
+        }
+      }
+    }
+
+    if (highlightLabel !== undefined) {
+      updates.highlightLabel =
+        typeof highlightLabel === 'string' ? highlightLabel.trim() : '';
     }
 
     const updated = await Image.findByIdAndUpdate(

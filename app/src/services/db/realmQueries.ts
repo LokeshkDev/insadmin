@@ -368,6 +368,17 @@ export function getImages(infoPointId: string): ImageItem[] {
       typeof item.linkedEndSentenceIndex === 'number'
         ? Number(item.linkedEndSentenceIndex)
         : undefined,
+    autoCloseOnEnd:
+      typeof item.autoCloseOnEnd === 'boolean' ? item.autoCloseOnEnd : true,
+    highlightX:
+      typeof item.highlightX === 'number' ? Number(item.highlightX) : undefined,
+    highlightY:
+      typeof item.highlightY === 'number' ? Number(item.highlightY) : undefined,
+    highlightW:
+      typeof item.highlightW === 'number' ? Number(item.highlightW) : undefined,
+    highlightH:
+      typeof item.highlightH === 'number' ? Number(item.highlightH) : undefined,
+    highlightLabel: item.highlightLabel ? String(item.highlightLabel) : undefined,
   }));
 }
 
@@ -379,6 +390,12 @@ export function upsertImage(image: {
   displayOrder?: number;
   linkedSentenceIndex?: number | null;
   linkedEndSentenceIndex?: number | null;
+  autoCloseOnEnd?: boolean | null;
+  highlightX?: number | null;
+  highlightY?: number | null;
+  highlightW?: number | null;
+  highlightH?: number | null;
+  highlightLabel?: string | null;
 }): ImageItem {
   const realm = getRealm();
   const existingCount = getImages(image.infoPointId).length;
@@ -401,6 +418,33 @@ export function upsertImage(image: {
     displayOrder: image.displayOrder ?? existingCount + 1,
     linkedSentenceIndex: parsedSentenceIdx,
     linkedEndSentenceIndex: parsedEndSentenceIdx,
+    autoCloseOnEnd:
+      typeof image.autoCloseOnEnd === 'boolean' ? image.autoCloseOnEnd : true,
+    highlightX:
+      typeof image.highlightX === 'number' &&
+      image.highlightX >= 0 &&
+      image.highlightX <= 1
+        ? image.highlightX
+        : undefined,
+    highlightY:
+      typeof image.highlightY === 'number' &&
+      image.highlightY >= 0 &&
+      image.highlightY <= 1
+        ? image.highlightY
+        : undefined,
+    highlightW:
+      typeof image.highlightW === 'number' &&
+      image.highlightW > 0 &&
+      image.highlightW <= 1
+        ? image.highlightW
+        : undefined,
+    highlightH:
+      typeof image.highlightH === 'number' &&
+      image.highlightH > 0 &&
+      image.highlightH <= 1
+        ? image.highlightH
+        : undefined,
+    highlightLabel: image.highlightLabel ? image.highlightLabel.trim() : undefined,
   };
   realm.write(() => {
     realm.create('ImageObj', record, Realm.UpdateMode.Modified);

@@ -71,6 +71,12 @@ export const ImageSchema: Realm.ObjectSchema = {
     displayOrder: 'int',
     linkedSentenceIndex: 'int?',
     linkedEndSentenceIndex: 'int?',
+    autoCloseOnEnd: 'bool?',
+    highlightX: 'float?',
+    highlightY: 'float?',
+    highlightW: 'float?',
+    highlightH: 'float?',
+    highlightLabel: 'string?',
   },
 };
 
@@ -130,7 +136,7 @@ export async function openRealm(): Promise<Realm> {
   }
   realmInstance = await Realm.open({
     schema: ALL_REALM_SCHEMAS,
-    schemaVersion: 4,
+    schemaVersion: 5,
     onMigration: (_oldRealm: Realm, _newRealm: Realm) => {},
   });
   return realmInstance;

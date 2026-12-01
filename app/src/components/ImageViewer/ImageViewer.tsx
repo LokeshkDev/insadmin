@@ -1,9 +1,11 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Animated,
   Easing,
   Image,
   Modal,
+  PanResponder,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -25,6 +27,12 @@ export interface ImageViewerItem {
   _id?: string;
   localPath: string;
   caption?: string;
+  autoCloseOnEnd?: boolean;
+  highlightX?: number;
+  highlightY?: number;
+  highlightW?: number;
+  highlightH?: number;
+  highlightLabel?: string;
 }
 
 export interface PopupOriginPoint {
@@ -58,9 +66,12 @@ function normalizeImageUri(localPath: string): string {
   return `file://${localPath}`;
 }
 
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 3.5;
+
 /**
- * Fully transparent, frameless exhibit popup driven by animaxxing flight,
- * staggered caption rise, and hairline sweep choreography.
+ * Fully transparent, frameless exhibit popup with Pinch-to-Zoom, Zoom In/Out
+ * controls, admin-marked highlight box overlay, and animaxxing flight motion.
  */
 const ImageViewer: React.FC<ImageViewerProps> = ({
   visible,
@@ -74,6 +85,9 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   const {width: windowWidth, height: windowHeight} = useWindowDimensions();
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [slideDir, setSlideDir] = useState<1 | -1>(1);
+  const [zoomPct, setZoomPct] = useState(100);
+  const [mountSize, setMountSize] = useState({w: 600, h: 400});
+  const [imgAspect, setImgAspect] = useState<{w: number; h: number} | null>(null);
   const reduceMotion = useReduceMotion();
 
   const backdropOpacity = useRef(new Animated.Value(0)).current;
@@ -81,6 +95,91 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   const chromeProgress = useRef(new Animated.Value(0)).current;
   const ruleProgress = useRef(new Animated.Value(0)).current;
   const imageProgress = useRef(new Animated.Value(1)).current;
+  const hlPulse = useRef(new Animated.Value(1)).current;
+
+  // Zoom + Pan interactive state
+  const zoomScale = useRef(new Animated.Value(1)).current;
+  const panX = useRef(new Animated.Value(0)).current;
+  const panY = useRef(new Animated.Value(0)).current;
+  const currentZoomRef = useRef(1);
+  const currentPanRef = useRef({x: 0, y: 0});
+  const gestureRef = useRef<{
+    pinchStartDist: number;
+    pinchStartZoom: number;
+    panStartX: number;
+    panStartY: number;
+    lastTapAt: number;
+  }>({
+    pinchStartDist: 0,
+    pinchStartZoom: 1,
+    panStartX: 0,
+    panStartY: 0,
+    lastTapAt: 0,
+  });
+
+  const clampPan = useCallback(
+    (nx: number, ny: number, scale: number) => {
+      const maxX = Math.max(0, (mountSize.w * (scale - 1)) / 2);
+      const maxY = Math.max(0, (mountSize.h * (scale - 1)) / 2);
+      return {
+        x: Math.max(-maxX, Math.min(maxX, nx)),
+        y: Math.max(-maxY, Math.min(maxY, ny)),
+      };
+    },
+    [mountSize.h, mountSize.w],
+  );
+
+  const applyZoomImmediate = useCallback(
+    (targetZoom: number, targetX?: number, targetY?: number, animated = false) => {
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, targetZoom));
+      const nextPan =
+        nextZoom <= 1.02
+          ? {x: 0, y: 0}
+          : clampPan(
+              targetX ?? currentPanRef.current.x,
+              targetY ?? currentPanRef.current.y,
+              nextZoom,
+            );
+      currentZoomRef.current = nextZoom;
+      currentPanRef.current = nextPan;
+      setZoomPct(Math.round(nextZoom * 100));
+
+      if (!animated || reduceMotion) {
+        zoomScale.setValue(nextZoom);
+        panX.setValue(nextPan.x);
+        panY.setValue(nextPan.y);
+      } else {
+        Animated.parallel([
+          Animated.timing(zoomScale, {
+            toValue: nextZoom,
+            duration: 220,
+            easing: SIGNATURE_EASING,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.timing(panX, {
+            toValue: nextPan.x,
+            duration: 220,
+            easing: SIGNATURE_EASING,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.timing(panY, {
+            toValue: nextPan.y,
+            duration: 220,
+            easing: SIGNATURE_EASING,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+        ]).start();
+      }
+    },
+    [clampPan, panX, panY, reduceMotion, zoomScale],
+  );
+
+  const resetZoom = useCallback(
+    (animated = false) => {
+      applyZoomImmediate(1, 0, 0, animated);
+    },
+    [applyZoomImmediate],
+  );
 
   useEffect(() => {
     if (!visible) {
@@ -92,6 +191,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
       Math.min(initialIndex, Math.max(0, images.length - 1)),
     );
     setCurrentIndex(clamped);
+    resetZoom(false);
 
     backdropOpacity.stopAnimation();
     flightProgress.stopAnimation();
@@ -148,10 +248,13 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
     chromeProgress,
     ruleProgress,
     reduceMotion,
+    resetZoom,
   ]);
 
   useEffect(() => {
     imageProgress.stopAnimation();
+    setImgAspect(null);
+    resetZoom(false);
     if (!visible || reduceMotion) {
       imageProgress.setValue(1);
       return;
@@ -163,7 +266,114 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
       easing: DRAMATIC_OUT,
       useNativeDriver: USE_NATIVE_DRIVER,
     }).start();
-  }, [currentIndex, visible, reduceMotion, imageProgress]);
+  }, [currentIndex, visible, reduceMotion, imageProgress, resetZoom]);
+
+  const currentImage = images[currentIndex];
+  const hasHighlight =
+    typeof currentImage?.highlightX === 'number' &&
+    typeof currentImage?.highlightY === 'number' &&
+    typeof currentImage?.highlightW === 'number' &&
+    typeof currentImage?.highlightH === 'number' &&
+    currentImage.highlightW > 0 &&
+    currentImage.highlightH > 0;
+
+  useEffect(() => {
+    if (!visible || !hasHighlight || reduceMotion) {
+      hlPulse.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(hlPulse, {
+          toValue: 0.45,
+          duration: 720,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(hlPulse, {
+          toValue: 1,
+          duration: 720,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [hlPulse, hasHighlight, reduceMotion, visible]);
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: evt => {
+          const touches = evt.nativeEvent.touches;
+          return touches.length >= 2 || currentZoomRef.current > 1.02;
+        },
+        onMoveShouldSetPanResponder: (evt, gs) => {
+          const touches = evt.nativeEvent.touches;
+          if (touches.length >= 2) {
+            return true;
+          }
+          return (
+            currentZoomRef.current > 1.02 &&
+            (Math.abs(gs.dx) > 3 || Math.abs(gs.dy) > 3)
+          );
+        },
+        onPanResponderGrant: evt => {
+          const touches = evt.nativeEvent.touches;
+          if (touches.length >= 2) {
+            const dx = touches[0].pageX - touches[1].pageX;
+            const dy = touches[0].pageY - touches[1].pageY;
+            gestureRef.current.pinchStartDist = Math.max(1, Math.hypot(dx, dy));
+            gestureRef.current.pinchStartZoom = currentZoomRef.current;
+          } else {
+            gestureRef.current.panStartX = currentPanRef.current.x;
+            gestureRef.current.panStartY = currentPanRef.current.y;
+          }
+        },
+        onPanResponderMove: (evt, gs) => {
+          const touches = evt.nativeEvent.touches;
+          if (touches.length >= 2) {
+            const dx = touches[0].pageX - touches[1].pageX;
+            const dy = touches[0].pageY - touches[1].pageY;
+            const dist = Math.max(1, Math.hypot(dx, dy));
+            if (gestureRef.current.pinchStartDist <= 1) {
+              gestureRef.current.pinchStartDist = dist;
+              gestureRef.current.pinchStartZoom = currentZoomRef.current;
+              return;
+            }
+            const nextScale =
+              gestureRef.current.pinchStartZoom *
+              (dist / gestureRef.current.pinchStartDist);
+            applyZoomImmediate(nextScale);
+          } else if (currentZoomRef.current > 1.02) {
+            applyZoomImmediate(
+              currentZoomRef.current,
+              gestureRef.current.panStartX + gs.dx,
+              gestureRef.current.panStartY + gs.dy,
+            );
+          }
+        },
+        onPanResponderRelease: () => {
+          gestureRef.current.pinchStartDist = 0;
+        },
+      }),
+    [applyZoomImmediate],
+  );
+
+  const handleImageDoubleTap = () => {
+    const now = Date.now();
+    if (now - gestureRef.current.lastTapAt < 320) {
+      gestureRef.current.lastTapAt = 0;
+      if (currentZoomRef.current > 1.2) {
+        resetZoom(true);
+      } else {
+        applyZoomImmediate(2, 0, 0, true);
+      }
+    } else {
+      gestureRef.current.lastTapAt = now;
+    }
+  };
 
   const handleAnimatedClose = () => {
     if (reduceMotion) {
@@ -205,9 +415,20 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
     setCurrentIndex(next);
   };
 
-  const currentImage = images[currentIndex];
   const hasPrev = currentIndex > 0;
   const hasNext = currentIndex < images.length - 1;
+
+  // Compute exact rendered rect for contain-fit image so highlight box stays dead-on
+  const renderedRect = useMemo(() => {
+    if (!imgAspect || imgAspect.w <= 0 || imgAspect.h <= 0) {
+      return {w: mountSize.w, h: mountSize.h};
+    }
+    const ratio = Math.min(mountSize.w / imgAspect.w, mountSize.h / imgAspect.h);
+    return {
+      w: Math.max(1, imgAspect.w * ratio),
+      h: Math.max(1, imgAspect.h * ratio),
+    };
+  }, [imgAspect, mountSize.h, mountSize.w]);
 
   const maxOriginOffset = 84;
   const rawOriginX = (originPoint?.x ?? windowWidth / 2) - windowWidth / 2;
@@ -253,6 +474,23 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
     outputRange: [0.95, 1],
   });
 
+  const webWheelProp =
+    Platform.OS === 'web'
+      ? {
+          onWheel: (e: {nativeEvent?: {deltaY?: number}; deltaY?: number}) => {
+            const dy = e?.nativeEvent?.deltaY ?? e?.deltaY ?? 0;
+            if (dy !== 0) {
+              applyZoomImmediate(
+                currentZoomRef.current + (dy < 0 ? 0.2 : -0.2),
+                undefined,
+                undefined,
+                false,
+              );
+            }
+          },
+        }
+      : {};
+
   return (
     <Modal
       visible={visible}
@@ -268,7 +506,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
           accessibilityLabel="Close exhibit popup"
         />
 
-        {/* Floating Top-Right Action Bar (No card background, no logo, no title/section) */}
+        {/* Floating Top Bar: Zoom Controls + Optional Stop Audio + Close */}
         <Animated.View
           style={[
             styles.floatingTopBar,
@@ -277,6 +515,51 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
               transform: [{translateY: chromeTranslateY}],
             },
           ]}>
+          <View style={styles.zoomPill}>
+            <AnimaxxingPressable
+              onPress={() =>
+                applyZoomImmediate(
+                  currentZoomRef.current - 0.35,
+                  undefined,
+                  undefined,
+                  true,
+                )
+              }
+              disabled={zoomPct <= 100}
+              style={styles.zoomBtn}
+              reduceMotion={reduceMotion}
+              accessibilityRole="button"
+              accessibilityLabel="Zoom out image">
+              <Text style={styles.zoomBtnText}>−</Text>
+            </AnimaxxingPressable>
+
+            <AnimaxxingPressable
+              onPress={() => resetZoom(true)}
+              style={styles.zoomPctBtn}
+              reduceMotion={reduceMotion}
+              accessibilityRole="button"
+              accessibilityLabel="Reset image zoom">
+              <Text style={styles.zoomPctText}>{zoomPct}%</Text>
+            </AnimaxxingPressable>
+
+            <AnimaxxingPressable
+              onPress={() =>
+                applyZoomImmediate(
+                  currentZoomRef.current + 0.35,
+                  undefined,
+                  undefined,
+                  true,
+                )
+              }
+              disabled={zoomPct >= 350}
+              style={styles.zoomBtn}
+              reduceMotion={reduceMotion}
+              accessibilityRole="button"
+              accessibilityLabel="Zoom in image">
+              <Text style={styles.zoomBtnText}>+</Text>
+            </AnimaxxingPressable>
+          </View>
+
           {isAutoReading && onStopAudio ? (
             <AnimaxxingPressable
               onPress={onStopAudio}
@@ -320,25 +603,73 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
               </AnimaxxingPressable>
             ) : null}
 
-            <View style={styles.imageMount}>
-              {currentImage ? (
-                <Animated.Image
-                  source={{uri: normalizeImageUri(currentImage.localPath)}}
-                  style={[
-                    styles.image,
-                    {
-                      opacity: imageProgress,
-                      transform: [
-                        {translateX: slideOffsetX},
-                        {scale: slideScale},
-                      ],
-                    },
-                  ]}
-                  resizeMode="contain"
-                />
-              ) : (
-                <Text style={styles.emptyText}>Image unavailable</Text>
-              )}
+            <View
+              onLayout={e => {
+                const {width, height} = e.nativeEvent.layout;
+                if (width > 0 && height > 0) {
+                  setMountSize({w: width, h: height});
+                }
+              }}
+              style={styles.imageMount}
+              {...panResponder.panHandlers}
+              {...(webWheelProp as object)}>
+              <Pressable
+                onPress={handleImageDoubleTap}
+                style={styles.pinchSurface}>
+                {currentImage ? (
+                  <Animated.View
+                    style={[
+                      {
+                        width: renderedRect.w,
+                        height: renderedRect.h,
+                        opacity: imageProgress,
+                        transform: [
+                          {translateX: slideOffsetX},
+                          {translateX: panX},
+                          {translateY: panY},
+                          {scale: slideScale},
+                          {scale: zoomScale},
+                        ],
+                      },
+                    ]}>
+                    <Image
+                      source={{uri: normalizeImageUri(currentImage.localPath)}}
+                      onLoad={e => {
+                        const src = e.nativeEvent?.source;
+                        if (src?.width && src?.height) {
+                          setImgAspect({w: src.width, h: src.height});
+                        }
+                      }}
+                      style={styles.image}
+                      resizeMode="contain"
+                    />
+                    {hasHighlight ? (
+                      <Animated.View
+                        pointerEvents="none"
+                        style={[
+                          styles.highlightBox,
+                          {
+                            left: `${(currentImage.highlightX ?? 0) * 100}%`,
+                            top: `${(currentImage.highlightY ?? 0) * 100}%`,
+                            width: `${(currentImage.highlightW ?? 0.2) * 100}%`,
+                            height: `${(currentImage.highlightH ?? 0.2) * 100}%`,
+                            opacity: hlPulse,
+                          },
+                        ]}>
+                        {currentImage.highlightLabel ? (
+                          <View style={styles.highlightBadge}>
+                            <Text style={styles.highlightBadgeText}>
+                              {currentImage.highlightLabel}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </Animated.View>
+                    ) : null}
+                  </Animated.View>
+                ) : (
+                  <Text style={styles.emptyText}>Image unavailable</Text>
+                )}
+              </Pressable>
             </View>
 
             {images.length > 1 ? (
@@ -421,7 +752,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(5, 11, 22, 0.80)',
+    backgroundColor: 'rgba(5, 11, 22, 0.82)',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xl,
@@ -435,6 +766,42 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+  },
+  zoomPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: 'rgba(255, 255, 255, 0.36)',
+    borderWidth: 1,
+    borderRadius: 20,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    gap: 4,
+  },
+  zoomBtn: {
+    width: 28,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  zoomBtnText: {
+    color: '#FFFFFF',
+    fontFamily: typography.fontMono,
+    fontSize: 16,
+    fontWeight: typography.fontWeightBold,
+  },
+  zoomPctBtn: {
+    paddingHorizontal: 8,
+    height: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  zoomPctText: {
+    color: '#FBBF24',
+    fontFamily: typography.fontMono,
+    fontSize: 11,
+    fontWeight: typography.fontWeightBold,
   },
   stopAudioBtn: {
     backgroundColor: 'rgba(185, 28, 28, 0.28)',
@@ -473,7 +840,7 @@ const styles = StyleSheet.create({
     height: '86%',
     backgroundColor: 'transparent',
     justifyContent: 'space-between',
-    paddingTop: 32,
+    paddingTop: 34,
   },
   viewerRow: {
     flex: 1,
@@ -509,10 +876,40 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
+  pinchSurface: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   image: {
     width: '100%',
     height: '100%',
     backgroundColor: 'transparent',
+  },
+  highlightBox: {
+    position: 'absolute',
+    borderWidth: 3,
+    borderColor: '#F59E0B',
+    backgroundColor: 'rgba(245, 158, 11, 0.18)',
+    borderRadius: 6,
+  },
+  highlightBadge: {
+    position: 'absolute',
+    top: -26,
+    left: 0,
+    backgroundColor: 'rgba(11, 31, 58, 0.92)',
+    borderColor: '#F59E0B',
+    borderWidth: 1,
+    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  highlightBadgeText: {
+    color: '#FBBF24',
+    fontFamily: typography.fontMono,
+    fontSize: 11,
+    fontWeight: typography.fontWeightBold,
   },
   emptyText: {
     color: '#CBD5E1',

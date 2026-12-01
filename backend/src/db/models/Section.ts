@@ -23,6 +23,17 @@ const sectionSchema = new Schema<ISection>(
       type: Number,
       default: 0,
     },
+    coverImage: {
+      type: {
+        filename: { type: String, required: true },
+        localPath: { type: String, required: true },
+        mimeType: { type: String, default: 'image/jpeg' },
+        data: { type: Buffer, select: false },
+        updatedAt: { type: Date, default: Date.now },
+      },
+      required: false,
+      default: null,
+    },
   },
   {
     timestamps: true,

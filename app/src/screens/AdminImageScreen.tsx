@@ -4,6 +4,7 @@ import {
   FlatList,
   Image,
   Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -35,7 +36,9 @@ function normalizeImageUri(localPath: string): string {
     localPath.startsWith('file://') ||
     localPath.startsWith('content://') ||
     localPath.startsWith('http://') ||
-    localPath.startsWith('https://')
+    localPath.startsWith('https://') ||
+    localPath.startsWith('data:') ||
+    localPath.startsWith('blob:')
   ) {
     return localPath;
   }
@@ -54,6 +57,15 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
   const [captionInput, setCaptionInput] = useState('');
   const [linkedSentenceInput, setLinkedSentenceInput] = useState('');
   const [linkedEndSentenceInput, setLinkedEndSentenceInput] = useState('');
+  const [autoCloseInput, setAutoCloseInput] = useState(true);
+  const [highlightBox, setHighlightBox] = useState<{
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  } | null>(null);
+  const [highlightLabelInput, setHighlightLabelInput] = useState('');
+  const [previewBoxSize, setPreviewBoxSize] = useState({w: 1, h: 1});
   const bumpContentRevision = useContentStore(
     state => state.bumpContentRevision,
   );
@@ -121,6 +133,9 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
       setCaptionInput(created.caption || '');
       setLinkedSentenceInput('');
       setLinkedEndSentenceInput('');
+      setAutoCloseInput(true);
+      setHighlightBox(null);
+      setHighlightLabelInput('');
       setCaptionModalOpen(true);
       bumpContentRevision();
       refreshImages();
@@ -140,6 +155,18 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
     setLinkedEndSentenceInput(
       img.linkedEndSentenceIndex ? String(img.linkedEndSentenceIndex) : '',
     );
+    setAutoCloseInput(img.autoCloseOnEnd !== false);
+    setHighlightBox(
+      typeof img.highlightX === 'number' && typeof img.highlightW === 'number'
+        ? {
+            x: img.highlightX,
+            y: img.highlightY ?? 0.35,
+            w: img.highlightW,
+            h: img.highlightH ?? 0.24,
+          }
+        : null,
+    );
+    setHighlightLabelInput(img.highlightLabel || '');
     setCaptionModalOpen(true);
   };
 
@@ -168,6 +195,12 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
       displayOrder: editingImage.displayOrder,
       linkedSentenceIndex: linkedIdx,
       linkedEndSentenceIndex: linkedEndIdx,
+      autoCloseOnEnd: autoCloseInput,
+      highlightX: highlightBox ? highlightBox.x : null,
+      highlightY: highlightBox ? highlightBox.y : null,
+      highlightW: highlightBox ? highlightBox.w : null,
+      highlightH: highlightBox ? highlightBox.h : null,
+      highlightLabel: highlightLabelInput.trim() || null,
     });
     bumpContentRevision();
     setCaptionModalOpen(false);
@@ -253,7 +286,18 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
             {item.linkedSentenceIndex ? (
               <View style={styles.sentenceLinkBadge}>
                 <Text style={styles.sentenceLinkBadgeText}>
-                  🎙 Show at Sentence #{item.linkedSentenceIndex}
+                  🎙 Show #{item.linkedSentenceIndex}
+                  {item.linkedEndSentenceIndex && item.linkedEndSentenceIndex > item.linkedSentenceIndex
+                    ? `–#${item.linkedEndSentenceIndex}`
+                    : ''}
+                  {item.autoCloseOnEnd === false ? ' · Manual close' : ''}
+                </Text>
+              </View>
+            ) : null}
+            {typeof item.highlightX === 'number' ? (
+              <View style={styles.sentenceLinkBadge}>
+                <Text style={styles.sentenceLinkBadgeText}>
+                  🎯 Highlighted Part{item.highlightLabel ? `: ${item.highlightLabel}` : ''}
                 </Text>
               </View>
             ) : null}
@@ -280,8 +324,9 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
         supportedOrientations={['landscape']}
         onRequestClose={() => setCaptionModalOpen(false)}>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Edit Image Details</Text>
+          <ScrollView contentContainerStyle={styles.modalScrollCenter}>
+          <View style={styles.modalCardWide}>
+            <Text style={styles.modalTitle}>Edit Image Details &amp; Highlight Part</Text>
             <Text style={styles.fieldLabel}>Caption</Text>
             <TextInput
               value={captionInput}
@@ -364,6 +409,88 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
               </Text>
             ) : null}
 
+            <TouchableOpacity
+              style={[
+                styles.sentenceChip,
+                !autoCloseInput && styles.sentenceChipActive,
+              ]}
+              onPress={() => setAutoCloseInput(prev => !prev)}>
+              <Text
+                style={[
+                  styles.sentenceChipText,
+                  !autoCloseInput && styles.sentenceChipTextActive,
+                ]}>
+                {autoCloseInput
+                  ? 'Close Rule: Auto-close after End Sentence (Tap to make Manual Close)'
+                  : 'Close Rule: Keep Open until User Closes (Optional Close)'}
+              </Text>
+            </TouchableOpacity>
+
+            <View style={styles.hlHeaderRow}>
+              <Text style={styles.fieldLabel}>
+                Tap Image to Mark Highlighted Part
+              </Text>
+              {highlightBox ? (
+                <TouchableOpacity
+                  style={styles.smallBtn}
+                  onPress={() => setHighlightBox(null)}>
+                  <Text style={styles.smallBtnText}>Clear Box</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+
+            {editingImage ? (
+              <Pressable
+                onLayout={e => {
+                  const {width, height} = e.nativeEvent.layout;
+                  if (width > 0 && height > 0) {
+                    setPreviewBoxSize({w: width, h: height});
+                  }
+                }}
+                onPress={e => {
+                  const {locationX, locationY} = e.nativeEvent;
+                  const nx = locationX / Math.max(1, previewBoxSize.w);
+                  const ny = locationY / Math.max(1, previewBoxSize.h);
+                  const boxW = 0.26;
+                  const boxH = 0.26;
+                  setHighlightBox({
+                    x: Math.max(0, Math.min(1 - boxW, nx - boxW / 2)),
+                    y: Math.max(0, Math.min(1 - boxH, ny - boxH / 2)),
+                    w: boxW,
+                    h: boxH,
+                  });
+                }}
+                style={styles.hlStage}>
+                <Image
+                  source={{uri: normalizeImageUri(editingImage.localPath)}}
+                  style={styles.hlImg}
+                  resizeMode="contain"
+                />
+                {highlightBox ? (
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.hlOverlayBox,
+                      {
+                        left: `${highlightBox.x * 100}%`,
+                        top: `${highlightBox.y * 100}%`,
+                        width: `${highlightBox.w * 100}%`,
+                        height: `${highlightBox.h * 100}%`,
+                      },
+                    ]}
+                  />
+                ) : null}
+              </Pressable>
+            ) : null}
+
+            <TextInput
+              value={highlightLabelInput}
+              onChangeText={setHighlightLabelInput}
+              style={styles.input}
+              placeholder="Optional part label (e.g. Fuel Booster Pump)"
+              placeholderTextColor={colors.textMuted}
+            />
+
             <View style={styles.modalActions}>
               <TouchableOpacity
                 style={styles.cancelBtn}
@@ -375,6 +502,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
               </TouchableOpacity>
             </View>
           </View>
+          </ScrollView>
         </View>
       </Modal>
     </View>
@@ -614,6 +742,48 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: typography.bodyMD,
     fontWeight: typography.fontWeightBold,
+  },
+  modalScrollCenter: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCardWide: {
+    width: 560,
+    maxWidth: '94%',
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  hlHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+  },
+  hlStage: {
+    width: '100%',
+    height: 190,
+    backgroundColor: '#0B1F3A',
+    borderRadius: 8,
+    overflow: 'hidden',
+    position: 'relative',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  hlImg: {
+    width: '100%',
+    height: '100%',
+  },
+  hlOverlayBox: {
+    position: 'absolute',
+    borderWidth: 2.5,
+    borderColor: '#F59E0B',
+    backgroundColor: 'rgba(245, 158, 11, 0.24)',
+    borderRadius: 6,
   },
 });
 

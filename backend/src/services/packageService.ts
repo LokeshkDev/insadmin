@@ -31,6 +31,12 @@ interface PackagedInfoPoint extends IInfoPoint {
     displayOrder: number;
     linkedSentenceIndex?: number | null;
     linkedEndSentenceIndex?: number | null;
+    autoCloseOnEnd?: boolean;
+    highlightX?: number | null;
+    highlightY?: number | null;
+    highlightW?: number | null;
+    highlightH?: number | null;
+    highlightLabel?: string;
     packagePath: string;
   }>;
 }
@@ -78,6 +84,12 @@ export async function buildPackage(
         typeof img.linkedEndSentenceIndex === 'number'
           ? img.linkedEndSentenceIndex
           : null,
+      autoCloseOnEnd: img.autoCloseOnEnd !== false,
+      highlightX: typeof img.highlightX === 'number' ? img.highlightX : null,
+      highlightY: typeof img.highlightY === 'number' ? img.highlightY : null,
+      highlightW: typeof img.highlightW === 'number' ? img.highlightW : null,
+      highlightH: typeof img.highlightH === 'number' ? img.highlightH : null,
+      highlightLabel: img.highlightLabel || '',
       packagePath: `media/${img.filename}`,
     }));
     const list = infoPointsBySection.get(ip.sectionId) ?? [];

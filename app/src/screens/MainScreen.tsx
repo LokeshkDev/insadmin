@@ -88,6 +88,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const [viewerAutoOpenedByTts, setViewerAutoOpenedByTts] = useState(false);
   const autoOpenedByTtsRef = useRef(false);
   const autoLinkedImageOpenRef = useRef(false);
+  const autoPopupHoldOpenRef = useRef(false);
   const playbackSessionIdRef = useRef(0);
   const dismissedSessionRef = useRef<number | null>(null);
   const leftPanelRef = useRef<View | null>(null);
@@ -180,7 +181,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     init();
 
     const unsubscribeTtsFinish = ttsService.onFinish(() => {
-      if (autoOpenedByTtsRef.current) {
+      if (autoOpenedByTtsRef.current && !autoPopupHoldOpenRef.current) {
         setViewerVisible(false);
         setViewerAutoOpenedByTts(false);
         autoLinkedImageOpenRef.current = false;
@@ -353,7 +354,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   useEffect(() => {
     const activeTtsPointId = currentTtsInfoPointId || selectedInfoPointId;
     if (ttsStatus !== 'playing' || !activeTtsPointId) {
-      if (autoLinkedImageOpenRef.current) {
+      if (autoLinkedImageOpenRef.current && !autoPopupHoldOpenRef.current) {
         setViewerVisible(false);
         setViewerAutoOpenedByTts(false);
         autoLinkedImageOpenRef.current = false;
@@ -380,6 +381,9 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
 
     if (matchingImages.length > 0) {
       const pt = infoPoints.find(ip => ip._id === activeTtsPointId) || null;
+      autoPopupHoldOpenRef.current = matchingImages.some(
+        im => im.autoCloseOnEnd === false,
+      );
       setViewerImages(matchingImages);
       setViewerIndex(0);
       setViewerTitle(buildBreadcrumb(pt));
@@ -390,7 +394,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       setViewerAutoOpenedByTts(true);
       autoLinkedImageOpenRef.current = true;
       setViewerVisible(true);
-    } else if (autoLinkedImageOpenRef.current) {
+    } else if (autoLinkedImageOpenRef.current && !autoPopupHoldOpenRef.current) {
       setViewerVisible(false);
       setViewerAutoOpenedByTts(false);
       autoLinkedImageOpenRef.current = false;
@@ -437,6 +441,9 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
 
     // Only auto-open popup if an image is marked for Sentence 1 timeline; never auto-open unlinked images
     if (firstSentenceMatch.length > 0) {
+      autoPopupHoldOpenRef.current = firstSentenceMatch.some(
+        im => im.autoCloseOnEnd === false,
+      );
       setViewerImages(firstSentenceMatch);
       setViewerIndex(0);
       setViewerTitle(buildBreadcrumb(infoPoint));
@@ -687,6 +694,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
           if (autoOpenedByTtsRef.current) {
             dismissedSessionRef.current = playbackSessionIdRef.current;
           }
+          autoPopupHoldOpenRef.current = false;
           setViewerVisible(false);
           setViewerAutoOpenedByTts(false);
           autoLinkedImageOpenRef.current = false;

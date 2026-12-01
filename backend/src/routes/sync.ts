@@ -109,9 +109,34 @@ router.get(
           typeof img.linkedEndSentenceIndex === 'number'
             ? img.linkedEndSentenceIndex
             : null,
+        autoCloseOnEnd: img.autoCloseOnEnd !== false,
+        highlightX:
+          typeof img.highlightX === 'number' ? img.highlightX : null,
+        highlightY:
+          typeof img.highlightY === 'number' ? img.highlightY : null,
+        highlightW:
+          typeof img.highlightW === 'number' ? img.highlightW : null,
+        highlightH:
+          typeof img.highlightH === 'number' ? img.highlightH : null,
+        highlightLabel: img.highlightLabel || '',
         localPath: img.filename,
         downloadUrl: `/uploads/${encodeURIComponent(img.filename)}`,
       }));
+
+      const generatedAt = new Date().toISOString();
+
+      const sectionImages = sections
+        .filter((sec) => sec.coverImage && sec.coverImage.filename)
+        .map((sec) => ({
+          _id: sec._id,
+          sectionId: sec._id,
+          filename: sec.coverImage!.filename,
+          localPath: sec.coverImage!.filename,
+          downloadUrl: `/uploads/${encodeURIComponent(sec.coverImage!.filename)}`,
+          updatedAt: sec.coverImage!.updatedAt
+            ? new Date(sec.coverImage!.updatedAt).toISOString()
+            : generatedAt,
+        }));
 
       const voiceScripts = [
         'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.',
@@ -126,13 +151,13 @@ router.get(
       }
 
       const version = latest?.version || `live-${Date.now()}`;
-      const generatedAt = new Date().toISOString();
 
       const payloadWithoutChecksum = {
         version,
         generatedAt,
         locations,
         sections,
+        sectionImages,
         infoPoints,
         images: packagedImages,
         guidanceSteps,

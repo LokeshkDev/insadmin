@@ -6,6 +6,7 @@ import { InfoPoint } from '../db/models/InfoPoint';
 import { Location } from '../db/models/Location';
 import { Section } from '../db/models/Section';
 import { verifyToken } from '../middleware/auth';
+import { upload } from '../middleware/upload';
 
 const router = Router();
 
@@ -164,12 +165,89 @@ router.delete(
         await InfoPoint.deleteMany({ sectionId: section._id });
       }
 
+      if (section.coverImage?.localPath) {
+        await unlinkIfExists(section.coverImage.localPath);
+      }
+
       await Section.deleteOne({ _id: section._id });
 
       res.json({
         message: 'Section and associated content deleted',
         id: section._id,
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.post(
+  '/:id/image',
+  verifyToken,
+  upload,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!req.file) {
+        res
+          .status(400)
+          .json({ error: 'Image file is required under field "image"' });
+        return;
+      }
+
+      const section = await Section.findById(req.params.id);
+      if (!section) {
+        await unlinkIfExists(req.file.path);
+        res.status(404).json({ error: 'Section not found' });
+        return;
+      }
+
+      const prevPath = section.coverImage?.localPath;
+      const fileBuffer = await fs.promises.readFile(req.file.path);
+
+      section.coverImage = {
+        filename: req.file.filename,
+        localPath: req.file.path,
+        mimeType: req.file.mimetype || 'image/jpeg',
+        data: fileBuffer,
+        updatedAt: new Date(),
+      };
+      await section.save();
+
+      if (prevPath && prevPath !== req.file.path) {
+        await unlinkIfExists(prevPath);
+      }
+
+      const responseDoc = section.toObject();
+      if (responseDoc.coverImage) {
+        delete responseDoc.coverImage.data;
+      }
+      res.json(responseDoc);
+    } catch (error) {
+      if (req.file?.path) {
+        await unlinkIfExists(req.file.path);
+      }
+      next(error);
+    }
+  }
+);
+
+router.delete(
+  '/:id/image',
+  verifyToken,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const section = await Section.findById(req.params.id);
+      if (!section) {
+        res.status(404).json({ error: 'Section not found' });
+        return;
+      }
+
+      if (section.coverImage?.localPath) {
+        await unlinkIfExists(section.coverImage.localPath);
+      }
+      section.coverImage = null;
+      await section.save();
+      res.json(section);
     } catch (error) {
       next(error);
     }
