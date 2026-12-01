@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {ActivityIndicator, StyleSheet, Text, View} from 'react-native';
+import {ActivityIndicator, Animated, StyleSheet, Text, View} from 'react-native';
 import {StackScreenProps} from '@react-navigation/stack';
 import {VisitorStackParamList} from '../navigation/VisitorNavigator';
 import ScreenBackground from '../components/ScreenBackground/ScreenBackground';
@@ -11,6 +11,7 @@ import {ttsService} from '../services/tts/ttsService';
 import {useSettingsStore} from '../store/settingsStore';
 import {useContentStore} from '../store/contentStore';
 import {colors} from '../theme/colors';
+import {useReduceMotion, useRiseIn, useSweepRule} from '../theme/motion';
 import {typography} from '../theme/typography';
 import {spacing} from '../theme/spacing';
 
@@ -20,6 +21,18 @@ const SplashScreen: React.FC<Props> = ({navigation}) => {
   const [statusMessage, setStatusMessage] = useState(
     'Loading assigned station...',
   );
+  const reduceMotion = useReduceMotion();
+  const dividerRuleAnim = useSweepRule({
+    delay: 300,
+    duration: 520,
+    reduceMotion,
+  });
+  const loaderAnim = useRiseIn({
+    delay: 420,
+    duration: 420,
+    distance: 14,
+    reduceMotion,
+  });
 
   useEffect(() => {
     let active = true;
@@ -87,12 +100,12 @@ const SplashScreen: React.FC<Props> = ({navigation}) => {
   return (
     <ScreenBackground style={styles.container}>
       <View style={styles.centerBox}>
-        <NavyRajaliLogo size="large" />
-        <View style={styles.divider} />
-        <View style={styles.loaderRow}>
+        <NavyRajaliLogo size="large" animate={true} />
+        <Animated.View style={[styles.divider, dividerRuleAnim]} />
+        <Animated.View style={[styles.loaderRow, loaderAnim]}>
           <ActivityIndicator size="small" color={colors.accent} />
           <Text style={styles.loadingText}>{statusMessage}</Text>
-        </View>
+        </Animated.View>
       </View>
     </ScreenBackground>
   );
@@ -109,27 +122,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     maxWidth: 640,
   },
-  icon: {
-    fontSize: 72,
-    color: colors.accent,
-    marginBottom: spacing.md,
-  },
-  title: {
-    color: '#FFFFFF',
-    fontSize: 32,
-    fontWeight: typography.fontWeightBold,
-    letterSpacing: 2,
-    textAlign: 'center',
-    marginBottom: spacing.sm,
-  },
-  subtitle: {
-    color: colors.textMuted,
-    fontSize: 16,
-    textAlign: 'center',
-    letterSpacing: 0.8,
-  },
   divider: {
-    width: 180,
+    width: 210,
     height: 2,
     backgroundColor: colors.accent,
     marginVertical: spacing.lg,
@@ -142,7 +136,9 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     color: colors.textMuted,
-    fontSize: 14,
+    fontFamily: typography.fontMono,
+    fontSize: 12,
+    letterSpacing: 0.8,
   },
 });
 

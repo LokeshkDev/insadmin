@@ -1,4 +1,4 @@
-import React, {useEffect, useRef} from 'react';
+import React, {useRef} from 'react';
 import {
   Animated,
   Image,
@@ -8,7 +8,9 @@ import {
   View,
 } from 'react-native';
 import {colors} from '../../theme/colors';
+import {PingBeacon, useReduceMotion, useRiseIn} from '../../theme/motion';
 import {spacing} from '../../theme/spacing';
+import {typography} from '../../theme/typography';
 
 const RAJALI_CREST = require('../../assets/crest_312.png');
 
@@ -25,30 +27,13 @@ const Header: React.FC<HeaderProps> = ({
 }) => {
   const tapCountRef = useRef(0);
   const lastTapRef = useRef(0);
-  const syncDotAnim = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    if (!isSyncing) {
-      syncDotAnim.setValue(1);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(syncDotAnim, {
-          toValue: 0.2,
-          duration: 500,
-          useNativeDriver: true,
-        }),
-        Animated.timing(syncDotAnim, {
-          toValue: 1,
-          duration: 500,
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [isSyncing, syncDotAnim]);
+  const reduceMotion = useReduceMotion();
+  const barEnter = useRiseIn({
+    delay: 0,
+    duration: 380,
+    distance: -12,
+    reduceMotion,
+  });
 
   const handleBrandTap = () => {
     if (!onAdminLongPress) {
@@ -68,7 +53,7 @@ const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <View style={styles.container}>
+    <Animated.View style={[styles.container, barEnter]}>
       <View style={styles.leftSection}>
         <TouchableOpacity
           onPress={handleBrandTap}
@@ -97,10 +82,10 @@ const Header: React.FC<HeaderProps> = ({
 
       <View style={styles.rightSection}>
         {isSyncing ? (
-          <Animated.View style={[styles.syncDot, {opacity: syncDotAnim}]} />
+          <PingBeacon color={colors.highlight} size={9} reduceMotion={reduceMotion} />
         ) : null}
       </View>
-    </View>
+    </Animated.View>
   );
 };
 
@@ -133,9 +118,10 @@ const styles = StyleSheet.create({
   },
   brandText: {
     color: colors.accent,
-    fontSize: 14,
-    fontWeight: '500',
-    letterSpacing: 0.6,
+    fontFamily: typography.fontMono,
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 1.0,
   },
   centerSection: {
     flex: 1.2,
@@ -145,8 +131,9 @@ const styles = StyleSheet.create({
   },
   locationTitle: {
     color: colors.text,
-    fontSize: 16,
-    fontWeight: '600',
+    fontFamily: typography.fontSerif,
+    fontSize: 17,
+    fontWeight: '700',
     textAlign: 'center',
   },
   rightSection: {

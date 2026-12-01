@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -7,35 +7,38 @@ import {
   Pressable,
   StyleProp,
   StyleSheet,
+  TextStyle,
   View,
   ViewStyle,
 } from 'react-native';
 
 /**
- * Motion tokens derived from `.agents/skills/animaxxing/references/motion-vocabulary.md`.
+ * Motion tokens and choreography helpers derived from `.agents/skills/animaxxing`.
  * Cross-platform implementation for React Native Android and react-native-web.
  */
 export const MOTION_TOKENS = {
   duration: {
-    micro: 140,
-    component: 200,
-    page: 280,
+    micro: 160,
+    component: 320,
+    page: 460,
+    sweep: 520,
     shake: 400,
     ping: 1800,
   },
   distance: {
-    micro: 4,
-    component: 8,
-    page: 16,
+    micro: 6,
+    component: 16,
+    page: 26,
     shake: 10,
   },
   scale: {
     press: 0.96,
-    enter: 0.96,
+    enter: 0.92,
   },
 } as const;
 
 export const SIGNATURE_EASING = Easing.bezier(0.2, 0, 0.1, 1);
+export const DRAMATIC_OUT = Easing.bezier(0.16, 1, 0.3, 1);
 export const ENTER_EASING = Easing.out(Easing.cubic);
 export const EXIT_EASING = Easing.in(Easing.cubic);
 export const USE_NATIVE_DRIVER = Platform.OS !== 'web';
@@ -76,18 +79,19 @@ export interface RiseInOptions {
   delay?: number;
   duration?: number;
   distance?: number;
+  fromX?: number;
   reduceMotion?: boolean;
   triggerKey?: string | number | null;
 }
 
 /**
- * Animaxxing `riseIn` entrance hook (opacity 0->1 paired with translateY distance->0).
- * Snaps straight to settled values when reduced motion is enabled.
+ * Animaxxing `riseIn` entrance hook (opacity 0->1 paired with translateY/X->0).
  */
 export function useRiseIn({
   delay = 0,
   duration = MOTION_TOKENS.duration.component,
   distance = MOTION_TOKENS.distance.component,
+  fromX = 0,
   reduceMotion = false,
   triggerKey = 'mount',
 }: RiseInOptions = {}) {
@@ -105,7 +109,72 @@ export function useRiseIn({
       toValue: 1,
       duration,
       delay,
-      easing: SIGNATURE_EASING,
+      easing: DRAMATIC_OUT,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    });
+    anim.start();
+
+    return () => {
+      anim.stop();
+    };
+  }, [delay, duration, progress, reduceMotion, triggerKey]);
+
+  const transform: Animated.WithAnimatedValue<ViewStyle>['transform'] = [
+    {
+      translateY: progress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [distance, 0],
+      }),
+    },
+  ];
+  if (fromX !== 0) {
+    transform.push({
+      translateX: progress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [fromX, 0],
+      }),
+    });
+  }
+
+  return {
+    opacity: progress,
+    transform,
+  };
+}
+
+export interface ScaleInOptions {
+  delay?: number;
+  duration?: number;
+  fromScale?: number;
+  reduceMotion?: boolean;
+  triggerKey?: string | number | null;
+}
+
+/**
+ * Animaxxing `scaleIn` entrance hook for emblems, crests, and focal media.
+ */
+export function useScaleIn({
+  delay = 0,
+  duration = MOTION_TOKENS.duration.page,
+  fromScale = 0.84,
+  reduceMotion = false,
+  triggerKey = 'mount',
+}: ScaleInOptions = {}) {
+  const progress = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
+
+  useEffect(() => {
+    progress.stopAnimation();
+    if (reduceMotion) {
+      progress.setValue(1);
+      return;
+    }
+
+    progress.setValue(0);
+    const anim = Animated.timing(progress, {
+      toValue: 1,
+      duration,
+      delay,
+      easing: DRAMATIC_OUT,
       useNativeDriver: USE_NATIVE_DRIVER,
     });
     anim.start();
@@ -119,9 +188,9 @@ export function useRiseIn({
     opacity: progress,
     transform: [
       {
-        translateY: progress.interpolate({
+        scale: progress.interpolate({
           inputRange: [0, 1],
-          outputRange: [distance, 0],
+          outputRange: [fromScale, 1],
         }),
       },
     ],
@@ -129,8 +198,50 @@ export function useRiseIn({
 }
 
 /**
+ * Animaxxing hairline rule draw (`scaleX: 0 -> 1`).
+ */
+export function useSweepRule({
+  delay = 180,
+  duration = MOTION_TOKENS.duration.sweep,
+  reduceMotion = false,
+  triggerKey = 'mount',
+}: {
+  delay?: number;
+  duration?: number;
+  reduceMotion?: boolean;
+  triggerKey?: string | number | null;
+} = {}) {
+  const scaleX = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
+
+  useEffect(() => {
+    scaleX.stopAnimation();
+    if (reduceMotion) {
+      scaleX.setValue(1);
+      return;
+    }
+    scaleX.setValue(0);
+    const anim = Animated.timing(scaleX, {
+      toValue: 1,
+      duration,
+      delay,
+      easing: SIGNATURE_EASING,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [delay, duration, reduceMotion, scaleX, triggerKey]);
+
+  return {
+    opacity: scaleX.interpolate({
+      inputRange: [0, 0.15, 1],
+      outputRange: [0, 1, 1],
+    }),
+    transform: [{scaleX}],
+  };
+}
+
+/**
  * Animaxxing damped error `shake` accent (~400ms horizontal swings).
- * No-op when reduced motion is active.
  */
 export function useShake(reduceMotion = false) {
   const translateX = useRef(new Animated.Value(0)).current;
@@ -185,6 +296,186 @@ export function useShake(reduceMotion = false) {
 
   return {translateX, triggerShake};
 }
+
+export interface StaggerRevealProps {
+  children: React.ReactNode;
+  index: number;
+  baseDelay?: number;
+  stepMs?: number;
+  duration?: number;
+  distance?: number;
+  scaleFrom?: number;
+  reduceMotion?: boolean;
+  triggerKey?: string | number | null;
+  style?: StyleProp<ViewStyle>;
+}
+
+/**
+ * Staggered entrance wrapper for cards, timeline rows, and exhibit grid plates.
+ */
+export const StaggerReveal: React.FC<StaggerRevealProps> = ({
+  children,
+  index,
+  baseDelay = 80,
+  stepMs = 70,
+  duration = 420,
+  distance = 24,
+  scaleFrom = 0.94,
+  reduceMotion = false,
+  triggerKey = 'mount',
+  style,
+}) => {
+  const progress = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
+
+  useEffect(() => {
+    progress.stopAnimation();
+    if (reduceMotion) {
+      progress.setValue(1);
+      return;
+    }
+
+    progress.setValue(0);
+    const delay = baseDelay + Math.min(index, 8) * stepMs;
+    const anim = Animated.timing(progress, {
+      toValue: 1,
+      duration,
+      delay,
+      easing: DRAMATIC_OUT,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    });
+    anim.start();
+
+    return () => anim.stop();
+  }, [baseDelay, duration, index, progress, reduceMotion, stepMs, triggerKey]);
+
+  return (
+    <Animated.View
+      style={[
+        style,
+        {
+          opacity: progress,
+          transform: [
+            {
+              translateY: progress.interpolate({
+                inputRange: [0, 1],
+                outputRange: [distance, 0],
+              }),
+            },
+            {
+              scale: progress.interpolate({
+                inputRange: [0, 1],
+                outputRange: [scaleFrom, 1],
+              }),
+            },
+          ],
+        },
+      ]}>
+      {children}
+    </Animated.View>
+  );
+};
+
+export interface SplitHeadlineProps {
+  text: string;
+  textStyle?: StyleProp<TextStyle>;
+  containerStyle?: StyleProp<ViewStyle>;
+  delay?: number;
+  stepMs?: number;
+  duration?: number;
+  reduceMotion?: boolean;
+  triggerKey?: string | number | null;
+}
+
+/**
+ * Animaxxing masked word split entrance preserving kerning and layout stability.
+ */
+export const SplitHeadline: React.FC<SplitHeadlineProps> = ({
+  text,
+  textStyle,
+  containerStyle,
+  delay = 100,
+  stepMs = 75,
+  duration = 440,
+  reduceMotion = false,
+  triggerKey = 'mount',
+}) => {
+  const words = useMemo(() => text.trim().split(/\s+/).filter(Boolean), [text]);
+  const anims = useRef<Animated.Value[]>([]);
+
+  if (anims.current.length !== words.length) {
+    anims.current = words.map(
+      (_, i) => anims.current[i] || new Animated.Value(reduceMotion ? 1 : 0),
+    );
+  }
+
+  useEffect(() => {
+    const activeAnims = anims.current.slice(0, words.length);
+    activeAnims.forEach(v => v.stopAnimation());
+
+    if (reduceMotion) {
+      activeAnims.forEach(v => v.setValue(1));
+      return;
+    }
+
+    activeAnims.forEach(v => v.setValue(0));
+    const animations = activeAnims.map((v, idx) =>
+      Animated.timing(v, {
+        toValue: 1,
+        duration,
+        delay: delay + idx * stepMs,
+        easing: DRAMATIC_OUT,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+    );
+    Animated.parallel(animations).start();
+
+    return () => {
+      animations.forEach(a => a.stop());
+    };
+  }, [delay, duration, reduceMotion, stepMs, text, triggerKey, words.length]);
+
+  return (
+    <View style={[splitStyles.row, containerStyle]}>
+      {words.map((word, idx) => {
+        const val = anims.current[idx] || new Animated.Value(1);
+        return (
+          <View key={`${word}_${idx}`} style={splitStyles.wordMask}>
+            <Animated.Text
+              style={[
+                textStyle,
+                {
+                  opacity: val,
+                  transform: [
+                    {
+                      translateY: val.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [24, 0],
+                      }),
+                    },
+                  ],
+                },
+              ]}>
+              {word}
+              {idx < words.length - 1 ? ' ' : ''}
+            </Animated.Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+};
+
+const splitStyles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'baseline',
+  },
+  wordMask: {
+    overflow: 'hidden',
+  },
+});
 
 export interface AnimaxxingPressableProps {
   children: React.ReactNode;
@@ -249,7 +540,7 @@ export const AnimaxxingPressable: React.FC<AnimaxxingPressableProps> = ({
       onPressOut={() => {
         animateTo(1);
       }}
-      style={disabled ? {opacity: 0.5} : undefined}>
+      style={disabled ? {opacity: 0.45} : undefined}>
       <Animated.View style={[style, {transform: [{scale}]}]}>
         {children}
       </Animated.View>
@@ -340,10 +631,7 @@ export const PingBeacon: React.FC<PingBeaconProps> = ({
   return (
     <View
       pointerEvents="none"
-      style={[
-        beaconStyles.wrap,
-        {width: size, height: size},
-      ]}>
+      style={[beaconStyles.wrap, {width: size, height: size}]}>
       <Animated.View style={[beaconStyles.ring, buildRingStyle(ring1)]} />
       <Animated.View style={[beaconStyles.ring, buildRingStyle(ring2)]} />
       <View

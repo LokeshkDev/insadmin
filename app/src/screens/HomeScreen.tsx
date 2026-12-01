@@ -30,8 +30,10 @@ import {
   AnimaxxingPressable,
   MOTION_TOKENS,
   PingBeacon,
+  StaggerReveal,
   useReduceMotion,
   useRiseIn,
+  useSweepRule,
 } from '../theme/motion';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
@@ -104,6 +106,18 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
   const [allGroups, setAllGroups] = useState<LocationSectionGroup[]>([]);
   const [showAll, setShowAll] = useState(false);
   const reduceMotion = useReduceMotion();
+  const topBarStyle = useRiseIn({
+    delay: 20,
+    duration: 420,
+    distance: -14,
+    reduceMotion,
+  });
+  const headerRuleStyle = useSweepRule({
+    delay: 140,
+    duration: 500,
+    reduceMotion,
+    triggerKey: selectedHomeLocId || 'none',
+  });
   const stageEnterStyle = useRiseIn({
     duration: MOTION_TOKENS.duration.page,
     distance: MOTION_TOKENS.distance.component,
@@ -249,53 +263,80 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
     : undefined;
 
   const cardWidth = Math.max(
-    210,
-    Math.min(310, (windowWidth - spacing.xl * 2 - spacing.md * 3) / 3),
+    220,
+    Math.min(320, (windowWidth - spacing.xl * 2 - spacing.md * 3) / 3),
   );
-  const cardHeight = Math.max(150, Math.min(220, windowHeight * 0.24));
+  const cardHeight = Math.max(185, Math.min(252, windowHeight * 0.29));
 
-  const renderSectionCard = (card: SectionCardData, locationId: string) => {
+  const renderSectionCard = (
+    card: SectionCardData,
+    locationId: string,
+    idx: number,
+  ) => {
     const imagePath = card.imagePath;
+    const plateNo = String(idx + 1).padStart(2, '0');
     return (
-      <AnimaxxingPressable
+      <StaggerReveal
         key={card.section._id}
-        onPress={() => handleSectionCardPress(card, locationId)}
+        index={idx}
+        baseDelay={110}
+        stepMs={80}
+        duration={440}
+        distance={26}
+        scaleFrom={0.93}
         reduceMotion={reduceMotion}
-        accessibilityRole="button"
-        accessibilityLabel={`Open section ${card.section.title}`}
-        style={[styles.sectionCard, {width: cardWidth, height: cardHeight}]}>
-        {imagePath ? (
-          <Image
-            source={{uri: normalizeImageUri(imagePath)}}
-            style={styles.cardBgImage}
-            resizeMode="cover"
-          />
-        ) : (
-          <View style={styles.cardFallbackSurface}>
-            <Image
-              source={SECTION_FALLBACK}
-              style={styles.cardFallbackImage}
-              resizeMode="cover"
-            />
-            <View style={styles.cardFallbackTint} />
+        triggerKey={`${locationId}_${showAll ? 'all' : 'cur'}`}>
+        <AnimaxxingPressable
+          onPress={() => handleSectionCardPress(card, locationId)}
+          reduceMotion={reduceMotion}
+          accessibilityRole="button"
+          accessibilityLabel={`Open section ${card.section.title}`}
+          style={[styles.sectionCard, {width: cardWidth, height: cardHeight}]}>
+          <View style={styles.cardAccentStripe} />
+          <View style={styles.cardMediaBox}>
+            {imagePath ? (
+              <Image
+                source={{uri: normalizeImageUri(imagePath)}}
+                style={styles.cardBgImage}
+                resizeMode="cover"
+              />
+            ) : (
+              <View style={styles.cardFallbackSurface}>
+                <Image
+                  source={SECTION_FALLBACK}
+                  style={styles.cardFallbackImage}
+                  resizeMode="cover"
+                />
+                <View style={styles.cardFallbackTint} />
+              </View>
+            )}
+            <View style={styles.plateBadge}>
+              <View style={styles.plateDot} />
+              <Text style={styles.plateBadgeText}>{plateNo}</Text>
+            </View>
           </View>
-        )}
 
-        <View style={styles.cardBottomScrim}>
-          <View style={styles.cardTextCol}>
+          <View style={styles.cardHairline} />
+
+          <View style={styles.cardEditorialBody}>
+            <View style={styles.cardTopMetaRow}>
+              <Text style={styles.cardMetaMono}>
+                ARCHIVE {plateNo} · {card.infoPointCount}{' '}
+                {card.infoPointCount === 1 ? 'TOPIC' : 'TOPICS'}
+              </Text>
+            </View>
             <Text style={styles.cardTitle} numberOfLines={2}>
               {card.section.title}
             </Text>
-            <Text style={styles.cardMeta}>
-              {card.infoPointCount}{' '}
-              {card.infoPointCount === 1 ? 'Topic' : 'Topics'}
-            </Text>
+            <View style={styles.cardFooterRow}>
+              <Text style={styles.cardExploreText}>EXPLORE EXHIBIT</Text>
+              <View style={styles.playAffordance}>
+                <Text style={styles.playAffordanceIcon}>→</Text>
+              </View>
+            </View>
           </View>
-          <View style={styles.playAffordance}>
-            <Text style={styles.playAffordanceIcon}>▶</Text>
-          </View>
-        </View>
-      </AnimaxxingPressable>
+        </AnimaxxingPressable>
+      </StaggerReveal>
     );
   };
 
@@ -306,7 +347,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
       resizeMode="cover">
       <View style={styles.whiteOverlay} pointerEvents="none" />
 
-      <View style={styles.topRow}>
+      <Animated.View style={[styles.topRow, topBarStyle]}>
         <TouchableOpacity
           onPress={handleLogoTap}
           onLongPress={handleAdminSecret}
@@ -321,7 +362,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
             resizeMode="contain"
           />
           <View>
-            <Text style={styles.brandSub}>TU 142M - INS NAVY</Text>
+            <Text style={styles.brandSub}>TU 142M · INS NAVY</Text>
             <Text style={styles.brandTitle}>WALKTHROUGH MUSEUM</Text>
           </View>
         </TouchableOpacity>
@@ -362,7 +403,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
             </TouchableOpacity>
           ) : null}
         </View>
-      </View>
+      </Animated.View>
 
       <ScrollView
         contentContainerStyle={styles.scrollBody}
@@ -395,38 +436,41 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
             </View>
           ) : (
             <>
-              <View style={styles.sectionsHeaderRow}>
-                <Text style={styles.sectionsHeading}>
-                  {(activeStationObj?.title || 'Station').toUpperCase()} SECTIONS
-                </Text>
-                {allGroups.length > 0 ? (
-                  <TouchableOpacity
-                    onPress={() => setShowAll(prev => !prev)}
-                    activeOpacity={0.8}
-                    style={[
-                      styles.allBtn,
-                      showAll && styles.allBtnActive,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      showAll
-                        ? 'Show only current station sections'
-                        : 'Show all locations and their sections'
-                    }>
-                    <Text
+              <View style={styles.sectionsHeaderWrap}>
+                <View style={styles.sectionsHeaderRow}>
+                  <Text style={styles.sectionsHeading}>
+                    {(activeStationObj?.title || 'Station').toUpperCase()} SECTIONS
+                  </Text>
+                  {allGroups.length > 0 ? (
+                    <AnimaxxingPressable
+                      onPress={() => setShowAll(prev => !prev)}
+                      reduceMotion={reduceMotion}
                       style={[
-                        styles.allBtnText,
-                        showAll && styles.allBtnTextActive,
-                      ]}>
-                      {showAll ? 'CURRENT ONLY' : 'ALL'}
-                    </Text>
-                  </TouchableOpacity>
-                ) : null}
+                        styles.allBtn,
+                        showAll && styles.allBtnActive,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        showAll
+                          ? 'Show only current station sections'
+                          : 'Show all locations and their sections'
+                      }>
+                      <Text
+                        style={[
+                          styles.allBtnText,
+                          showAll && styles.allBtnTextActive,
+                        ]}>
+                        {showAll ? 'CURRENT ONLY' : 'ALL'}
+                      </Text>
+                    </AnimaxxingPressable>
+                  ) : null}
+                </View>
+                <Animated.View style={[styles.sectionsRule, headerRuleStyle]} />
               </View>
 
               <View style={styles.cardsRow}>
-                {sectionCards.map(card =>
-                  renderSectionCard(card, selectedHomeLocId as string),
+                {sectionCards.map((card, idx) =>
+                  renderSectionCard(card, selectedHomeLocId as string, idx),
                 )}
               </View>
 
@@ -441,8 +485,8 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
                         {group.location.title.toUpperCase()} SECTIONS
                       </Text>
                       <View style={styles.cardsRow}>
-                        {group.cards.map(card =>
-                          renderSectionCard(card, group.location._id),
+                        {group.cards.map((card, idx) =>
+                          renderSectionCard(card, group.location._id, idx),
                         )}
                       </View>
                     </View>
@@ -489,15 +533,17 @@ const styles = StyleSheet.create({
   },
   brandSub: {
     color: '#B45309',
+    fontFamily: typography.fontMono,
     fontSize: 10,
     fontWeight: typography.fontWeightBold,
-    letterSpacing: 1.4,
+    letterSpacing: 1.6,
   },
   brandTitle: {
     color: '#0B1F3A',
-    fontSize: 16,
+    fontFamily: typography.fontSerif,
+    fontSize: 18,
     fontWeight: typography.fontWeightBold,
-    letterSpacing: 1.0,
+    letterSpacing: 0.8,
   },
   topRight: {
     flexDirection: 'row',
@@ -523,9 +569,10 @@ const styles = StyleSheet.create({
   },
   stationText: {
     color: '#0B1F3A',
-    fontSize: typography.caption,
+    fontFamily: typography.fontMono,
+    fontSize: 11,
     fontWeight: typography.fontWeightBold,
-    letterSpacing: 0.8,
+    letterSpacing: 1.0,
   },
   unconfiguredPill: {
     backgroundColor: 'rgba(220, 38, 38, 0.12)',
@@ -537,7 +584,8 @@ const styles = StyleSheet.create({
   },
   unconfiguredText: {
     color: '#B91C1C',
-    fontSize: typography.caption,
+    fontFamily: typography.fontMono,
+    fontSize: 11,
     fontWeight: typography.fontWeightBold,
   },
   previewAdminChip: {
@@ -548,9 +596,10 @@ const styles = StyleSheet.create({
   },
   previewAdminText: {
     color: '#FFFFFF',
-    fontSize: typography.caption,
+    fontFamily: typography.fontMono,
+    fontSize: 11,
     fontWeight: typography.fontWeightBold,
-    letterSpacing: 0.6,
+    letterSpacing: 0.8,
   },
   scrollBody: {
     flexGrow: 1,
@@ -564,25 +613,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
   },
+  sectionsHeaderWrap: {
+    marginBottom: spacing.md,
+  },
   sectionsHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: spacing.sm,
+    marginBottom: spacing.xs + 2,
     flexWrap: 'wrap',
     gap: spacing.sm,
   },
+  sectionsRule: {
+    height: 1.5,
+    width: '100%',
+    backgroundColor: 'rgba(11, 31, 58, 0.22)',
+  },
   sectionsHeading: {
     color: '#0B1F3A',
-    fontSize: 13,
+    fontFamily: typography.fontMono,
+    fontSize: 12,
     fontWeight: typography.fontWeightBold,
-    letterSpacing: 1.1,
+    letterSpacing: 1.8,
   },
   allBtn: {
     backgroundColor: 'rgba(11, 61, 145, 0.08)',
     borderColor: 'rgba(11, 61, 145, 0.35)',
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: 4,
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
   },
@@ -592,9 +650,10 @@ const styles = StyleSheet.create({
   },
   allBtnText: {
     color: '#0B3D91',
-    fontSize: typography.caption,
+    fontFamily: typography.fontMono,
+    fontSize: 11,
     fontWeight: typography.fontWeightBold,
-    letterSpacing: 0.6,
+    letterSpacing: 1.0,
   },
   allBtnTextActive: {
     color: '#FFFFFF',
@@ -605,12 +664,28 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   sectionCard: {
-    borderRadius: 4,
+    borderRadius: 6,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(11, 31, 58, 0.2)',
-    backgroundColor: '#0F1E36',
+    borderColor: 'rgba(11, 31, 58, 0.18)',
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    flexDirection: 'column',
+    elevation: 4,
+    shadowColor: '#0B1F3A',
+    shadowOffset: {width: 0, height: 6},
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+  },
+  cardAccentStripe: {
+    height: 3,
+    width: '100%',
+    backgroundColor: '#0B3D91',
+  },
+  cardMediaBox: {
+    flex: 1.25,
     position: 'relative',
+    backgroundColor: '#0F1E36',
+    overflow: 'hidden',
   },
   cardBgImage: {
     ...StyleSheet.absoluteFillObject,
@@ -628,52 +703,98 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     width: '100%',
     height: '100%',
-    opacity: 0.7,
+    opacity: 0.72,
   },
   cardFallbackTint: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(7, 17, 34, 0.35)',
+    backgroundColor: 'rgba(7, 17, 34, 0.25)',
   },
-  cardBottomScrim: {
+  plateBadge: {
     position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(7, 17, 34, 0.78)',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 8,
+    top: 8,
+    left: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(11, 31, 58, 0.86)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    borderRadius: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  plateDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: '#F59E0B',
+  },
+  plateBadgeText: {
+    color: '#FFFFFF',
+    fontFamily: typography.fontMono,
+    fontSize: 10,
+    fontWeight: typography.fontWeightBold,
+    letterSpacing: 1.0,
+  },
+  cardHairline: {
+    height: 1,
+    backgroundColor: 'rgba(11, 31, 58, 0.14)',
+  },
+  cardEditorialBody: {
+    flex: 1,
+    paddingHorizontal: spacing.sm + 4,
+    paddingVertical: 9,
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+  },
+  cardTopMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
   },
-  cardTextCol: {
-    flex: 1,
+  cardMetaMono: {
+    color: '#B45309',
+    fontFamily: typography.fontMono,
+    fontSize: 10,
+    fontWeight: typography.fontWeightBold,
+    letterSpacing: 1.0,
   },
   cardTitle: {
-    color: '#FFFFFF',
-    fontSize: 14,
+    color: '#0B1F3A',
+    fontFamily: typography.fontSerif,
+    fontSize: 16,
     fontWeight: typography.fontWeightBold,
-    lineHeight: 18,
+    lineHeight: 20,
   },
-  cardMeta: {
-    color: '#CBD5E1',
-    fontSize: 11,
-    marginTop: 2,
+  cardFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 4,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(11, 31, 58, 0.08)',
+  },
+  cardExploreText: {
+    color: '#475569',
+    fontFamily: typography.fontMono,
+    fontSize: 10,
+    fontWeight: typography.fontWeightBold,
+    letterSpacing: 1.0,
   },
   playAffordance: {
-    width: 28,
-    height: 28,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(11, 61, 145, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.35)',
+    borderColor: 'rgba(11, 61, 145, 0.25)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   playAffordanceIcon: {
-    color: '#FBBF24',
-    fontSize: 11,
+    color: '#0B3D91',
+    fontSize: 12,
+    fontWeight: typography.fontWeightBold,
   },
   allGroupsWrap: {
     marginTop: spacing.lg,
@@ -684,18 +805,20 @@ const styles = StyleSheet.create({
   },
   allGroupsHeading: {
     color: '#B45309',
+    fontFamily: typography.fontMono,
     fontSize: 12,
     fontWeight: typography.fontWeightBold,
-    letterSpacing: 1.4,
+    letterSpacing: 1.6,
   },
   allGroupBlock: {
     gap: spacing.sm,
   },
   allGroupHeading: {
     color: '#0B1F3A',
-    fontSize: 13,
+    fontFamily: typography.fontMono,
+    fontSize: 12,
     fontWeight: typography.fontWeightBold,
-    letterSpacing: 1.1,
+    letterSpacing: 1.3,
   },
   emptyStationCard: {
     paddingVertical: spacing.md,

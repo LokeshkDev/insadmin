@@ -1,10 +1,10 @@
 import React from 'react';
+import {Animated, StyleSheet, Text} from 'react-native';
 import {
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+  AnimaxxingPressable,
+  useReduceMotion,
+  useRiseIn,
+} from '../../theme/motion';
 import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
 
@@ -27,42 +27,48 @@ const TTSControls: React.FC<TTSControlsProps> = ({
   canPrev,
   canNext,
 }) => {
+  const reduceMotion = useReduceMotion();
+  const barEnterStyle = useRiseIn({
+    delay: 140,
+    duration: 420,
+    distance: 18,
+    reduceMotion,
+  });
+
   return (
-    <View style={styles.container}>
-      <TouchableOpacity
+    <Animated.View style={[styles.container, barEnterStyle]}>
+      <AnimaxxingPressable
         onPress={onPrev}
         disabled={!canPrev}
-        activeOpacity={0.78}
+        reduceMotion={reduceMotion}
         style={[styles.navBtn, !canPrev && styles.navBtnDisabled]}
         accessibilityRole="button"
-        accessibilityLabel="Previous topic"
-        accessibilityState={{disabled: !canPrev}}>
+        accessibilityLabel="Previous topic">
         <Text style={[styles.navBtnText, !canPrev && styles.navBtnTextDisabled]}>
           ← Prev
         </Text>
-      </TouchableOpacity>
+      </AnimaxxingPressable>
 
-      <TouchableOpacity
+      <AnimaxxingPressable
         onPress={onHome}
-        activeOpacity={0.8}
+        reduceMotion={reduceMotion}
         style={styles.homeBtn}
         accessibilityRole="button"
         accessibilityLabel="Return to home screen">
         <Text style={styles.homeBtnText}>⌂ Home</Text>
-      </TouchableOpacity>
+      </AnimaxxingPressable>
 
-      <TouchableOpacity
+      <AnimaxxingPressable
         onPress={onNext}
         disabled={!canNext}
-        activeOpacity={0.78}
+        reduceMotion={reduceMotion}
         style={[
           styles.navBtn,
           styles.navBtnPrimary,
           !canNext && styles.navBtnDisabled,
         ]}
         accessibilityRole="button"
-        accessibilityLabel="Next topic"
-        accessibilityState={{disabled: !canNext}}>
+        accessibilityLabel="Next topic">
         <Text
           style={[
             styles.navBtnText,
@@ -71,8 +77,8 @@ const TTSControls: React.FC<TTSControlsProps> = ({
           ]}>
           Next →
         </Text>
-      </TouchableOpacity>
-    </View>
+      </AnimaxxingPressable>
+    </Animated.View>
   );
 };
 
@@ -116,16 +122,20 @@ const styles = StyleSheet.create({
   },
   homeBtnText: {
     color: '#FFFFFF',
-    fontSize: typography.bodySM,
+    fontFamily: typography.fontMono,
+    fontSize: 12,
     fontWeight: typography.fontWeightBold,
+    letterSpacing: 0.8,
   },
   navBtnDisabled: {
     opacity: 0.35,
   },
   navBtnText: {
     color: '#0B1F3A',
-    fontSize: typography.bodySM,
+    fontFamily: typography.fontMono,
+    fontSize: 12,
     fontWeight: typography.fontWeightBold,
+    letterSpacing: 0.6,
   },
   navBtnPrimaryText: {
     color: '#FFFFFF',

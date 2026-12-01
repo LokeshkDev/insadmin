@@ -18,8 +18,10 @@ import {
   MOTION_TOKENS,
   PingBeacon,
   SIGNATURE_EASING,
+  StaggerReveal,
   USE_NATIVE_DRIVER,
   useReduceMotion,
+  useSweepRule,
 } from '../../theme/motion';
 import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
@@ -84,6 +86,12 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
   const currentSentenceIndex = useTtsStore(state => state.currentSentenceIndex);
 
   const reduceMotion = useReduceMotion();
+  const headerRuleAnim = useSweepRule({
+    delay: 140,
+    duration: 480,
+    reduceMotion,
+    triggerKey: locationId,
+  });
 
   const displayedPoints = selectedSectionId
     ? infoPoints.filter(ip => ip.sectionId === selectedSectionId)
@@ -154,7 +162,13 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     return images[infoPointId] ?? [];
   };
 
-  const renderInfoPoint = ({item}: {item: InfoPoint}) => {
+  const renderInfoPoint = ({
+    item,
+    index,
+  }: {
+    item: InfoPoint;
+    index: number;
+  }) => {
     const itemImages = getImagesForInfoPoint(item._id);
     const isSelected = activePoint?._id === item._id;
     const isSpeakingThis =
@@ -181,14 +195,23 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
           : 0;
 
     return (
-      <TouchableOpacity
-        activeOpacity={0.92}
-        onPress={() => onInfoPointSelect(item)}
-        style={[
-          styles.card,
-          isSelected && styles.cardSelected,
-          isSpeakingThis && styles.cardPlaying,
-        ]}>
+      <StaggerReveal
+        index={index}
+        baseDelay={50}
+        stepMs={75}
+        duration={390}
+        distance={20}
+        scaleFrom={0.96}
+        reduceMotion={reduceMotion}
+        triggerKey={`${locationId}_${selectedSectionId || 'all'}`}>
+        <TouchableOpacity
+          activeOpacity={0.92}
+          onPress={() => onInfoPointSelect(item)}
+          style={[
+            styles.card,
+            isSelected && styles.cardSelected,
+            isSpeakingThis && styles.cardPlaying,
+          ]}>
         <View style={styles.cardHeaderRow}>
           <View style={styles.cardTitleWrap}>
             {isSpeakingThis ? (
@@ -274,7 +297,8 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
             ))}
           </ScrollView>
         ) : null}
-      </TouchableOpacity>
+        </TouchableOpacity>
+      </StaggerReveal>
     );
   };
 
@@ -291,6 +315,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
         {locationIntro ? (
           <Text style={styles.locationIntro}>{locationIntro}</Text>
         ) : null}
+        <Animated.View style={[styles.headerRule, headerRuleAnim]} />
       </View>
 
       <View style={styles.tabsWrapper}>
@@ -380,6 +405,7 @@ const styles = StyleSheet.create({
   },
   locationTitle: {
     color: '#0B1F3A',
+    fontFamily: typography.fontSerif,
     fontSize: 22,
     fontWeight: typography.fontWeightBold,
     letterSpacing: 0.4,
@@ -387,8 +413,15 @@ const styles = StyleSheet.create({
   },
   locationIntro: {
     color: '#334155',
+    fontFamily: typography.fontSans,
     fontSize: 14,
     lineHeight: 20,
+  },
+  headerRule: {
+    height: 1.5,
+    width: '100%',
+    backgroundColor: 'rgba(180, 83, 9, 0.45)',
+    marginTop: 8,
   },
   tabsWrapper: {
     marginBottom: spacing.sm,
@@ -415,6 +448,7 @@ const styles = StyleSheet.create({
   },
   tabLabel: {
     color: '#1E293B',
+    fontFamily: typography.fontSansMedium,
     fontSize: typography.bodySM,
     fontWeight: typography.fontWeightSemibold,
   },
@@ -471,6 +505,7 @@ const styles = StyleSheet.create({
   cardTitle: {
     flex: 1,
     color: '#0B1F3A',
+    fontFamily: typography.fontSerif,
     fontSize: typography.bodyLG,
     fontWeight: typography.fontWeightBold,
   },
@@ -488,11 +523,14 @@ const styles = StyleSheet.create({
   },
   playButtonText: {
     color: '#FFFFFF',
-    fontSize: typography.bodySM,
+    fontFamily: typography.fontMono,
+    fontSize: 12,
     fontWeight: typography.fontWeightBold,
+    letterSpacing: 0.8,
   },
   cardBody: {
     color: '#1E293B',
+    fontFamily: typography.fontSans,
     fontSize: typography.bodyMD,
     lineHeight: 25,
   },
@@ -533,7 +571,8 @@ const styles = StyleSheet.create({
   },
   thumbCaption: {
     color: '#334155',
-    fontSize: typography.label,
+    fontFamily: typography.fontMono,
+    fontSize: 11,
     paddingHorizontal: 8,
     paddingVertical: 5,
   },

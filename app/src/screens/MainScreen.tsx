@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {Alert, StyleSheet, View} from 'react-native';
+import {Alert, Animated, StyleSheet, View} from 'react-native';
 import {useFocusEffect} from '@react-navigation/native';
 import {StackScreenProps} from '@react-navigation/stack';
 import {VisitorStackParamList} from '../navigation/VisitorNavigator';
@@ -23,6 +23,7 @@ import {
   useContentStore,
 } from '../store/contentStore';
 import {useTtsStore} from '../store/ttsStore';
+import {useReduceMotion, useRiseIn} from '../theme/motion';
 
 type Props = StackScreenProps<VisitorStackParamList, 'Main'>;
 
@@ -43,6 +44,15 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const selectedInfoPointId = useContentStore(
     state => state.selectedInfoPointId,
   );
+  const reduceMotion = useReduceMotion();
+  const leftPanelAnim = useRiseIn({
+    delay: 40,
+    duration: 420,
+    distance: 0,
+    fromX: -22,
+    reduceMotion,
+    triggerKey: selectedLocationId || 'init',
+  });
   const contentRevision = useContentStore(state => state.contentRevision);
   const isAutoSyncing = useContentStore(state => state.isAutoSyncing);
   const setLocations = useContentStore(state => state.setLocations);
@@ -613,7 +623,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       />
 
       <View style={styles.splitRow}>
-        <View
+        <Animated.View
           ref={leftPanelRef}
           onLayout={() => {
             leftPanelRef.current?.measureInWindow?.((x, y, w, h) => {
@@ -622,7 +632,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
               }
             });
           }}
-          style={styles.leftPanel}>
+          style={[styles.leftPanel, leftPanelAnim]}>
           <AircraftOutline
             selectedLocation={selectedLocationId}
             assignedLocation={assignedLocation}
@@ -631,7 +641,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
             onLocationDoublePress={handleLocationDoublePress}
             isSpeaking={ttsStatus === 'playing'}
           />
-        </View>
+        </Animated.View>
 
         <View style={styles.rightPanel}>
           <ContentPanel
