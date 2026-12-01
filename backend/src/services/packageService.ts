@@ -102,6 +102,11 @@ interface PackagedInfoPoint extends IInfoPoint {
     displayOrder: number;
     linkedSentenceIndex?: number | null;
     linkedEndSentenceIndex?: number | null;
+    linkedPhrase?: string;
+    linkedEndPhrase?: string;
+    linkedPhraseEndMode?: string;
+    linkedCharStart?: number | null;
+    linkedCharEnd?: number | null;
     autoCloseOnEnd?: boolean;
     highlightX?: number | null;
     highlightY?: number | null;
@@ -155,6 +160,13 @@ export async function buildPackage(
         typeof img.linkedEndSentenceIndex === 'number'
           ? img.linkedEndSentenceIndex
           : null,
+      linkedPhrase: img.linkedPhrase || '',
+      linkedEndPhrase: img.linkedEndPhrase || '',
+      linkedPhraseEndMode: img.linkedPhraseEndMode || 'sentence',
+      linkedCharStart:
+        typeof img.linkedCharStart === 'number' ? img.linkedCharStart : null,
+      linkedCharEnd:
+        typeof img.linkedCharEnd === 'number' ? img.linkedCharEnd : null,
       autoCloseOnEnd: img.autoCloseOnEnd !== false,
       highlightX: typeof img.highlightX === 'number' ? img.highlightX : null,
       highlightY: typeof img.highlightY === 'number' ? img.highlightY : null,

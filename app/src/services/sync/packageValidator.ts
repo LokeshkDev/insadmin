@@ -243,6 +243,28 @@ export function applyContentJSON(
             item.linkedEndSentenceIndex > 0
               ? Math.round(item.linkedEndSentenceIndex)
               : undefined,
+          linkedPhrase:
+            typeof item.linkedPhrase === 'string' && item.linkedPhrase.trim()
+              ? item.linkedPhrase.trim()
+              : undefined,
+          linkedEndPhrase:
+            typeof item.linkedEndPhrase === 'string' &&
+            item.linkedEndPhrase.trim()
+              ? item.linkedEndPhrase.trim()
+              : undefined,
+          linkedPhraseEndMode:
+            typeof item.linkedPhraseEndMode === 'string' &&
+            item.linkedPhraseEndMode.trim()
+              ? item.linkedPhraseEndMode.trim()
+              : undefined,
+          linkedCharStart:
+            typeof item.linkedCharStart === 'number' && item.linkedCharStart >= 0
+              ? Math.round(item.linkedCharStart)
+              : undefined,
+          linkedCharEnd:
+            typeof item.linkedCharEnd === 'number' && item.linkedCharEnd >= 0
+              ? Math.round(item.linkedCharEnd)
+              : undefined,
           autoCloseOnEnd:
             typeof item.autoCloseOnEnd === 'boolean'
               ? item.autoCloseOnEnd

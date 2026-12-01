@@ -368,6 +368,21 @@ export function getImages(infoPointId: string): ImageItem[] {
       typeof item.linkedEndSentenceIndex === 'number'
         ? Number(item.linkedEndSentenceIndex)
         : undefined,
+    linkedPhrase: item.linkedPhrase ? String(item.linkedPhrase) : undefined,
+    linkedEndPhrase: item.linkedEndPhrase
+      ? String(item.linkedEndPhrase)
+      : undefined,
+    linkedPhraseEndMode: item.linkedPhraseEndMode
+      ? String(item.linkedPhraseEndMode)
+      : undefined,
+    linkedCharStart:
+      typeof item.linkedCharStart === 'number'
+        ? Number(item.linkedCharStart)
+        : undefined,
+    linkedCharEnd:
+      typeof item.linkedCharEnd === 'number'
+        ? Number(item.linkedCharEnd)
+        : undefined,
     autoCloseOnEnd:
       typeof item.autoCloseOnEnd === 'boolean' ? item.autoCloseOnEnd : true,
     highlightX:
@@ -390,6 +405,11 @@ export function upsertImage(image: {
   displayOrder?: number;
   linkedSentenceIndex?: number | null;
   linkedEndSentenceIndex?: number | null;
+  linkedPhrase?: string | null;
+  linkedEndPhrase?: string | null;
+  linkedPhraseEndMode?: string | null;
+  linkedCharStart?: number | null;
+  linkedCharEnd?: number | null;
   autoCloseOnEnd?: boolean | null;
   highlightX?: number | null;
   highlightY?: number | null;
@@ -418,6 +438,21 @@ export function upsertImage(image: {
     displayOrder: image.displayOrder ?? existingCount + 1,
     linkedSentenceIndex: parsedSentenceIdx,
     linkedEndSentenceIndex: parsedEndSentenceIdx,
+    linkedPhrase: image.linkedPhrase ? image.linkedPhrase.trim() : undefined,
+    linkedEndPhrase: image.linkedEndPhrase
+      ? image.linkedEndPhrase.trim()
+      : undefined,
+    linkedPhraseEndMode: image.linkedPhraseEndMode
+      ? image.linkedPhraseEndMode.trim()
+      : undefined,
+    linkedCharStart:
+      typeof image.linkedCharStart === 'number' && image.linkedCharStart >= 0
+        ? Math.round(image.linkedCharStart)
+        : undefined,
+    linkedCharEnd:
+      typeof image.linkedCharEnd === 'number' && image.linkedCharEnd >= 0
+        ? Math.round(image.linkedCharEnd)
+        : undefined,
     autoCloseOnEnd:
       typeof image.autoCloseOnEnd === 'boolean' ? image.autoCloseOnEnd : true,
     highlightX:
@@ -725,6 +760,34 @@ export function exportAllContentSnapshot(): {
         typeof item.linkedEndSentenceIndex === 'number'
           ? Number(item.linkedEndSentenceIndex)
           : undefined,
+      linkedPhrase: item.linkedPhrase ? String(item.linkedPhrase) : undefined,
+      linkedEndPhrase: item.linkedEndPhrase
+        ? String(item.linkedEndPhrase)
+        : undefined,
+      linkedPhraseEndMode: item.linkedPhraseEndMode
+        ? String(item.linkedPhraseEndMode)
+        : undefined,
+      linkedCharStart:
+        typeof item.linkedCharStart === 'number'
+          ? Number(item.linkedCharStart)
+          : undefined,
+      linkedCharEnd:
+        typeof item.linkedCharEnd === 'number'
+          ? Number(item.linkedCharEnd)
+          : undefined,
+      autoCloseOnEnd:
+        typeof item.autoCloseOnEnd === 'boolean' ? item.autoCloseOnEnd : true,
+      highlightX:
+        typeof item.highlightX === 'number' ? Number(item.highlightX) : undefined,
+      highlightY:
+        typeof item.highlightY === 'number' ? Number(item.highlightY) : undefined,
+      highlightW:
+        typeof item.highlightW === 'number' ? Number(item.highlightW) : undefined,
+      highlightH:
+        typeof item.highlightH === 'number' ? Number(item.highlightH) : undefined,
+      highlightLabel: item.highlightLabel
+        ? String(item.highlightLabel)
+        : undefined,
     }));
   const guidanceSteps = realm
     .objects('GuidanceStepObj')

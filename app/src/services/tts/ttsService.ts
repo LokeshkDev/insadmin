@@ -372,6 +372,11 @@ let chunkQueue: SpeechChunk[] = [];
 let chunkIndex = 0;
 let activeLanguage: string | undefined;
 let sentencePauseTimer: ReturnType<typeof setTimeout> | null = null;
+let chunkProgressTimer: ReturnType<typeof setInterval> | null = null;
+let chunkAccumulatedMs = 0;
+let chunkResumeTimestamp = 0;
+let chunkEstimatedDurationMs = 0;
+let currentActiveChunkText = '';
 let playbackGeneration = 0;
 
 function clearPauseTimer() {
@@ -379,6 +384,60 @@ function clearPauseTimer() {
     clearTimeout(sentencePauseTimer);
     sentencePauseTimer = null;
   }
+}
+
+function stopChunkProgressTimer(resetProgress = false) {
+  if (chunkProgressTimer) {
+    clearInterval(chunkProgressTimer);
+    chunkProgressTimer = null;
+  }
+  if (chunkResumeTimestamp > 0) {
+    chunkAccumulatedMs += Date.now() - chunkResumeTimestamp;
+    chunkResumeTimestamp = 0;
+  }
+  if (resetProgress) {
+    chunkAccumulatedMs = 0;
+    chunkEstimatedDurationMs = 0;
+    currentActiveChunkText = '';
+    useTtsStore.getState().setChunkProgress(0);
+  }
+}
+
+function estimateChunkDurationMs(text: string): number {
+  const store = useTtsStore.getState();
+  const rateScale = Math.max(0.55, Math.min(1.6, (store.speechRate || 0.45) * 2.0));
+  const cleanLen = Math.max(8, text.trim().length);
+  return Math.max(1200, Math.round((cleanLen * 72) / rateScale));
+}
+
+function startChunkProgressTicker(gen: number, durationOverrideMs = 0) {
+  if (chunkProgressTimer) {
+    clearInterval(chunkProgressTimer);
+    chunkProgressTimer = null;
+  }
+  if (durationOverrideMs > 0) {
+    chunkEstimatedDurationMs = durationOverrideMs;
+  } else if (chunkEstimatedDurationMs <= 0) {
+    chunkEstimatedDurationMs = estimateChunkDurationMs(currentActiveChunkText);
+  }
+  chunkResumeTimestamp = Date.now();
+  chunkProgressTimer = setInterval(() => {
+    if (gen !== playbackGeneration) {
+      stopChunkProgressTimer(false);
+      return;
+    }
+    const store = useTtsStore.getState();
+    if (store.status !== 'playing' || store.isBetweenSentences) {
+      return;
+    }
+    const totalMs =
+      store.chunkDurationMs > 0
+        ? store.chunkDurationMs
+        : chunkEstimatedDurationMs || estimateChunkDurationMs(currentActiveChunkText);
+    const elapsed = chunkAccumulatedMs + (chunkResumeTimestamp > 0 ? Date.now() - chunkResumeTimestamp : 0);
+    const ratio = totalMs > 0 ? Math.min(1, elapsed / totalMs) : 0;
+    store.setChunkProgress(ratio);
+  }, 80);
 }
 
 /**
@@ -625,12 +684,17 @@ function speakCurrentChunk(generation: number) {
   }
 
   nativePaused = false;
+  stopChunkProgressTimer(true);
+  currentActiveChunkText = chunk.text;
+  chunkEstimatedDurationMs = estimateChunkDurationMs(chunk.text);
   const store = useTtsStore.getState();
   store.setCurrentText(chunk.text);
   store.setCurrentChunkText(chunk.text);
   store.setChunkDurationMs(0);
+  store.setChunkProgress(0);
   store.setStatus('playing');
   store.setSentenceProgress(chunkIndex + 1, chunkQueue.length, false, 0);
+  startChunkProgressTicker(generation, chunkEstimatedDurationMs);
 
   if (shouldUseNeuralIndianVoice(activeLanguage)) {
     const speedRate = Math.max(
@@ -712,12 +776,15 @@ const handleOfflineAudioStart = (event?: Record<string, unknown>) => {
   const store = useTtsStore.getState();
   if (durationMs > 0) {
     store.setChunkDurationMs(durationMs);
+    chunkEstimatedDurationMs = durationMs;
   }
   store.setStatus('playing');
+  startChunkProgressTicker(playbackGeneration, durationMs);
 };
 
 const handleTtsFinish = () => {
   nativePaused = false;
+  stopChunkProgressTimer(true);
   const store = useTtsStore.getState();
   const gen = playbackGeneration;
 
@@ -872,12 +939,29 @@ const handleOfflineAudioError = () => {
   store.setSentenceProgress(0, 0, false, 0);
 };
 
-const handleTtsProgress = (_event: Record<string, unknown>) => {
+const handleTtsProgress = (event: Record<string, unknown>) => {
   if (activePlaybackMode !== 'native') {
     return;
   }
-  if (useTtsStore.getState().status !== 'playing') {
-    useTtsStore.getState().setStatus('playing');
+  const store = useTtsStore.getState();
+  if (store.status !== 'playing') {
+    store.setStatus('playing');
+  }
+  const charPos =
+    typeof event?.end === 'number'
+      ? event.end
+      : typeof event?.location === 'number'
+        ? event.location
+        : -1;
+  if (charPos >= 0 && currentActiveChunkText.length > 0) {
+    const ratio = Math.min(1, charPos / currentActiveChunkText.length);
+    if (ratio > store.chunkProgress) {
+      store.setChunkProgress(ratio);
+      if (chunkEstimatedDurationMs > 0) {
+        chunkAccumulatedMs = Math.round(ratio * chunkEstimatedDurationMs);
+        chunkResumeTimestamp = Date.now();
+      }
+    }
   }
 };
 
@@ -997,6 +1081,7 @@ export const ttsService = {
     }
     const wasBetween = store.isBetweenSentences;
     clearPauseTimer();
+    stopChunkProgressTimer(false);
     if (wasBetween && chunkIndex + 1 < chunkQueue.length) {
       chunkIndex += 1;
     }
@@ -1043,6 +1128,7 @@ export const ttsService = {
         .then(resumed => {
           if (resumed) {
             useTtsStore.getState().setStatus('playing');
+            startChunkProgressTicker(playbackGeneration);
           } else if (chunkQueue.length > 0 && chunkIndex < chunkQueue.length) {
             playbackGeneration += 1;
             speakCurrentChunk(playbackGeneration);
@@ -1062,6 +1148,7 @@ export const ttsService = {
         ttsNative.resume();
         nativePaused = false;
         store.setStatus('playing');
+        startChunkProgressTicker(playbackGeneration);
         return;
       } catch {
         nativePaused = false;
@@ -1087,6 +1174,7 @@ export const ttsService = {
   stop(): void {
     playbackGeneration += 1;
     clearPauseTimer();
+    stopChunkProgressTimer(true);
     nativePaused = false;
     chunkQueue = [];
     chunkIndex = 0;

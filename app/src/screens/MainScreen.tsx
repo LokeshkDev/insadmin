@@ -71,6 +71,8 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
 
   const ttsStatus = useTtsStore(state => state.status);
   const currentSentenceIndex = useTtsStore(state => state.currentSentenceIndex);
+  const currentChunkText = useTtsStore(state => state.currentChunkText);
+  const chunkProgress = useTtsStore(state => state.chunkProgress);
   const currentTtsInfoPointId = useTtsStore(
     state => state.currentInfoPointId,
   );
@@ -89,6 +91,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const autoOpenedByTtsRef = useRef(false);
   const autoLinkedImageOpenRef = useRef(false);
   const autoPopupHoldOpenRef = useRef(false);
+  const activeAutoTriggerKeyRef = useRef('');
   const playbackSessionIdRef = useRef(0);
   const dismissedSessionRef = useRef<number | null>(null);
   const leftPanelRef = useRef<View | null>(null);
@@ -332,8 +335,58 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     [locations, sections, selectedLocationId, selectedSectionId],
   );
 
-  const isImageActiveAtSentence = useCallback(
-    (img: ImageItem, sentenceIdx: number): boolean => {
+  const normalizePhrase = useCallback((raw?: string): string => {
+    return (raw || '')
+      .toLowerCase()
+      .replace(/\[pause:[^\]]+\]/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }, []);
+
+  const isImageActiveAtMoment = useCallback(
+    (
+      img: ImageItem,
+      sentenceIdx: number,
+      chunkText: string,
+      progress: number,
+      allScriptText: string,
+    ): boolean => {
+      const phrase = normalizePhrase(img.linkedPhrase);
+      const normChunk = normalizePhrase(chunkText);
+      const endMode = img.linkedPhraseEndMode || 'sentence';
+
+      if (phrase.length > 0) {
+        if (normChunk.length > 0) {
+          const matchIdx = normChunk.indexOf(phrase);
+          if (matchIdx >= 0) {
+            const startRatio = Math.max(0, matchIdx / normChunk.length - 0.03);
+            const endRatio = Math.min(
+              1,
+              (matchIdx + phrase.length) / normChunk.length + 0.06,
+            );
+            if (endMode === 'phrase') {
+              return progress >= startRatio && progress <= endRatio;
+            }
+            return progress >= startRatio;
+          }
+        }
+
+        // If phrase exists in a DIFFERENT sentence of the spoken script, wait for that sentence
+        const normFull = normalizePhrase(allScriptText);
+        if (normFull.includes(phrase)) {
+          if (
+            typeof img.linkedSentenceIndex === 'number' &&
+            typeof img.linkedEndSentenceIndex === 'number' &&
+            img.linkedEndSentenceIndex > img.linkedSentenceIndex &&
+            sentenceIdx > img.linkedSentenceIndex &&
+            sentenceIdx <= img.linkedEndSentenceIndex
+          ) {
+            return true;
+          }
+          return false;
+        }
+      }
+
       if (
         typeof img.linkedSentenceIndex !== 'number' ||
         img.linkedSentenceIndex <= 0
@@ -348,13 +401,17 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
           : start;
       return sentenceIdx >= start && sentenceIdx <= end;
     },
-    [],
+    [normalizePhrase],
   );
 
   useEffect(() => {
     const activeTtsPointId = currentTtsInfoPointId || selectedInfoPointId;
     if (ttsStatus !== 'playing' || !activeTtsPointId) {
+      if (ttsStatus === 'stopped' || ttsStatus === 'idle') {
+        activeAutoTriggerKeyRef.current = '';
+      }
       if (autoLinkedImageOpenRef.current && !autoPopupHoldOpenRef.current) {
+        activeAutoTriggerKeyRef.current = '';
         setViewerVisible(false);
         setViewerAutoOpenedByTts(false);
         autoLinkedImageOpenRef.current = false;
@@ -368,21 +425,38 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     }
 
     const pointImages = imagesByInfoPoint[activeTtsPointId] ?? [];
-    const hasSentenceLinks = pointImages.some(
-      img => typeof img.linkedSentenceIndex === 'number' && img.linkedSentenceIndex > 0,
+    const hasLinks = pointImages.some(
+      img =>
+        (img.linkedPhrase && img.linkedPhrase.trim().length > 0) ||
+        (typeof img.linkedSentenceIndex === 'number' && img.linkedSentenceIndex > 0),
     );
-    if (!hasSentenceLinks) {
+    if (!hasLinks) {
       return;
     }
 
+    const pt = infoPoints.find(ip => ip._id === activeTtsPointId) || null;
+    const fullScript = pt ? pt.ttsText || pt.body || '' : '';
     const matchingImages = pointImages.filter(img =>
-      isImageActiveAtSentence(img, currentSentenceIndex),
+      isImageActiveAtMoment(
+        img,
+        currentSentenceIndex,
+        currentChunkText,
+        chunkProgress,
+        fullScript,
+      ),
     );
 
     if (matchingImages.length > 0) {
-      const pt = infoPoints.find(ip => ip._id === activeTtsPointId) || null;
+      const nextKey = matchingImages.map(m => m._id).join('|');
+      if (
+        nextKey === activeAutoTriggerKeyRef.current &&
+        autoLinkedImageOpenRef.current
+      ) {
+        return;
+      }
+      activeAutoTriggerKeyRef.current = nextKey;
       autoPopupHoldOpenRef.current = matchingImages.some(
-        im => im.autoCloseOnEnd === false,
+        im => im.autoCloseOnEnd === false || im.linkedPhraseEndMode === 'manual',
       );
       setViewerImages(matchingImages);
       setViewerIndex(0);
@@ -395,12 +469,15 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       autoLinkedImageOpenRef.current = true;
       setViewerVisible(true);
     } else if (autoLinkedImageOpenRef.current && !autoPopupHoldOpenRef.current) {
+      activeAutoTriggerKeyRef.current = '';
       setViewerVisible(false);
       setViewerAutoOpenedByTts(false);
       autoLinkedImageOpenRef.current = false;
     }
   }, [
     currentSentenceIndex,
+    currentChunkText,
+    chunkProgress,
     ttsStatus,
     currentTtsInfoPointId,
     selectedInfoPointId,
@@ -410,7 +487,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     selectedLocationId,
     getStationOriginPoint,
     buildBreadcrumb,
-    isImageActiveAtSentence,
+    isImageActiveAtMoment,
   ]);
 
   const handleTTSPlayForPoint = (infoPoint: InfoPoint) => {
@@ -431,18 +508,26 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
 
     playbackSessionIdRef.current += 1;
     dismissedSessionRef.current = null;
+    activeAutoTriggerKeyRef.current = '';
     setSelectedInfoPoint(infoPoint._id);
     setCurrentInfoPointId(infoPoint._id);
 
     const pointImages = imagesByInfoPoint[infoPoint._id] ?? [];
-    const firstSentenceMatch = pointImages.filter(img =>
-      isImageActiveAtSentence(img, 1),
-    );
+    const firstSentenceMatch = pointImages.filter(img => {
+      if (img.linkedPhrase && img.linkedPhrase.trim().length > 0) {
+        return false;
+      }
+      return (
+        typeof img.linkedSentenceIndex === 'number' &&
+        img.linkedSentenceIndex === 1
+      );
+    });
 
-    // Only auto-open popup if an image is marked for Sentence 1 timeline; never auto-open unlinked images
+    // Only auto-open immediately if an un-phrased Sentence 1 link is set; phrase links wait until the spoken phrase arrives
     if (firstSentenceMatch.length > 0) {
+      activeAutoTriggerKeyRef.current = firstSentenceMatch.map(m => m._id).join('|');
       autoPopupHoldOpenRef.current = firstSentenceMatch.some(
-        im => im.autoCloseOnEnd === false,
+        im => im.autoCloseOnEnd === false || im.linkedPhraseEndMode === 'manual',
       );
       setViewerImages(firstSentenceMatch);
       setViewerIndex(0);
@@ -455,6 +540,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       autoLinkedImageOpenRef.current = true;
       setViewerVisible(true);
     } else if (autoOpenedByTtsRef.current) {
+      activeAutoTriggerKeyRef.current = '';
       setViewerVisible(false);
       setViewerAutoOpenedByTts(false);
       autoLinkedImageOpenRef.current = false;

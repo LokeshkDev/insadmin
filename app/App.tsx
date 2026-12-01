@@ -11,9 +11,10 @@ const App: React.FC = () => {
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
         <StatusBar
+          hidden={true}
           barStyle="dark-content"
-          backgroundColor={colors.headerBg}
-          translucent={false}
+          backgroundColor="transparent"
+          translucent={true}
         />
         <RootNavigator />
       </SafeAreaProvider>

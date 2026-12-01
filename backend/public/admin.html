@@ -157,6 +157,139 @@
       border-radius: 14px;
       box-shadow: 0 24px 60px rgba(11, 61, 145, 0.25);
     }
+    .modal-panel.modal-fullscreen {
+      width: 97vw;
+      max-width: 1500px;
+      height: 94vh;
+      max-height: 94vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .ip-studio-layout {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1.32fr 1fr;
+      overflow: hidden;
+    }
+    @media (max-width: 1020px) {
+      .ip-studio-layout { grid-template-columns: 1fr; overflow-y: auto; }
+    }
+    .word-editor-pane {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: #eef2f7;
+      overflow-y: auto;
+    }
+    .word-ribbon {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      background: #ffffff;
+      border-bottom: 1px solid var(--border);
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .word-ribbon-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .word-ribbon-btn {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      color: #0f172a;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .word-ribbon-btn:hover { background: #e2e8f0; }
+    .word-selection-bar {
+      background: #fef3c7;
+      border-bottom: 1px solid #f59e0b;
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .word-paper {
+      margin: 14px 18px 20px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 22px 28px;
+      box-shadow: 0 6px 22px rgba(15, 23, 42, 0.07);
+      font-family: 'Segoe UI', Calibri, 'Inter', sans-serif;
+    }
+    .word-doc-title {
+      font-size: 20px;
+      font-weight: 700;
+      color: #0b1f3a;
+      background: #ffffff;
+      border: none;
+      border-bottom: 2px solid #e2e8f0;
+      border-radius: 0;
+      padding: 6px 2px;
+      font-family: 'Segoe UI', Calibri, 'Inter', sans-serif;
+    }
+    .word-doc-title:focus { border-bottom-color: var(--accent); }
+    .word-textarea {
+      width: 100%;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 14px 16px;
+      font-size: 15px;
+      line-height: 1.75;
+      color: #0f172a;
+      font-family: 'Segoe UI', Calibri, 'Inter', sans-serif;
+      min-height: 200px;
+      resize: vertical;
+    }
+    .word-textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(11, 61, 145, 0.08); }
+    .word-preview-box {
+      margin-top: 10px;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      border-radius: 6px;
+      padding: 12px 14px;
+      font-size: 14px;
+      line-height: 1.75;
+      color: #1e293b;
+      font-family: 'Segoe UI', Calibri, 'Inter', sans-serif;
+      white-space: pre-wrap;
+    }
+    .word-mark {
+      background: #fde047;
+      color: #0b1f3a;
+      padding: 1px 4px;
+      border-radius: 3px;
+      font-weight: 700;
+      cursor: pointer;
+      border-bottom: 2px solid #d97706;
+    }
+    .ip-media-pane {
+      overflow-y: auto;
+      background: #f8fafd;
+      border-left: 1px solid var(--border);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 0;
+    }
+    .ip-panel-box {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
     .sentence-mark-row {
       display: flex;
       align-items: center;
@@ -480,64 +613,152 @@
     </div>
   </div>
 
-  <!-- THEMED MODAL: INFO POINT -->
-  <div id="infoPointModal" class="modal-backdrop hidden">
-    <div class="modal-panel" style="max-width:760px">
+  <!-- THEMED MODAL: INFO POINT (FULLSCREEN WORD-FORMAT STUDIO) -->
+  <div id="infoPointModal" class="modal-backdrop hidden" style="padding:10px">
+    <div class="modal-panel modal-fullscreen">
       <div class="modal-header">
-        <h3 class="modal-title" id="ipModalTitle">Add Info Point</h3>
-        <button class="btn btn-ghost" onclick="closeModal('infoPointModal')">✕</button>
-      </div>
-      <div class="modal-body">
-        <label>Topic Title</label>
-        <input id="ipTitleInput" placeholder="e.g. Dual Primary Flight Controls" />
-        <label>Description Text</label>
-        <textarea id="ipBodyInput" oninput="renderIpSentenceMarker()" placeholder="Detailed museum exhibit information..."></textarea>
-        <label>Voiceover (TTS) Script — insert <code>[pause:2s]</code> at any sentence to pause for that duration</label>
-        <textarea id="ipTtsInput" oninput="renderIpSentenceMarker()" placeholder="Sentence one. [pause:2s] Sentence two."></textarea>
-        <div class="row" style="justify-content:flex-start;margin-top:6px">
-          <button type="button" class="btn btn-ghost" onclick="insertPauseTag('ipTtsInput', 1); renderIpSentenceMarker()">+ Pause 1s</button>
-          <button type="button" class="btn btn-ghost" onclick="insertPauseTag('ipTtsInput', 2); renderIpSentenceMarker()">+ Pause 2s</button>
-          <button type="button" class="btn btn-ghost" onclick="insertPauseTag('ipTtsInput', 3); renderIpSentenceMarker()">+ Pause 3s</button>
-          <button type="button" class="btn btn-ghost" onclick="insertPauseTag('ipTtsInput', 5); renderIpSentenceMarker()">+ Pause 5s</button>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <h3 class="modal-title" id="ipModalTitle">Edit Info Point</h3>
+          <span id="ipWordStatsBadge" class="badge">0 words · 0 image triggers</span>
         </div>
-        <label>Display Order</label>
-        <input id="ipOrderInput" type="number" min="1" value="1" />
+        <div class="row">
+          <button class="btn btn-ghost" onclick="closeModal('infoPointModal')">Cancel</button>
+          <button class="btn btn-green" onclick="submitInfoPointModal()">Save Info Point</button>
+          <button class="btn btn-ghost" onclick="closeModal('infoPointModal')">✕</button>
+        </div>
+      </div>
 
-        <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border)">
-          <label style="margin-top:0;color:var(--accent)">Mark Text Sentence to Show Uploaded Popup Image</label>
-          <p class="muted" style="margin:4px 0 8px">Select a sentence below as the <strong>Start Mark</strong> to pick which uploaded image appears while reading it.</p>
-          <div id="ipSentenceMarkerList"></div>
-
-          <div id="ipMarkerPickerBox" class="hidden" style="margin-top:10px;padding:10px;background:var(--surface2);border:1px solid var(--amber);border-radius:10px">
-            <div class="row">
-              <strong id="ipMarkerHeading" style="font-size:13px;color:var(--amber)">Select Image for Sentence #1</strong>
-              <button type="button" class="btn btn-ghost" onclick="closeIpMarkerPicker()">Done</button>
+      <div class="ip-studio-layout">
+        <!-- LEFT: MS WORD-STYLE DOCUMENT EDITOR -->
+        <div class="word-editor-pane">
+          <div class="word-ribbon">
+            <div class="word-ribbon-group">
+              <span style="font-size:12px;font-weight:700;color:var(--accent)">📄 Word Document Editor</span>
+              <button type="button" class="word-ribbon-btn" onclick="formatWordParagraphs()">Clean Paragraphs</button>
+              <button type="button" class="word-ribbon-btn" onclick="insertPauseTag('ipTtsInput', 1); renderIpWordDocumentState()">+ Pause 1s</button>
+              <button type="button" class="word-ribbon-btn" onclick="insertPauseTag('ipTtsInput', 2); renderIpWordDocumentState()">+ Pause 2s</button>
+              <button type="button" class="word-ribbon-btn" onclick="insertPauseTag('ipTtsInput', 3); renderIpWordDocumentState()">+ Pause 3s</button>
+              <button type="button" class="word-ribbon-btn" onclick="insertPauseTag('ipTtsInput', 5); renderIpWordDocumentState()">+ Pause 5s</button>
             </div>
-            <div class="row" style="margin-top:8px;gap:10px">
-              <div style="flex:1;min-width:180px">
-                <label style="margin-top:0">Close Popup Rule</label>
-                <select id="ipMarkerEndSelect"></select>
+            <button type="button" id="ipRibbonLinkBtn" class="btn btn-amber" style="padding:6px 12px;font-size:12px" onclick="applyCurrentTextSelectionToTrigger()">
+              🎯 Link Highlighted Text to Image
+            </button>
+          </div>
+
+          <div id="ipSelectionBanner" class="word-selection-bar hidden">
+            <div style="font-size:13px;color:#78350f;flex:1">
+              <strong>Selected Text:</strong> <span id="ipSelectedSnippetPreview">""</span>
+            </div>
+            <div class="row">
+              <button type="button" class="btn btn-amber" style="padding:6px 12px;font-size:12px" onclick="applyCurrentTextSelectionToTrigger()">Use This Text Trigger</button>
+              <button type="button" class="btn" style="padding:6px 12px;font-size:12px" onclick="openExistingImagesForSelectedText()">🖼 Pick Existing Image</button>
+            </div>
+          </div>
+
+          <div class="word-paper">
+            <div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px">
+              <div style="flex:1;min-width:240px">
+                <label style="margin-top:0">Document Heading / Topic Title</label>
+                <input id="ipTitleInput" class="word-doc-title" placeholder="e.g. Fuel System" />
               </div>
-              <div style="flex:1;min-width:180px;padding-top:18px">
-                <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer">
-                  <input id="ipMarkerManualCloseCheck" type="checkbox" style="width:auto" />
-                  <span>Keep open until user closes (optional close)</span>
-                </label>
+              <div style="width:110px">
+                <label style="margin-top:0">Order</label>
+                <input id="ipOrderInput" type="number" min="1" value="1" />
               </div>
+            </div>
+
+            <label>Description Document <span class="muted">(Drag &amp; highlight any exact words to trigger a popup image)</span></label>
+            <textarea id="ipBodyInput" class="word-textarea"
+              oninput="renderIpWordDocumentState()"
+              onmouseup="captureWordSelection('ipBodyInput')"
+              onkeyup="captureWordSelection('ipBodyInput')"
+              onselect="captureWordSelection('ipBodyInput')"
+              placeholder="Write or paste full formatted description paragraphs here..."></textarea>
+
+            <div id="ipWordPreviewWrap" class="hidden">
+              <label style="color:#9a3412">Document Highlights Preview <span class="muted">(Yellow highlighted text will auto-open its popup image while reading — click any highlight to edit)</span></label>
+              <div id="ipWordPreview" class="word-preview-box"></div>
+            </div>
+
+            <label style="margin-top:16px">Voiceover (TTS) Script <span class="muted">(Use <code>[pause:2s]</code> anywhere — you can highlight text here too)</span></label>
+            <textarea id="ipTtsInput" class="word-textarea" style="min-height:175px"
+              oninput="renderIpWordDocumentState()"
+              onmouseup="captureWordSelection('ipTtsInput')"
+              onkeyup="captureWordSelection('ipTtsInput')"
+              onselect="captureWordSelection('ipTtsInput')"
+              placeholder="Narration script with optional [pause:2s] markers..."></textarea>
+          </div>
+        </div>
+
+        <!-- RIGHT: TEXT-TO-IMAGE TRIGGER & IN-PHOTO HIGHLIGHT MARKER -->
+        <div class="ip-media-pane">
+          <div class="ip-panel-box" style="border-color:var(--amber)">
+            <div class="row" style="margin-bottom:6px">
+              <strong style="color:var(--accent);font-size:14px">1. Popup Trigger Text Place</strong>
+              <button type="button" class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="clearTriggerBuilder()">Reset</button>
+            </div>
+            <label style="margin-top:4px">Exact Text Place (Highlight on Left OR Edit Here)</label>
+            <input id="ipTriggerPhraseInput" placeholder="e.g. the low-pressure fuel system," oninput="updateTriggerMetaFromPhrase()" />
+            <div class="row" style="margin-top:8px;gap:8px">
+              <div style="flex:1;min-width:150px">
+                <label style="margin-top:0">Fallback Sentence #</label>
+                <select id="ipTriggerSentenceSelect" onchange="onTriggerSentenceDropdownChange()"></select>
+              </div>
+              <div style="flex:1;min-width:160px">
+                <label style="margin-top:0">Popup Close Behavior</label>
+                <select id="ipTriggerEndModeSelect" onchange="toggleEndSentencePickerVisibility()">
+                  <option value="sentence">Close when sentence finishes</option>
+                  <option value="phrase">Close right after phrase finishes</option>
+                  <option value="end_sentence">Keep through End Sentence #</option>
+                  <option value="manual">Optional manual close (user closes)</option>
+                </select>
+              </div>
+            </div>
+            <div id="ipTriggerEndSentenceWrap" class="hidden" style="margin-top:8px">
+              <label style="margin-top:0">Keep Showing Through Sentence #</label>
+              <select id="ipMarkerEndSelect"></select>
+            </div>
+
+            <div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">
+              <label style="margin-top:0">Attach Image to This Trigger</label>
+              <input id="ipQuickImgCaption" placeholder="Caption (optional, e.g. Low-Pressure Fuel Pump)" style="margin-bottom:8px" />
+              <div class="row" style="gap:8px;flex-wrap:wrap">
+                <input id="ipQuickImgFile" type="file" accept="image/*" style="flex:1;min-width:160px" />
+                <button type="button" class="btn" onclick="quickUploadAndLinkImage()">+ Upload Image</button>
+                <button type="button" class="btn btn-amber" onclick="openExistingImagesModal('infoPoint')">🖼 Existing Images</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="ip-panel-box">
+            <div class="row" style="margin-bottom:6px">
+              <strong style="color:var(--accent);font-size:14px">2. Attached Exhibit Images (<span id="ipAttachedCount">0</span>)</strong>
+              <span class="muted">Click any image to mark spot inside photo</span>
             </div>
             <div id="ipMarkerImageGrid" class="mini-img-grid"></div>
-            <div id="ipQuickUploadRow" class="row" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border);flex-wrap:wrap">
-              <input id="ipQuickImgFile" type="file" accept="image/*" style="flex:1;min-width:170px" />
-              <input id="ipQuickImgCaption" placeholder="Caption (optional)" style="flex:1;min-width:130px" />
-              <button type="button" class="btn" onclick="quickUploadAndLinkImage()">+ Upload &amp; Link</button>
-              <button type="button" class="btn btn-amber" onclick="openExistingImagesModal('infoPoint')">🖼 Existing Images</button>
+          </div>
+
+          <div id="ipInlineMarkerCard" class="ip-panel-box hidden" style="border-color:var(--accent)">
+            <div class="row" style="margin-bottom:6px">
+              <strong style="color:var(--accent);font-size:14px">3. Mark Exact Part Inside Image</strong>
+              <button type="button" class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="clearInlineHighlight()">Clear Box</button>
+            </div>
+            <p class="muted" style="margin:0 0 8px">Click or drag a rectangle directly on the photo below — an arrow &amp; highlight will show in the app popup.</p>
+            <div style="text-align:center;margin-bottom:8px">
+              <div id="ipInlineHlStage" class="hl-stage">
+                <img id="ipInlineHlImg" src="" alt="Mark highlight region" style="max-height:240px" />
+                <div id="ipInlineHlBox" class="hl-box hidden"></div>
+                <svg id="ipInlineHlArrow" class="hidden" viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg>
+              </div>
+            </div>
+            <label style="margin-top:4px">Part Label (shown beside arrow, optional)</label>
+            <input id="ipInlineHlLabel" placeholder="e.g. Low-Pressure Booster Pump" />
+            <div class="row" style="margin-top:10px;justify-content:space-between">
+              <button type="button" class="btn btn-red" onclick="deleteInlineEditingImage()">Remove Image</button>
+              <button type="button" class="btn btn-green" onclick="saveInlineImageHighlightAndTrigger()">✓ Save Trigger &amp; Photo Mark</button>
             </div>
           </div>
         </div>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-ghost" onclick="closeModal('infoPointModal')">Cancel</button>
-        <button class="btn btn-green" onclick="submitInfoPointModal()">Save Info Point</button>
       </div>
     </div>
   </div>
@@ -552,6 +773,8 @@
       <div class="modal-body">
         <label>Caption</label>
         <input id="captionEditInput" placeholder="Enter image caption" />
+        <label>Exact Trigger Text / Highlighted Phrase (optional — opens image right when this text is read)</label>
+        <input id="captionPhraseInput" placeholder="e.g. the low-pressure fuel system," />
         <div class="row" style="gap:10px">
           <div style="flex:1;min-width:180px">
             <label>Start Reading At Sentence # (optional)</label>
@@ -735,6 +958,9 @@
     let editingIpSectionId = null;
     let ipModalImagesCache = [];
     let activeMarkerSentence = null;
+    let pendingWordSelection = { phrase: '', charStart: null, charEnd: null };
+    let activeInlineEditImageId = null;
+    let ipInlineHlState = { x: null, y: null, w: null, h: null };
     let editingImageId = null;
     let hlState = { x: null, y: null, w: null, h: null };
     let hlDragging = false;
@@ -1314,8 +1540,10 @@
       editingIpSectionId = sectionId;
       editingIpId = ipId;
       activeMarkerSentence = null;
+      activeInlineEditImageId = null;
+      ipInlineHlState = { x: null, y: null, w: null, h: null };
+      pendingWordSelection = { phrase: '', charStart: null, charEnd: null };
       ipModalImagesCache = [];
-      closeIpMarkerPicker();
       const points = pointsCacheBySection[sectionId] || [];
       const existing = ipId ? points.find(p => p._id === ipId) : null;
       document.getElementById('ipModalTitle').textContent = existing ? 'Edit Info Point' : 'Add Info Point';
@@ -1323,6 +1551,11 @@
       document.getElementById('ipBodyInput').value = existing ? existing.body : '';
       document.getElementById('ipTtsInput').value = existing ? existing.ttsText : '';
       document.getElementById('ipOrderInput').value = existing ? existing.displayOrder : (points.length + 1);
+      document.getElementById('ipTriggerPhraseInput').value = '';
+      document.getElementById('ipQuickImgCaption').value = '';
+      document.getElementById('ipQuickImgFile').value = '';
+      document.getElementById('ipSelectionBanner').classList.add('hidden');
+      document.getElementById('ipInlineMarkerCard').classList.add('hidden');
       if (ipId) {
         try {
           ipModalImagesCache = await api('/api/images/info-point/' + ipId);
@@ -1330,41 +1563,204 @@
           ipModalImagesCache = [];
         }
       }
-      renderIpSentenceMarker();
+      renderIpWordDocumentState();
+      renderIpMarkerImages();
+      if (ipModalImagesCache.length > 0) {
+        openInlineMarkerForImage(ipModalImagesCache[0]._id);
+      }
       openModal('infoPointModal');
     }
 
-    function closeIpMarkerPicker() {
-      activeMarkerSentence = null;
-      const box = document.getElementById('ipMarkerPickerBox');
-      if (box) box.classList.add('hidden');
+    function formatWordParagraphs() {
+      ['ipBodyInput', 'ipTtsInput'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const formatted = el.value
+          .replace(/\r\n/g, '\n')
+          .split(/\n{2,}/)
+          .map(p => p.replace(/[ \t]+/g, ' ').trim())
+          .filter(Boolean)
+          .join('\n\n');
+        el.value = formatted;
+      });
+      renderIpWordDocumentState();
+      notice('Document paragraphs formatted cleanly.');
     }
 
-    function renderIpSentenceMarker() {
-      const container = document.getElementById('ipSentenceMarkerList');
-      if (!container) return;
+    function splitTtsChunksForTrigger(rawText) {
+      const normalized = (rawText || '').replace(/\s+/g, ' ').trim();
+      if (!normalized) return [];
+      const tagRegex = /(?:\[|\{\{)\s*pause\s*:\s*\d+(?:\.\d+)?\s*(?:ms|s|sec|secs|seconds)?\s*(?:\]|\}\})/gi;
+      const chunks = [];
+      let lastIdx = 0;
+      let m = null;
+      while ((m = tagRegex.exec(normalized)) !== null) {
+        const before = normalized.slice(lastIdx, m.index).trim();
+        if (before) chunks.push(...splitSentencesForSelect(before));
+        lastIdx = tagRegex.lastIndex;
+      }
+      const tail = normalized.slice(lastIdx).trim();
+      if (tail) chunks.push(...splitSentencesForSelect(tail));
+      return chunks;
+    }
+
+    function detectChunkIndexForPhrase(phrase) {
       const raw = document.getElementById('ipTtsInput').value.trim() || document.getElementById('ipBodyInput').value.trim();
-      const sentences = splitSentencesForSelect(raw);
-      if (sentences.length === 0) {
-        container.innerHTML = '<p class="muted">Enter Description or TTS text above to mark sentences for popup images.</p>';
+      const chunks = splitTtsChunksForTrigger(raw);
+      const cleanPhrase = (phrase || '').replace(/\[pause:[^\]]+\]/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (!cleanPhrase || chunks.length === 0) return chunks.length > 0 ? 1 : null;
+      const idx = chunks.findIndex(c => c.replace(/\s+/g, ' ').toLowerCase().includes(cleanPhrase));
+      return idx >= 0 ? idx + 1 : null;
+    }
+
+    function captureWordSelection(textareaId) {
+      const el = document.getElementById(textareaId);
+      if (!el) return;
+      const start = el.selectionStart ?? 0;
+      const end = el.selectionEnd ?? 0;
+      if (end <= start) return;
+      const selected = el.value.slice(start, end).replace(/\s+/g, ' ').trim();
+      if (selected.length < 2) return;
+      pendingWordSelection = { phrase: selected, charStart: start, charEnd: end };
+      const preview = selected.length > 72 ? selected.slice(0, 72) + '…' : selected;
+      document.getElementById('ipSelectedSnippetPreview').textContent = `"${preview}"`;
+      document.getElementById('ipSelectionBanner').classList.remove('hidden');
+      document.getElementById('ipTriggerPhraseInput').value = selected;
+      updateTriggerMetaFromPhrase();
+    }
+
+    function applyCurrentTextSelectionToTrigger() {
+      const phrase = pendingWordSelection.phrase || document.getElementById('ipTriggerPhraseInput').value.trim();
+      if (!phrase) {
+        notice('Drag your mouse over a phrase in Description or Voiceover Script first.', false);
         return;
       }
-      container.innerHTML = '';
-      sentences.forEach((s, idx) => {
-        const num = idx + 1;
-        const linkedImgs = ipModalImagesCache.filter(im => im.linkedSentenceIndex === num);
-        const badges = linkedImgs.map(im => {
-          const closeTxt = im.autoCloseOnEnd === false ? 'Manual close' : (im.linkedEndSentenceIndex ? `Close #${im.linkedEndSentenceIndex}` : `Close #${num}`);
-          return `<span style="color:var(--amber);font-size:11px;font-weight:700;margin-left:6px">🖼 ${im.caption || 'Image'} (${closeTxt})</span>`;
-        }).join('');
-        const row = document.createElement('div');
-        row.className = 'sentence-mark-row';
-        row.innerHTML = `
-          <div class="sentence-mark-text"><strong>#${num}</strong> ${s.slice(0, 88)}${s.length > 88 ? '…' : ''}${badges}</div>
-          <button type="button" class="btn btn-ghost" onclick="openIpMarkerForSentence(${num}, ${sentences.length})">Mark Start / Pick Image</button>
-        `;
-        container.appendChild(row);
-      });
+      document.getElementById('ipTriggerPhraseInput').value = phrase;
+      updateTriggerMetaFromPhrase();
+      notice(`Trigger phrase set: "${phrase.slice(0, 48)}${phrase.length > 48 ? '…' : ''}" — now Upload or click Existing Images on the right.`);
+    }
+
+    function openExistingImagesForSelectedText() {
+      applyCurrentTextSelectionToTrigger();
+      openExistingImagesModal('infoPoint');
+    }
+
+    function updateTriggerMetaFromPhrase() {
+      const phrase = document.getElementById('ipTriggerPhraseInput').value.trim();
+      const matchedNum = detectChunkIndexForPhrase(phrase);
+      if (matchedNum) {
+        activeMarkerSentence = matchedNum;
+        const sSel = document.getElementById('ipTriggerSentenceSelect');
+        if (sSel) sSel.value = String(matchedNum);
+      }
+    }
+
+    function onTriggerSentenceDropdownChange() {
+      const val = parseInt(document.getElementById('ipTriggerSentenceSelect').value, 10);
+      activeMarkerSentence = Number.isFinite(val) && val > 0 ? val : null;
+      toggleEndSentencePickerVisibility();
+    }
+
+    function toggleEndSentencePickerVisibility() {
+      const mode = document.getElementById('ipTriggerEndModeSelect').value;
+      const wrap = document.getElementById('ipTriggerEndSentenceWrap');
+      if (wrap) wrap.classList.toggle('hidden', mode !== 'end_sentence');
+    }
+
+    function clearTriggerBuilder() {
+      pendingWordSelection = { phrase: '', charStart: null, charEnd: null };
+      activeMarkerSentence = null;
+      document.getElementById('ipTriggerPhraseInput').value = '';
+      document.getElementById('ipSelectionBanner').classList.add('hidden');
+      document.getElementById('ipTriggerSentenceSelect').value = '';
+      document.getElementById('ipTriggerEndModeSelect').value = 'sentence';
+      toggleEndSentencePickerVisibility();
+    }
+
+    function renderIpWordDocumentState() {
+      const bodyRaw = document.getElementById('ipBodyInput').value || '';
+      const ttsRaw = document.getElementById('ipTtsInput').value || '';
+      const effectiveRaw = ttsRaw.trim() || bodyRaw.trim();
+      const words = bodyRaw.trim() ? bodyRaw.trim().split(/\s+/).length : 0;
+      const badge = document.getElementById('ipWordStatsBadge');
+      if (badge) {
+        badge.textContent = `${words} word${words === 1 ? '' : 's'} · ${ipModalImagesCache.length} exhibit image${ipModalImagesCache.length === 1 ? '' : 's'}`;
+      }
+
+      const chunks = splitTtsChunksForTrigger(effectiveRaw);
+      const sSel = document.getElementById('ipTriggerSentenceSelect');
+      const endSel = document.getElementById('ipMarkerEndSelect');
+      if (sSel && endSel) {
+        const prevStart = sSel.value;
+        const prevEnd = endSel.value;
+        sSel.innerHTML = '<option value="">Auto-detect from phrase / None</option>';
+        endSel.innerHTML = '';
+        chunks.forEach((txt, idx) => {
+          const num = idx + 1;
+          const label = `#${num}: ${txt.slice(0, 48)}${txt.length > 48 ? '…' : ''}`;
+          const o1 = document.createElement('option');
+          o1.value = String(num);
+          o1.textContent = label;
+          sSel.appendChild(o1);
+          const o2 = document.createElement('option');
+          o2.value = String(num);
+          o2.textContent = `End after Sentence #${num}`;
+          endSel.appendChild(o2);
+        });
+        if (prevStart) sSel.value = prevStart;
+        if (prevEnd) endSel.value = prevEnd;
+      }
+
+      // Render Word-style yellow highlight preview for linked phrases
+      const previewWrap = document.getElementById('ipWordPreviewWrap');
+      const previewEl = document.getElementById('ipWordPreview');
+      if (previewWrap && previewEl) {
+        const phrasedImages = ipModalImagesCache.filter(im => (im.linkedPhrase || '').trim().length > 1);
+        if (phrasedImages.length === 0 || !bodyRaw.trim()) {
+          previewWrap.classList.add('hidden');
+        } else {
+          previewWrap.classList.remove('hidden');
+          let html = bodyRaw
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+          phrasedImages.forEach(im => {
+            const p = im.linkedPhrase.trim()
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;');
+            const escapedRegex = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            html = html.replace(
+              new RegExp(escapedRegex, 'i'),
+              (matched) => `<mark class="word-mark" onclick="openInlineMarkerForImage('${im._id}')" title="Click to edit image trigger">${matched} 🖼</mark>`
+            );
+          });
+          previewEl.innerHTML = html;
+        }
+      }
+    }
+
+    function readActiveTriggerPayload() {
+      const phrase = document.getElementById('ipTriggerPhraseInput').value.trim();
+      const selNum = parseInt(document.getElementById('ipTriggerSentenceSelect').value, 10);
+      const detectedNum = phrase ? detectChunkIndexForPhrase(phrase) : null;
+      const startSentence = (Number.isFinite(selNum) && selNum > 0) ? selNum : (activeMarkerSentence || detectedNum || null);
+      const endMode = document.getElementById('ipTriggerEndModeSelect').value || 'sentence';
+      const rawEnd = parseInt(document.getElementById('ipMarkerEndSelect').value, 10);
+      const endSentence =
+        endMode === 'end_sentence' && startSentence && Number.isFinite(rawEnd) && rawEnd >= startSentence
+          ? rawEnd
+          : startSentence;
+      const autoCloseOnEnd = endMode !== 'manual';
+      return {
+        linkedPhrase: phrase,
+        linkedPhraseEndMode: endMode,
+        linkedCharStart: pendingWordSelection.phrase === phrase ? pendingWordSelection.charStart : null,
+        linkedCharEnd: pendingWordSelection.phrase === phrase ? pendingWordSelection.charEnd : null,
+        linkedSentenceIndex: startSentence,
+        linkedEndSentenceIndex: endSentence,
+        autoCloseOnEnd,
+      };
     }
 
     async function ensureInfoPointSavedForMarker() {
@@ -1388,75 +1784,115 @@
       return editingIpId;
     }
 
-    async function openIpMarkerForSentence(sentenceNum, totalSentences) {
-      const ipId = await ensureInfoPointSavedForMarker();
-      if (!ipId) return;
-      activeMarkerSentence = sentenceNum;
-      ipModalImagesCache = await api('/api/images/info-point/' + ipId);
-      const box = document.getElementById('ipMarkerPickerBox');
-      document.getElementById('ipMarkerHeading').textContent = `Select Uploaded Image to Popup at Sentence #${sentenceNum}`;
-      const endSel = document.getElementById('ipMarkerEndSelect');
-      endSel.innerHTML = '';
-      for (let n = sentenceNum; n <= totalSentences; n++) {
-        const opt = document.createElement('option');
-        opt.value = String(n);
-        opt.textContent = n === sentenceNum ? `End after Sentence #${n} (same)` : `Keep showing through Sentence #${n}`;
-        endSel.appendChild(opt);
-      }
-      const existingLinked = ipModalImagesCache.find(im => im.linkedSentenceIndex === sentenceNum);
-      if (existingLinked?.linkedEndSentenceIndex && existingLinked.linkedEndSentenceIndex >= sentenceNum) {
-        endSel.value = String(existingLinked.linkedEndSentenceIndex);
-      }
-      document.getElementById('ipMarkerManualCloseCheck').checked = existingLinked ? existingLinked.autoCloseOnEnd === false : false;
-      renderIpMarkerImages();
-      box.classList.remove('hidden');
-    }
-
     function renderIpMarkerImages() {
       const grid = document.getElementById('ipMarkerImageGrid');
+      const countEl = document.getElementById('ipAttachedCount');
+      if (countEl) countEl.textContent = String(ipModalImagesCache.length);
       if (!grid) return;
       grid.innerHTML = '';
       if (ipModalImagesCache.length === 0) {
-        grid.innerHTML = '<p class="muted" style="grid-column:1/-1;margin:4px 0">No images uploaded to this point yet. Upload one right below:</p>';
+        grid.innerHTML = '<p class="muted" style="grid-column:1/-1;margin:4px 0">No exhibit images attached yet. Upload one or pick Existing Images above.</p>';
         return;
       }
       ipModalImagesCache.forEach(img => {
-        const isPicked = img.linkedSentenceIndex === activeMarkerSentence;
+        const isPicked = img._id === activeInlineEditImageId;
         const card = document.createElement('div');
         card.className = 'mini-img-pick' + (isPicked ? ' selected' : '');
+        const trigText = img.linkedPhrase
+          ? `"${img.linkedPhrase.slice(0, 22)}${img.linkedPhrase.length > 22 ? '…' : ''}"`
+          : img.linkedSentenceIndex
+            ? `Sentence #${img.linkedSentenceIndex}`
+            : 'Manual gallery only';
+        const spotBadge = typeof img.highlightX === 'number' && typeof img.highlightW === 'number' ? ' · ✦ Spot Marked' : '';
         card.innerHTML = `
-          <img src="${apiBase}/uploads/${encodeURIComponent(img.filename)}" alt="${img.caption || ''}" />
-          <div style="font-size:11px;margin-top:4px;font-weight:600;color:var(--text)">${img.caption || 'Exhibit Photo'}</div>
-          <div style="font-size:10px;color:var(--amber)">${isPicked ? '✓ Linked Start #' + activeMarkerSentence : (img.linkedSentenceIndex ? 'Start #' + img.linkedSentenceIndex : 'Tap to link')}</div>
+          <img src="${apiBase}/uploads/${encodeURIComponent(img.filename)}" alt="${(img.caption || '').replace(/"/g, '&quot;')}" />
+          <div style="font-size:11px;margin-top:4px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${img.caption || 'Exhibit Photo'}</div>
+          <div style="font-size:10px;color:var(--amber)">${trigText}</div>
+          <div style="font-size:10px;color:var(--accent)">${isPicked ? '✎ Editing below' : 'Tap to mark part'}${spotBadge}</div>
         `;
-        card.onclick = () => linkImageToActiveMarker(img._id);
+        card.onclick = () => openInlineMarkerForImage(img._id);
         grid.appendChild(card);
       });
     }
 
-    async function linkImageToActiveMarker(imageId) {
-      if (!activeMarkerSentence) return;
-      const endVal = parseInt(document.getElementById('ipMarkerEndSelect').value, 10) || activeMarkerSentence;
-      const manualClose = document.getElementById('ipMarkerManualCloseCheck').checked;
+    function openInlineMarkerForImage(imageId) {
+      const img = ipModalImagesCache.find(im => im._id === imageId);
+      if (!img) return;
+      activeInlineEditImageId = img._id;
+      document.getElementById('ipTriggerPhraseInput').value = img.linkedPhrase || '';
+      activeMarkerSentence = img.linkedSentenceIndex || null;
+      const sSel = document.getElementById('ipTriggerSentenceSelect');
+      if (sSel) sSel.value = img.linkedSentenceIndex ? String(img.linkedSentenceIndex) : '';
+      const modeSel = document.getElementById('ipTriggerEndModeSelect');
+      const mode = img.autoCloseOnEnd === false ? 'manual' : (img.linkedPhraseEndMode || 'sentence');
+      if (modeSel) modeSel.value = mode;
+      const endSel = document.getElementById('ipMarkerEndSelect');
+      if (endSel && img.linkedEndSentenceIndex) endSel.value = String(img.linkedEndSentenceIndex);
+      toggleEndSentencePickerVisibility();
+
+      document.getElementById('ipInlineHlImg').src = `${apiBase}/uploads/${encodeURIComponent(img.filename)}`;
+      document.getElementById('ipInlineHlLabel').value = img.highlightLabel || '';
+      document.getElementById('ipQuickImgCaption').value = img.caption || '';
+      ipInlineHlState = (typeof img.highlightX === 'number' && typeof img.highlightW === 'number')
+        ? { x: img.highlightX, y: img.highlightY, w: img.highlightW, h: img.highlightH }
+        : { x: null, y: null, w: null, h: null };
+      renderHighlightOverlay('ipInlineHlBox', 'ipInlineHlArrow', 'inlineArrowHead', ipInlineHlState);
+      document.getElementById('ipInlineMarkerCard').classList.remove('hidden');
+      renderIpMarkerImages();
+    }
+
+    function clearInlineHighlight() {
+      ipInlineHlState = { x: null, y: null, w: null, h: null };
+      renderHighlightOverlay('ipInlineHlBox', 'ipInlineHlArrow', 'inlineArrowHead', ipInlineHlState);
+    }
+
+    async function saveInlineImageHighlightAndTrigger() {
+      if (!activeInlineEditImageId || !editingIpId) return;
+      const trig = readActiveTriggerPayload();
+      const cap = document.getElementById('ipQuickImgCaption').value.trim();
+      const hlLabel = document.getElementById('ipInlineHlLabel').value.trim();
       try {
-        await api('/api/images/' + imageId, {
+        await api('/api/images/' + activeInlineEditImageId, {
           method: 'PUT',
           headers: headers(),
           body: JSON.stringify({
-            linkedSentenceIndex: activeMarkerSentence,
-            linkedEndSentenceIndex: endVal,
-            autoCloseOnEnd: !manualClose
+            caption: cap || undefined,
+            linkedSentenceIndex: trig.linkedSentenceIndex,
+            linkedEndSentenceIndex: trig.linkedEndSentenceIndex,
+            linkedPhrase: trig.linkedPhrase,
+            linkedPhraseEndMode: trig.linkedPhraseEndMode,
+            linkedCharStart: trig.linkedCharStart,
+            linkedCharEnd: trig.linkedCharEnd,
+            autoCloseOnEnd: trig.autoCloseOnEnd,
+            highlightX: ipInlineHlState.x,
+            highlightY: ipInlineHlState.y,
+            highlightW: ipInlineHlState.w,
+            highlightH: ipInlineHlState.h,
+            highlightLabel: hlLabel,
           })
         });
         ipModalImagesCache = await api('/api/images/info-point/' + editingIpId);
+        renderIpWordDocumentState();
         renderIpMarkerImages();
-        renderIpSentenceMarker();
-        notice(`Linked image to Sentence #${activeMarkerSentence}.`);
+        openInlineMarkerForImage(activeInlineEditImageId);
+        notice('Saved trigger text and in-photo highlight mark!');
+      } catch (e) { notice(e.message, false); }
+    }
+
+    async function deleteInlineEditingImage() {
+      if (!activeInlineEditImageId || !editingIpId) return;
+      try {
+        await api('/api/images/' + activeInlineEditImageId, { method: 'DELETE', headers: headers() });
+        activeInlineEditImageId = null;
+        document.getElementById('ipInlineMarkerCard').classList.add('hidden');
+        ipModalImagesCache = await api('/api/images/info-point/' + editingIpId);
+        renderIpWordDocumentState();
+        renderIpMarkerImages();
+        notice('Image removed from topic.');
       } catch (e) { notice(e.message, false); }
     }
 
     async function quickUploadAndLinkImage() {
-      if (!activeMarkerSentence) return;
       const ipId = await ensureInfoPointSavedForMarker();
       if (!ipId) return;
       const fileEl = document.getElementById('ipQuickImgFile');
@@ -1465,46 +1901,50 @@
         notice('Choose an image file first.', false);
         return;
       }
-      const endVal = parseInt(document.getElementById('ipMarkerEndSelect').value, 10) || activeMarkerSentence;
-      const manualClose = document.getElementById('ipMarkerManualCloseCheck').checked;
+      const trig = readActiveTriggerPayload();
       try {
         const prepared = await prepareImageFileForUpload(fileEl.files[0]);
         const fd = new FormData();
         fd.append('infoPointId', ipId);
         fd.append('caption', cap || prepared.name || 'Exhibit Photo');
-        fd.append('linkedSentenceIndex', String(activeMarkerSentence));
-        fd.append('linkedEndSentenceIndex', String(endVal));
-        fd.append('autoCloseOnEnd', String(!manualClose));
+        if (trig.linkedSentenceIndex) fd.append('linkedSentenceIndex', String(trig.linkedSentenceIndex));
+        if (trig.linkedEndSentenceIndex) fd.append('linkedEndSentenceIndex', String(trig.linkedEndSentenceIndex));
+        if (trig.linkedPhrase) fd.append('linkedPhrase', trig.linkedPhrase);
+        if (trig.linkedPhraseEndMode) fd.append('linkedPhraseEndMode', trig.linkedPhraseEndMode);
+        if (trig.linkedCharStart !== null) fd.append('linkedCharStart', String(trig.linkedCharStart));
+        if (trig.linkedCharEnd !== null) fd.append('linkedCharEnd', String(trig.linkedCharEnd));
+        fd.append('autoCloseOnEnd', String(trig.autoCloseOnEnd));
         fd.append('image', prepared, prepared.name || 'upload.jpg');
-        await api('/api/images/upload', {
+        const created = await api('/api/images/upload', {
           method: 'POST',
           headers: { Authorization: 'Bearer ' + token },
           body: fd
         });
         fileEl.value = '';
-        document.getElementById('ipQuickImgCaption').value = '';
         ipModalImagesCache = await api('/api/images/info-point/' + ipId);
+        renderIpWordDocumentState();
         renderIpMarkerImages();
-        renderIpSentenceMarker();
-        notice(`Image uploaded and linked to Sentence #${activeMarkerSentence}!`);
+        if (created?._id) openInlineMarkerForImage(created._id);
+        notice(trig.linkedPhrase
+          ? `Uploaded & linked to "${trig.linkedPhrase.slice(0, 36)}"! Drag box on the photo below to mark part.`
+          : 'Uploaded! Drag box on the photo below to mark part.');
       } catch (e) { notice(e.message, false); }
     }
 
     async function openExistingImagesModal(mode, sectionId = null) {
       existingImagePickerMode = mode;
       existingImageTargetSectionId = sectionId;
-      if (mode === 'infoPoint' && !activeMarkerSentence) {
-        notice('Select a sentence marker first.', false);
-        return;
-      }
       if (mode === 'infoPoint') {
         const ipId = await ensureInfoPointSavedForMarker();
         if (!ipId) return;
       }
+      const trigPhrase = document.getElementById('ipTriggerPhraseInput')?.value?.trim() || '';
       document.getElementById('existingImgSearchInput').value = '';
       document.getElementById('existingImagesModalTitle').textContent =
         mode === 'infoPoint'
-          ? `Select Existing Image for Sentence #${activeMarkerSentence}`
+          ? (trigPhrase
+              ? `Select Existing Image for "${trigPhrase.slice(0, 42)}${trigPhrase.length > 42 ? '…' : ''}"`
+              : 'Select Existing Image for Info Point')
           : 'Select Existing Image for Section Cover';
       const grid = document.getElementById('existingImgGrid');
       grid.innerHTML = '<p class="muted" style="grid-column:1/-1">Loading uploaded images...</p>';
@@ -1538,7 +1978,7 @@
         const badge = item.sourceType === 'section' ? 'Section Cover' : 'Exhibit Photo';
         const hlTag = typeof item.highlightX === 'number' ? ' · ✦ Marked' : '';
         card.innerHTML = `
-          <img src="${apiBase}/uploads/${encodeURIComponent(item.filename)}" alt="${item.caption || ''}" style="height:92px" />
+          <img src="${apiBase}/uploads/${encodeURIComponent(item.filename)}" alt="${(item.caption || '').replace(/"/g, '&quot;')}" style="height:92px" />
           <div style="font-size:12px;margin-top:6px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.caption || item.filename}</div>
           <div style="font-size:10px;color:var(--accent);margin-top:2px">${badge}${hlTag}</div>
         `;
@@ -1568,11 +2008,10 @@
           closeModal('existingImagesModal');
           notice('Section cover set from existing image! Click "Publish Update" to sync tablets.');
           await loadSections();
-        } else if (existingImagePickerMode === 'infoPoint' && editingIpId && activeMarkerSentence) {
-          const endVal = parseInt(document.getElementById('ipMarkerEndSelect').value, 10) || activeMarkerSentence;
-          const manualClose = document.getElementById('ipMarkerManualCloseCheck').checked;
+        } else if (existingImagePickerMode === 'infoPoint' && editingIpId) {
+          const trig = readActiveTriggerPayload();
           const cap = document.getElementById('ipQuickImgCaption').value.trim();
-          await api('/api/images/attach-existing', {
+          const created = await api('/api/images/attach-existing', {
             method: 'POST',
             headers: headers(),
             body: JSON.stringify({
@@ -1580,17 +2019,21 @@
               sourceImageId: item._id,
               sourceFilename: item.filename,
               caption: cap || item.caption || 'Exhibit Photo',
-              linkedSentenceIndex: activeMarkerSentence,
-              linkedEndSentenceIndex: endVal,
-              autoCloseOnEnd: !manualClose
+              linkedSentenceIndex: trig.linkedSentenceIndex,
+              linkedEndSentenceIndex: trig.linkedEndSentenceIndex,
+              linkedPhrase: trig.linkedPhrase,
+              linkedPhraseEndMode: trig.linkedPhraseEndMode,
+              linkedCharStart: trig.linkedCharStart,
+              linkedCharEnd: trig.linkedCharEnd,
+              autoCloseOnEnd: trig.autoCloseOnEnd
             })
           });
-          document.getElementById('ipQuickImgCaption').value = '';
           closeModal('existingImagesModal');
           ipModalImagesCache = await api('/api/images/info-point/' + editingIpId);
+          renderIpWordDocumentState();
           renderIpMarkerImages();
-          renderIpSentenceMarker();
-          notice(`Added existing image to Sentence #${activeMarkerSentence}!`);
+          if (created?._id) openInlineMarkerForImage(created._id);
+          notice('Added existing image! Drag box on the photo below to mark part.');
         }
       } catch (e) {
         notice(e.message, false);
@@ -1604,13 +2047,16 @@
       const displayOrder = parseInt(document.getElementById('ipOrderInput').value, 10) || 1;
       if (!title) { notice('Topic title is required.', false); return; }
       try {
+        if (editingIpId && activeInlineEditImageId) {
+          await saveInlineImageHighlightAndTrigger();
+        }
         if (editingIpId) {
           await api('/api/info-points/' + editingIpId, {
             method: 'PUT',
             headers: headers(),
             body: JSON.stringify({ title, body, ttsText, displayOrder })
           });
-          notice('Info point updated.');
+          notice('Info point & image markers saved.');
         } else {
           await api('/api/info-points', {
             method: 'POST',
@@ -1751,11 +2197,13 @@
         const card = document.createElement('div');
         card.className = 'img-card';
         const linkRange =
-          img.linkedSentenceIndex && img.linkedEndSentenceIndex && img.linkedEndSentenceIndex > img.linkedSentenceIndex
-            ? `Sentences #${img.linkedSentenceIndex} to #${img.linkedEndSentenceIndex}`
-            : img.linkedSentenceIndex
-              ? `Sentence #${img.linkedSentenceIndex}`
-              : '';
+          img.linkedPhrase
+            ? `Text: "${img.linkedPhrase.slice(0, 36)}${img.linkedPhrase.length > 36 ? '…' : ''}"`
+            : img.linkedSentenceIndex && img.linkedEndSentenceIndex && img.linkedEndSentenceIndex > img.linkedSentenceIndex
+              ? `Sentences #${img.linkedSentenceIndex} to #${img.linkedEndSentenceIndex}`
+              : img.linkedSentenceIndex
+                ? `Sentence #${img.linkedSentenceIndex}`
+                : '';
         const closeTag = img.autoCloseOnEnd === false ? ' · Manual close' : '';
         const hlTag = (typeof img.highlightX === 'number' && typeof img.highlightW === 'number')
           ? `<div style="margin-bottom:6px;font-size:11px;color:var(--accent);font-weight:700">🎯 Highlighted Part${img.highlightLabel ? ': ' + img.highlightLabel : ''}</div>`
@@ -1862,11 +2310,11 @@
       } catch (e) { notice(e.message, false); }
     }
 
-    function renderModalHighlightBox() {
-      const box = document.getElementById('captionHighlightBox');
-      const arrowSvg = document.getElementById('captionHighlightArrow');
+    function renderHighlightOverlay(boxId, arrowSvgId, markerId, state) {
+      const box = document.getElementById(boxId);
+      const arrowSvg = document.getElementById(arrowSvgId);
       if (!box) return;
-      if (hlState.x === null || hlState.y === null || !hlState.w || !hlState.h) {
+      if (!state || state.x === null || state.y === null || !state.w || !state.h) {
         box.classList.add('hidden');
         if (arrowSvg) {
           arrowSvg.classList.add('hidden');
@@ -1875,32 +2323,36 @@
         return;
       }
       box.classList.remove('hidden');
-      box.style.left = (hlState.x * 100).toFixed(2) + '%';
-      box.style.top = (hlState.y * 100).toFixed(2) + '%';
-      box.style.width = (hlState.w * 100).toFixed(2) + '%';
-      box.style.height = (hlState.h * 100).toFixed(2) + '%';
+      box.style.left = (state.x * 100).toFixed(2) + '%';
+      box.style.top = (state.y * 100).toFixed(2) + '%';
+      box.style.width = (state.w * 100).toFixed(2) + '%';
+      box.style.height = (state.h * 100).toFixed(2) + '%';
 
       if (arrowSvg) {
         arrowSvg.classList.remove('hidden');
-        const cx = (hlState.x + hlState.w / 2) * 100;
-        const cy = (hlState.y + hlState.h / 2) * 100;
-        const fromBelow = hlState.y < 0.24;
-        const tipY = fromBelow ? Math.min(96, (hlState.y + hlState.h) * 100 + 1) : Math.max(4, hlState.y * 100 - 1);
+        const cx = (state.x + state.w / 2) * 100;
+        const cy = (state.y + state.h / 2) * 100;
+        const fromBelow = state.y < 0.24;
+        const tipY = fromBelow ? Math.min(96, (state.y + state.h) * 100 + 1) : Math.max(4, state.y * 100 - 1);
         const tailY = fromBelow ? Math.min(98, tipY + 18) : Math.max(2, tipY - 18);
         const tailX = cx < 50 ? Math.min(94, cx + 8) : Math.max(6, cx - 8);
         arrowSvg.innerHTML = `
           <defs>
-            <marker id="adminArrowHead" markerWidth="6" markerHeight="6" refX="4" refY="3" orient="auto">
+            <marker id="${markerId}" markerWidth="6" markerHeight="6" refX="4" refY="3" orient="auto">
               <polygon points="0 0, 6 3, 0 6" fill="#f59e0b" stroke="#0b1f3a" stroke-width="0.6" />
             </marker>
           </defs>
           <line x1="${tailX.toFixed(1)}" y1="${tailY.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${tipY.toFixed(1)}"
             stroke="#0b1f3a" stroke-width="3.2" stroke-linecap="round" />
           <line x1="${tailX.toFixed(1)}" y1="${tailY.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${tipY.toFixed(1)}"
-            stroke="#f59e0b" stroke-width="2" stroke-linecap="round" marker-end="url(#adminArrowHead)" />
+            stroke="#f59e0b" stroke-width="2" stroke-linecap="round" marker-end="url(#${markerId})" />
           <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2" fill="#f59e0b" stroke="#0b1f3a" stroke-width="0.8" />
         `;
       }
+    }
+
+    function renderModalHighlightBox() {
+      renderHighlightOverlay('captionHighlightBox', 'captionHighlightArrow', 'adminArrowHead', hlState);
     }
 
     function clearModalHighlight() {
@@ -1908,9 +2360,11 @@
       renderModalHighlightBox();
     }
 
-    (function bindHighlightStage() {
-      const stage = document.getElementById('imgHighlightStage');
+    function bindStageDrag(stageId, getState, setState, renderFn) {
+      const stage = document.getElementById(stageId);
       if (!stage) return;
+      let dragging = false;
+      let startPt = null;
       const toFrac = (ev) => {
         const rect = stage.getBoundingClientRect();
         if (!rect.width || !rect.height) return { x: 0.5, y: 0.5 };
@@ -1920,46 +2374,54 @@
         };
       };
       stage.addEventListener('mousedown', (ev) => {
-        hlDragging = true;
-        hlStartPt = toFrac(ev);
+        dragging = true;
+        startPt = toFrac(ev);
       });
       window.addEventListener('mousemove', (ev) => {
-        if (!hlDragging || !hlStartPt) return;
+        if (!dragging || !startPt) return;
         const cur = toFrac(ev);
-        const x = Math.min(hlStartPt.x, cur.x);
-        const y = Math.min(hlStartPt.y, cur.y);
-        const w = Math.max(0.05, Math.abs(cur.x - hlStartPt.x));
-        const h = Math.max(0.05, Math.abs(cur.y - hlStartPt.y));
-        hlState = { x, y, w: Math.min(1 - x, w), h: Math.min(1 - y, h) };
-        renderModalHighlightBox();
+        const x = Math.min(startPt.x, cur.x);
+        const y = Math.min(startPt.y, cur.y);
+        const w = Math.max(0.05, Math.abs(cur.x - startPt.x));
+        const h = Math.max(0.05, Math.abs(cur.y - startPt.y));
+        setState({ x, y, w: Math.min(1 - x, w), h: Math.min(1 - y, h) });
+        renderFn();
       });
       window.addEventListener('mouseup', (ev) => {
-        if (!hlDragging || !hlStartPt) return;
-        hlDragging = false;
+        if (!dragging || !startPt) return;
+        dragging = false;
         const cur = toFrac(ev);
-        const dx = Math.abs(cur.x - hlStartPt.x);
-        const dy = Math.abs(cur.y - hlStartPt.y);
+        const dx = Math.abs(cur.x - startPt.x);
+        const dy = Math.abs(cur.y - startPt.y);
         if (dx < 0.025 && dy < 0.025) {
-          // Single click places a crisp 22% centered box
           const w = 0.22;
           const h = 0.22;
-          hlState = {
+          setState({
             x: Math.max(0, Math.min(1 - w, cur.x - w / 2)),
             y: Math.max(0, Math.min(1 - h, cur.y - h / 2)),
             w,
             h,
-          };
-          renderModalHighlightBox();
+          });
+          renderFn();
         }
-        hlStartPt = null;
+        startPt = null;
       });
-    })();
+    }
+
+    bindStageDrag('imgHighlightStage', () => hlState, (s) => { hlState = s; }, renderModalHighlightBox);
+    bindStageDrag(
+      'ipInlineHlStage',
+      () => ipInlineHlState,
+      (s) => { ipInlineHlState = s; },
+      () => renderHighlightOverlay('ipInlineHlBox', 'ipInlineHlArrow', 'inlineArrowHead', ipInlineHlState)
+    );
 
     function openCaptionModal(id) {
       editingImageId = id;
       const img = imagesCache.find(i => i._id === id);
       const ipId = document.getElementById('imgInfoPointSelect').value;
       document.getElementById('captionEditInput').value = img ? (img.caption || '') : '';
+      document.getElementById('captionPhraseInput').value = img ? (img.linkedPhrase || '') : '';
       populateSentenceSelect('captionSentenceSelect', ipId, img?.linkedSentenceIndex || '', 'Manual only (no auto-popup)');
       populateSentenceSelect('captionEndSentenceSelect', ipId, img?.linkedEndSentenceIndex || '', 'Same as start sentence');
       document.getElementById('captionAutoCloseCheck').checked = img ? img.autoCloseOnEnd !== false : true;
@@ -1974,6 +2436,7 @@
 
     async function submitCaptionModal() {
       const caption = document.getElementById('captionEditInput').value.trim();
+      const linkedPhrase = document.getElementById('captionPhraseInput').value.trim();
       const linkedVal = document.getElementById('captionSentenceSelect').value;
       const linkedEndVal = document.getElementById('captionEndSentenceSelect').value;
       const linkedSentenceIndex = linkedVal ? parseInt(linkedVal, 10) : null;
@@ -1989,6 +2452,7 @@
           headers: headers(),
           body: JSON.stringify({
             caption,
+            linkedPhrase,
             linkedSentenceIndex,
             linkedEndSentenceIndex,
             autoCloseOnEnd,

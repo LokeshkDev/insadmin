@@ -159,6 +159,21 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
       setShowAll(false);
       scrollRef.current?.scrollTo({y: 0, animated: false});
 
+      // Synchronously refresh from already-open Realm so cards render immediately on return
+      try {
+        const fastLocs = getLocations();
+        if (fastLocs.length > 0) {
+          setLocations(fastLocs);
+          const resolvedFast = fastLocs.find(l => l._id === assignedLocation);
+          const fastLocId = resolvedFast ? resolvedFast._id : fastLocs[0]._id;
+          setSelectedHomeLocId(fastLocId);
+          loadSectionCardsForLocation(fastLocId);
+          loadAllGroups(fastLocId);
+        }
+      } catch {
+        // Realm not opened yet on cold launch; async initHome below will populate
+      }
+
       const initHome = async () => {
         try {
           await openRealm();

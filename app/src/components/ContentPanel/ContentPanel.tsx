@@ -244,10 +244,20 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
           </TouchableOpacity>
         </View>
 
-        {/* Always show full text cleanly with zero hiding or collapsing, highlighting active spoken sentence */}
+        {/* Always show full text cleanly with zero hiding or collapsing, highlighting active spoken sentence and linked phrases */}
         <View style={styles.sentencesWrap}>
           {sentences.map((sentence, idx) => {
             const isHighlighted = activeSentenceIdx === idx;
+            const phrases = itemImages
+              .map(im => (im.linkedPhrase || '').trim())
+              .filter(p => p.length >= 2);
+            const firstMatch = phrases
+              .map(p => ({
+                phrase: p,
+                pos: sentence.toLowerCase().indexOf(p.toLowerCase()),
+              }))
+              .filter(m => m.pos >= 0)
+              .sort((a, b) => a.pos - b.pos)[0];
             return (
               <View
                 key={idx}
@@ -260,7 +270,20 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
                     styles.cardBody,
                     isHighlighted && styles.sentenceHighlightedText,
                   ]}>
-                  {sentence}
+                  {firstMatch ? (
+                    <>
+                      {sentence.slice(0, firstMatch.pos)}
+                      <Text style={styles.linkedPhraseText}>
+                        {sentence.slice(
+                          firstMatch.pos,
+                          firstMatch.pos + firstMatch.phrase.length,
+                        )}
+                      </Text>
+                      {sentence.slice(firstMatch.pos + firstMatch.phrase.length)}
+                    </>
+                  ) : (
+                    sentence
+                  )}
                 </Text>
               </View>
             );
@@ -550,6 +573,12 @@ const styles = StyleSheet.create({
   sentenceHighlightedText: {
     color: '#0B1F3A',
     fontWeight: typography.fontWeightSemibold,
+  },
+  linkedPhraseText: {
+    backgroundColor: 'rgba(245, 158, 11, 0.24)',
+    color: '#9A3412',
+    fontWeight: typography.fontWeightBold,
+    textDecorationLine: 'underline',
   },
   thumbnailsScroll: {
     marginTop: spacing.md,

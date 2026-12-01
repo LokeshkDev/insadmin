@@ -93,7 +93,17 @@ router.post(
         caption,
         linkedSentenceIndex,
         linkedEndSentenceIndex,
+        linkedPhrase,
+        linkedEndPhrase,
+        linkedPhraseEndMode,
+        linkedCharStart,
+        linkedCharEnd,
         autoCloseOnEnd,
+        highlightX,
+        highlightY,
+        highlightW,
+        highlightH,
+        highlightLabel,
       } = req.body ?? {};
 
       const cleanInfoPointId =
@@ -158,6 +168,18 @@ router.post(
           ? true
           : !(autoCloseOnEnd === false || autoCloseOnEnd === 'false' || autoCloseOnEnd === '0');
 
+      const parseOptionalUnit = (v: unknown): number | null => {
+        if (v === undefined || v === null || v === '' || v === 'null') return null;
+        const n = Number(v);
+        if (!Number.isFinite(n) || n < 0 || n > 1) return null;
+        return Number(n.toFixed(4));
+      };
+      const parseOptionalChar = (v: unknown): number | null => {
+        if (v === undefined || v === null || v === '' || v === 'null') return null;
+        const n = Number(v);
+        return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
+      };
+
       const existingCount = await Image.countDocuments({ infoPointId: cleanInfoPointId });
       const created = await Image.create({
         _id: uuidv4(),
@@ -172,12 +194,25 @@ router.post(
         displayOrder: existingCount + 1,
         linkedSentenceIndex: parsedStart,
         linkedEndSentenceIndex: parsedEnd,
+        linkedPhrase: typeof linkedPhrase === 'string' ? linkedPhrase.trim() : '',
+        linkedEndPhrase: typeof linkedEndPhrase === 'string' ? linkedEndPhrase.trim() : '',
+        linkedPhraseEndMode:
+          typeof linkedPhraseEndMode === 'string' && linkedPhraseEndMode.trim()
+            ? linkedPhraseEndMode.trim()
+            : parsedAutoClose
+              ? 'sentence'
+              : 'manual',
+        linkedCharStart: parseOptionalChar(linkedCharStart),
+        linkedCharEnd: parseOptionalChar(linkedCharEnd),
         autoCloseOnEnd: parsedAutoClose,
-        highlightX: srcImg?.highlightX ?? null,
-        highlightY: srcImg?.highlightY ?? null,
-        highlightW: srcImg?.highlightW ?? null,
-        highlightH: srcImg?.highlightH ?? null,
-        highlightLabel: srcImg?.highlightLabel || '',
+        highlightX: parseOptionalUnit(highlightX) ?? srcImg?.highlightX ?? null,
+        highlightY: parseOptionalUnit(highlightY) ?? srcImg?.highlightY ?? null,
+        highlightW: parseOptionalUnit(highlightW) ?? srcImg?.highlightW ?? null,
+        highlightH: parseOptionalUnit(highlightH) ?? srcImg?.highlightH ?? null,
+        highlightLabel:
+          typeof highlightLabel === 'string'
+            ? highlightLabel.trim()
+            : srcImg?.highlightLabel || '',
         mimeType,
         data: dataBuf,
       });
@@ -224,6 +259,11 @@ router.post(
         displayOrder,
         linkedSentenceIndex,
         linkedEndSentenceIndex,
+        linkedPhrase,
+        linkedEndPhrase,
+        linkedPhraseEndMode,
+        linkedCharStart,
+        linkedCharEnd,
         autoCloseOnEnd,
         highlightX,
         highlightY,
@@ -287,6 +327,13 @@ router.post(
           : !(autoCloseOnEnd === false || autoCloseOnEnd === 'false' || autoCloseOnEnd === '0');
       const fileBuffer = await fs.promises.readFile(req.file.path);
 
+      const parseCharOffset = (val: unknown): number | null => {
+        if (val === undefined || val === null || val === '' || val === 'null') {
+          return null;
+        }
+        const n = Number(val);
+        return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
+      };
       const image = await Image.create({
         _id: uuidv4(),
         infoPointId: cleanInfoPointId,
@@ -297,6 +344,16 @@ router.post(
         displayOrder: Number.isFinite(parsedOrder) ? parsedOrder : 0,
         linkedSentenceIndex: parsedLinkedSentence,
         linkedEndSentenceIndex: parsedEndSentence,
+        linkedPhrase: typeof linkedPhrase === 'string' ? linkedPhrase.trim() : '',
+        linkedEndPhrase: typeof linkedEndPhrase === 'string' ? linkedEndPhrase.trim() : '',
+        linkedPhraseEndMode:
+          typeof linkedPhraseEndMode === 'string' && linkedPhraseEndMode.trim()
+            ? linkedPhraseEndMode.trim()
+            : parsedAutoClose
+              ? 'sentence'
+              : 'manual',
+        linkedCharStart: parseCharOffset(linkedCharStart),
+        linkedCharEnd: parseCharOffset(linkedCharEnd),
         autoCloseOnEnd: parsedAutoClose,
         highlightX: parseUnitFloat(highlightX),
         highlightY: parseUnitFloat(highlightY),
@@ -330,6 +387,11 @@ async function handleUpdateImage(
       displayOrder,
       linkedSentenceIndex,
       linkedEndSentenceIndex,
+      linkedPhrase,
+      linkedEndPhrase,
+      linkedPhraseEndMode,
+      linkedCharStart,
+      linkedCharEnd,
       autoCloseOnEnd,
       highlightX,
       highlightY,
@@ -401,6 +463,34 @@ async function handleUpdateImage(
         autoCloseOnEnd === 'false' ||
         autoCloseOnEnd === '0'
       );
+    }
+
+    if (linkedPhrase !== undefined) {
+      updates.linkedPhrase = typeof linkedPhrase === 'string' ? linkedPhrase.trim() : '';
+    }
+    if (linkedEndPhrase !== undefined) {
+      updates.linkedEndPhrase = typeof linkedEndPhrase === 'string' ? linkedEndPhrase.trim() : '';
+    }
+    if (linkedPhraseEndMode !== undefined) {
+      updates.linkedPhraseEndMode =
+        typeof linkedPhraseEndMode === 'string' && linkedPhraseEndMode.trim()
+          ? linkedPhraseEndMode.trim()
+          : 'sentence';
+    }
+    for (const [k, v] of [
+      ['linkedCharStart', linkedCharStart],
+      ['linkedCharEnd', linkedCharEnd],
+    ] as const) {
+      if (v !== undefined) {
+        if (v === null || v === '' || v === 'null') {
+          updates[k] = null;
+        } else {
+          const n = Number(v);
+          if (Number.isFinite(n) && n >= 0) {
+            updates[k] = Math.round(n);
+          }
+        }
+      }
     }
 
     for (const [key, raw] of [

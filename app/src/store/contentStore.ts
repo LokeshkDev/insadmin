@@ -41,6 +41,11 @@ export interface ImageItem {
   displayOrder: number;
   linkedSentenceIndex?: number;
   linkedEndSentenceIndex?: number;
+  linkedPhrase?: string;
+  linkedEndPhrase?: string;
+  linkedPhraseEndMode?: string;
+  linkedCharStart?: number;
+  linkedCharEnd?: number;
   autoCloseOnEnd?: boolean;
   highlightX?: number;
   highlightY?: number;

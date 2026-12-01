@@ -45,6 +45,31 @@ const imageSchema = new Schema<IImage>(
       required: false,
       default: null,
     },
+    linkedPhrase: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    linkedEndPhrase: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    linkedPhraseEndMode: {
+      type: String,
+      default: 'sentence',
+      trim: true,
+    },
+    linkedCharStart: {
+      type: Number,
+      required: false,
+      default: null,
+    },
+    linkedCharEnd: {
+      type: Number,
+      required: false,
+      default: null,
+    },
     autoCloseOnEnd: {
       type: Boolean,
       default: true,

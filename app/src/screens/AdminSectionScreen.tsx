@@ -114,6 +114,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     null,
   );
   const [markerEndInput, setMarkerEndInput] = useState('');
+  const [markerPhraseInput, setMarkerPhraseInput] = useState('');
   const [markerAutoClose, setMarkerAutoClose] = useState(true);
 
   // Existing images picker state
@@ -381,6 +382,8 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
       displayOrder: img.displayOrder,
       linkedSentenceIndex: sentenceNum,
       linkedEndSentenceIndex: endIdx,
+      linkedPhrase: markerPhraseInput.trim() || img.linkedPhrase,
+      linkedPhraseEndMode: markerAutoClose ? 'sentence' : 'manual',
       autoCloseOnEnd: markerAutoClose,
       highlightX: img.highlightX,
       highlightY: img.highlightY,
@@ -428,6 +431,8 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
         caption: asset.fileName || 'Museum Exhibit Image',
         linkedSentenceIndex: sentenceNum,
         linkedEndSentenceIndex: endIdx,
+        linkedPhrase: markerPhraseInput.trim() || undefined,
+        linkedPhraseEndMode: markerAutoClose ? 'sentence' : 'manual',
         autoCloseOnEnd: markerAutoClose,
       });
       bumpContentRevision();
@@ -486,6 +491,8 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
         caption: entry.caption || 'Museum Exhibit Image',
         linkedSentenceIndex: activeSentenceNum,
         linkedEndSentenceIndex: endIdx,
+        linkedPhrase: markerPhraseInput.trim() || undefined,
+        linkedPhraseEndMode: markerAutoClose ? 'sentence' : 'manual',
         autoCloseOnEnd: markerAutoClose,
         highlightX: entry.highlightX,
         highlightY: entry.highlightY,
@@ -944,6 +951,9 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                               }
                               setIpImages(getImages(id));
                               setActiveSentenceNum(num);
+                              setMarkerPhraseInput(
+                                linked[0]?.linkedPhrase || '',
+                              );
                               setMarkerEndInput(
                                 String(
                                   linked[0]?.linkedEndSentenceIndex || num,
@@ -970,6 +980,13 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                         ) : null}
                         {isOpen ? (
                           <View style={styles.markerPickerCard}>
+                            <TextInput
+                              value={markerPhraseInput}
+                              onChangeText={setMarkerPhraseInput}
+                              style={[styles.input, {marginBottom: 8, paddingVertical: 6}]}
+                              placeholder="Exact words in this sentence (optional, e.g. the low-pressure fuel system)"
+                              placeholderTextColor={colors.textMuted}
+                            />
                             <View style={styles.markerRuleRow}>
                               <Text style={styles.smallBtnText}>End #:</Text>
                               <TextInput

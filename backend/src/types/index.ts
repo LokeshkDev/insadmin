@@ -58,6 +58,11 @@ export interface IImage {
   displayOrder: number;
   linkedSentenceIndex?: number | null;
   linkedEndSentenceIndex?: number | null;
+  linkedPhrase?: string;
+  linkedEndPhrase?: string;
+  linkedPhraseEndMode?: string;
+  linkedCharStart?: number | null;
+  linkedCharEnd?: number | null;
   autoCloseOnEnd?: boolean;
   highlightX?: number | null;
   highlightY?: number | null;

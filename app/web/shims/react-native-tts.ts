@@ -144,7 +144,11 @@ const Tts = {
     utterance.onstart = () => emit('tts-start');
     utterance.onend = () => emit('tts-finish');
     utterance.onerror = () => emit('tts-error');
-    utterance.onboundary = () => emit('tts-progress');
+    utterance.onboundary = e =>
+      emit('tts-progress', {
+        location: e.charIndex,
+        end: e.charIndex + (e.charLength || 1),
+      });
 
     synth.speak(utterance);
   },
