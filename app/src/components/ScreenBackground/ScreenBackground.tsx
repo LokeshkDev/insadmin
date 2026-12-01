@@ -1,8 +1,13 @@
 import React from 'react';
 import {
   ImageBackground,
+  ImageResizeMode,
+  ImageSourcePropType,
+  ImageStyle,
+  Platform,
   StyleProp,
   StyleSheet,
+  useWindowDimensions,
   View,
   ViewStyle,
 } from 'react-native';
@@ -13,6 +18,9 @@ export interface ScreenBackgroundProps {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   overlayOpacity?: number;
+  backgroundSource?: ImageSourcePropType;
+  backgroundResizeMode?: ImageResizeMode;
+  backgroundImageStyle?: StyleProp<ImageStyle>;
 }
 
 /**
@@ -23,9 +31,22 @@ const ScreenBackground: React.FC<ScreenBackgroundProps> = ({
   children,
   style,
   overlayOpacity = 0.56,
+  backgroundSource,
+  backgroundResizeMode = 'cover',
+  backgroundImageStyle,
 }) => {
+  const {height: windowHeight} = useWindowDimensions();
+  const webViewportBound =
+    Platform.OS === 'web'
+      ? {height: windowHeight, maxHeight: windowHeight}
+      : null;
+
   return (
-    <ImageBackground source={BG_114} style={styles.root} resizeMode="cover">
+    <ImageBackground
+      source={backgroundSource ?? BG_114}
+      style={[styles.root, webViewportBound]}
+      resizeMode={backgroundResizeMode}
+      imageStyle={backgroundImageStyle}>
       <View
         pointerEvents="none"
         style={[
@@ -41,6 +62,10 @@ const ScreenBackground: React.FC<ScreenBackgroundProps> = ({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    minHeight: 0,
+    width: '100%',
+    height: '100%',
+    overflow: 'hidden',
     backgroundColor: '#0B1F3A',
   },
   overlay: {
@@ -48,6 +73,9 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
+    minHeight: 0,
+    width: '100%',
+    overflow: 'hidden',
   },
 });
 

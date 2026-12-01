@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {
   ActivityIndicator,
+  Animated,
   StyleSheet,
   Text,
   TextInput,
@@ -20,6 +21,7 @@ import {
   useAdminAuth,
 } from '../navigation/RootNavigator';
 import {useSettingsStore} from '../store/settingsStore';
+import {useReduceMotion, useShake} from '../theme/motion';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
 import {spacing} from '../theme/spacing';
@@ -42,6 +44,8 @@ const AdminLoginScreen: React.FC<Props> = ({navigation}) => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [lockoutRemaining, setLockoutRemaining] = useState(0);
+  const reduceMotion = useReduceMotion();
+  const {translateX: shakeX, triggerShake} = useShake(reduceMotion);
 
   useEffect(() => {
     if (lockoutRemaining <= 0) {
@@ -61,6 +65,7 @@ const AdminLoginScreen: React.FC<Props> = ({navigation}) => {
   }, [lockoutRemaining]);
 
   const registerFailure = (msg: string) => {
+    triggerShake();
     const nextCount = failedAttempts + 1;
     setFailedAttempts(nextCount);
     if (nextCount >= MAX_ATTEMPTS) {
@@ -96,6 +101,7 @@ const AdminLoginScreen: React.FC<Props> = ({navigation}) => {
     }
     const trimmedPin = pinInput.trim();
     if (!trimmedPin) {
+      triggerShake();
       setErrorMsg('Please enter the offline admin PIN.');
       return;
     }
@@ -168,7 +174,7 @@ const AdminLoginScreen: React.FC<Props> = ({navigation}) => {
         <Text style={styles.backBtnText}>← Return to Museum</Text>
       </TouchableOpacity>
 
-      <View style={styles.card}>
+      <Animated.View style={[styles.card, {transform: [{translateX: shakeX}]}]}>
         <Text style={styles.title}>🔐 ADMIN ACCESS</Text>
         <Text style={styles.subtitle}>
           Authorized Museum Staff Authentication
@@ -288,7 +294,7 @@ const AdminLoginScreen: React.FC<Props> = ({navigation}) => {
             </Text>
           )}
         </TouchableOpacity>
-      </View>
+      </Animated.View>
     </ScreenBackground>
   );
 };

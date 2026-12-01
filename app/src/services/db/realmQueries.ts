@@ -6,6 +6,7 @@ import {
   InfoPoint,
   Location,
   Section,
+  SectionImage,
 } from '../../store/contentStore';
 
 export interface DeviceConfigRecord {
@@ -111,6 +112,11 @@ export function deleteLocation(locationId: string): void {
         realm.delete(imgs);
       }
       realm.delete(pts);
+      realm.delete(
+        realm
+          .objects('SectionImageObj')
+          .filtered('sectionId == $0', String(sec._id)),
+      );
     }
     realm.delete(secs);
     const guides = realm
@@ -196,9 +202,81 @@ export function deleteSection(sectionId: string): void {
       realm.delete(imgs);
     }
     realm.delete(points);
+    realm.delete(
+      realm
+        .objects('SectionImageObj')
+        .filtered('sectionId == $0', sectionId),
+    );
     const sec = realm.objectForPrimaryKey('SectionObj', sectionId);
     if (sec) {
       realm.delete(sec);
+    }
+  });
+}
+
+export function getSectionImage(sectionId: string): SectionImage | null {
+  const realm = getRealm();
+  const item = realm.objectForPrimaryKey('SectionImageObj', sectionId);
+  if (!item) {
+    return null;
+  }
+  return {
+    _id: String(item._id),
+    sectionId: String(item.sectionId),
+    localPath: String(item.localPath),
+    updatedAt: String(item.updatedAt),
+  };
+}
+
+export function getAllSectionImages(): Record<string, string> {
+  const realm = getRealm();
+  const rows = realm.objects('SectionImageObj');
+  const result: Record<string, string> = {};
+  for (const row of rows) {
+    result[String(row.sectionId)] = String(row.localPath);
+  }
+  return result;
+}
+
+export function upsertSectionImage(
+  sectionId: string,
+  localPath: string,
+): SectionImage {
+  const realm = getRealm();
+  const record: SectionImage = {
+    _id: sectionId,
+    sectionId,
+    localPath,
+    updatedAt: new Date().toISOString(),
+  };
+  realm.write(() => {
+    realm.create('SectionImageObj', record, Realm.UpdateMode.Modified);
+  });
+  return record;
+}
+
+export function deleteSectionImage(sectionId: string): void {
+  const realm = getRealm();
+  realm.write(() => {
+    const item = realm.objectForPrimaryKey('SectionImageObj', sectionId);
+    if (item) {
+      realm.delete(item);
+    }
+  });
+}
+
+export function pruneOrphanSectionImages(): void {
+  const realm = getRealm();
+  realm.write(() => {
+    const rows = realm.objects('SectionImageObj');
+    for (const row of rows) {
+      const section = realm.objectForPrimaryKey(
+        'SectionObj',
+        String(row.sectionId),
+      );
+      if (!section) {
+        realm.delete(row);
+      }
     }
   });
 }
@@ -574,6 +652,7 @@ export function resetAndReseedDatabase(): void {
   realm.write(() => {
     realm.delete(realm.objects('LocationObj'));
     realm.delete(realm.objects('SectionObj'));
+    realm.delete(realm.objects('SectionImageObj'));
     realm.delete(realm.objects('InfoPointObj'));
     realm.delete(realm.objects('ImageObj'));
     realm.delete(realm.objects('GuidanceStepObj'));

@@ -251,6 +251,10 @@ const GuidanceScreen: React.FC<Props> = ({navigation}) => {
         onReplay={handleReplay}
         onPrev={() => selectStep(currentIndex - 1)}
         onNext={() => selectStep(currentIndex + 1)}
+        onHome={() => {
+          handleStop();
+          navigation.navigate('Home');
+        }}
         canPrev={currentIndex > 0}
         canNext={currentIndex < steps.length - 1}
       />

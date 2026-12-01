@@ -27,7 +27,7 @@ export const APPROVED_VOICE_PROFILE = {
   licenseNote: 'Bundled offline Indian Male neural speech assets.',
 } as const;
 
-export const HOMEPAGE_WELCOME_SCRIPT = 'Welcome to I N S RAJALI.';
+export const HOMEPAGE_WELCOME_SCRIPT = 'Welcome to TUPOLEV 142M WALKTHROUGH MUSEUM.';
 
 /**
  * Relative asset paths inside android/app/src/main/assets/

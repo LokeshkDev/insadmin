@@ -304,7 +304,7 @@ const KioskInfoScreen: React.FC<Props> = () => {
           <View style={styles.locationGrid}>
             {[
               {label: 'Slow (0.38x)', rate: 0.38},
-              {label: 'Normal (0.5x)', rate: 0.5},
+              {label: 'Normal (0.45x)', rate: 0.45},
               {label: 'Fast (0.65x)', rate: 0.65},
             ].map(opt => {
               const active = Math.abs(speechRate - opt.rate) < 0.05;

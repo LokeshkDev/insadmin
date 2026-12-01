@@ -17,6 +17,13 @@ export interface Section {
   displayOrder: number;
 }
 
+export interface SectionImage {
+  _id: string;
+  sectionId: string;
+  localPath: string;
+  updatedAt: string;
+}
+
 export interface InfoPoint {
   _id: string;
   sectionId: string;

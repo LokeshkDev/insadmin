@@ -8,7 +8,6 @@ import {
   View,
 } from 'react-native';
 import {colors} from '../../theme/colors';
-import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
 
 const RAJALI_CREST = require('../../assets/crest_312.png');
@@ -16,14 +15,12 @@ const RAJALI_CREST = require('../../assets/crest_312.png');
 export interface HeaderProps {
   locationTitle: string;
   isSyncing: boolean;
-  onHomePress?: () => void;
   onAdminLongPress?: () => void;
 }
 
 const Header: React.FC<HeaderProps> = ({
   locationTitle,
   isSyncing,
-  onHomePress,
   onAdminLongPress,
 }) => {
   const tapCountRef = useRef(0);
@@ -102,17 +99,6 @@ const Header: React.FC<HeaderProps> = ({
         {isSyncing ? (
           <Animated.View style={[styles.syncDot, {opacity: syncDotAnim}]} />
         ) : null}
-
-        {onHomePress ? (
-          <TouchableOpacity
-            onPress={onHomePress}
-            activeOpacity={0.75}
-            style={styles.homeButton}
-            accessibilityRole="button"
-            accessibilityLabel="Return to Navy Rajali home screen">
-            <Text style={styles.homeText}>← Home</Text>
-          </TouchableOpacity>
-        ) : null}
       </View>
     </View>
   );
@@ -176,15 +162,6 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     backgroundColor: colors.highlight,
     marginRight: 4,
-  },
-  homeButton: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  homeText: {
-    color: colors.accent,
-    fontSize: 13,
-    fontWeight: typography.fontWeightSemibold,
   },
 });
 

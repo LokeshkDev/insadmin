@@ -23,9 +23,10 @@ import {
   useContentStore,
 } from '../store/contentStore';
 import {useTtsStore} from '../store/ttsStore';
-import {colors} from '../theme/colors';
 
 type Props = StackScreenProps<VisitorStackParamList, 'Main'>;
+
+const TUPOLEV_BG = require('../assets/Tupolev_Logo_historisch.svg.webp');
 
 const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const initialLocationParam = route.params?.locationId;
@@ -588,16 +589,22 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     }
   };
 
+  const handleGoHome = () => {
+    ttsService.stop();
+    navigation.navigate('Home');
+  };
+
   const currentLocation = locations.find(l => l._id === selectedLocationId);
 
   return (
-    <ScreenBackground overlayOpacity={0.56} style={styles.container}>
+    <ScreenBackground
+      overlayOpacity={0.72}
+      backgroundSource={TUPOLEV_BG}
+      backgroundResizeMode="contain"
+      backgroundImageStyle={styles.brandWatermark}
+      style={styles.container}>
       <Header
         locationTitle={currentLocation?.title || 'Aircraft Station'}
-        onHomePress={() => {
-          ttsService.stop();
-          navigation.navigate('Home');
-        }}
         onAdminLongPress={() => {
           ttsService.stop();
           navigation.navigate('AdminLogin');
@@ -652,6 +659,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
         onReplay={handleGlobalReplay}
         onPrev={handlePrevPoint}
         onNext={handleNextPoint}
+        onHome={handleGoHome}
         canPrev={canPrev}
         canNext={canNext}
       />
@@ -681,18 +689,30 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    minHeight: 0,
+    height: '100%',
+    overflow: 'hidden',
+  },
+  brandWatermark: {
+    width: '52%',
+    height: '52%',
+    left: '24%',
+    top: '24%',
   },
   splitRow: {
     flex: 1,
+    minHeight: 0,
     flexDirection: 'row',
+    overflow: 'hidden',
   },
   leftPanel: {
     width: '37%',
-    height: '100%',
+    minHeight: 0,
   },
   rightPanel: {
     flex: 1,
-    height: '100%',
+    minHeight: 0,
+    overflow: 'hidden',
   },
 });
 

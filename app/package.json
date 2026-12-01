@@ -8,7 +8,10 @@
     "ios": "react-native run-ios",
     "lint": "eslint .",
     "start": "react-native start",
-    "test": "jest"
+    "test": "jest",
+    "web": "vite",
+    "web:build": "vite build",
+    "web:preview": "vite preview"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.0.0",
@@ -41,11 +44,16 @@
     "@react-native/metro-config": "^0.74.0",
     "@react-native/typescript-config": "^0.74.0",
     "@types/react": "^18.2.0",
+    "@types/react-dom": "^18.3.7",
     "@types/react-native": "^0.73.0",
+    "@vitejs/plugin-react": "^4.7.0",
     "eslint": "^8.57.0",
     "metro-react-native-babel-preset": "^0.77.0",
     "prettier": "^3.3.0",
-    "typescript": "^5.0.4"
+    "react-dom": "^18.2.0",
+    "react-native-web": "^0.19.13",
+    "typescript": "^5.0.4",
+    "vite": "^5.4.21"
   },
   "engines": {
     "node": ">=18"

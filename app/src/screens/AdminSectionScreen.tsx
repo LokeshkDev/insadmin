@@ -2,6 +2,7 @@ import React, {useCallback, useState} from 'react';
 import {
   Alert,
   FlatList,
+  Image,
   Modal,
   ScrollView,
   StyleSheet,
@@ -12,19 +13,29 @@ import {
 } from 'react-native';
 import {useFocusEffect} from '@react-navigation/native';
 import {StackScreenProps} from '@react-navigation/stack';
+import {launchImageLibrary} from 'react-native-image-picker';
+import RNFS from 'react-native-fs';
 import {AdminStackParamList} from '../navigation/AdminNavigator';
 import {
   deleteInfoPoint,
   deleteSection,
+  deleteSectionImage,
+  getAllSectionImages,
   getInfoPoints,
   getLocationById,
   getLocations,
   getSections,
   upsertInfoPoint,
   upsertSection,
+  upsertSectionImage,
 } from '../services/db/realmQueries';
 import {ttsService} from '../services/tts/ttsService';
-import {InfoPoint, Location, Section} from '../store/contentStore';
+import {
+  InfoPoint,
+  Location,
+  Section,
+  useContentStore,
+} from '../store/contentStore';
 import {useSettingsStore} from '../store/settingsStore';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
@@ -32,9 +43,26 @@ import {spacing} from '../theme/spacing';
 
 type Props = StackScreenProps<AdminStackParamList, 'AdminSection'>;
 
+function normalizeImageUri(localPath: string): string {
+  if (
+    localPath.startsWith('file://') ||
+    localPath.startsWith('content://') ||
+    localPath.startsWith('http://') ||
+    localPath.startsWith('https://') ||
+    localPath.startsWith('data:') ||
+    localPath.startsWith('blob:')
+  ) {
+    return localPath;
+  }
+  return `file://${localPath}`;
+}
+
 const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   const assignedLocation = useSettingsStore(state => state.assignedLocation);
   const language = useSettingsStore(state => state.language);
+  const bumpContentRevision = useContentStore(
+    state => state.bumpContentRevision,
+  );
 
   const [locationId, setLocationId] = useState(
     route.params?.locationId || assignedLocation || 'cockpit',
@@ -42,10 +70,16 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   const [allLocations, setAllLocations] = useState<Location[]>([]);
   const [locationTitle, setLocationTitle] = useState('');
   const [sections, setSections] = useState<Section[]>([]);
+  const [sectionImages, setSectionImages] = useState<Record<string, string>>(
+    {},
+  );
   const [pointsBySection, setPointsBySection] = useState<
     Record<string, InfoPoint[]>
   >({});
   const [expandedSectionId, setExpandedSectionId] = useState<string | null>(
+    null,
+  );
+  const [uploadingSectionId, setUploadingSectionId] = useState<string | null>(
     null,
   );
 
@@ -73,6 +107,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
 
     const secs = getSections(locationId);
     setSections(secs);
+    setSectionImages(getAllSectionImages());
 
     const grouped: Record<string, InfoPoint[]> = {};
     for (const s of secs) {
@@ -126,6 +161,70 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     setSectionModalOpen(false);
     setExpandedSectionId(saved._id);
     refreshData();
+  };
+
+  const pickSectionImage = async (sec: Section) => {
+    if (uploadingSectionId) {
+      return;
+    }
+    try {
+      const result = await launchImageLibrary({
+        mediaType: 'photo',
+        selectionLimit: 1,
+      });
+      if (result.didCancel || !result.assets || result.assets.length === 0) {
+        return;
+      }
+      const asset = result.assets[0];
+      if (!asset.uri) {
+        Alert.alert('Image Error', 'Selected image has no readable URI.');
+        return;
+      }
+      setUploadingSectionId(sec._id);
+
+      const sourcePath = asset.uri.startsWith('file://')
+        ? decodeURIComponent(asset.uri.replace(/^file:\/\//, ''))
+        : asset.uri;
+      const mediaDir = `${RNFS.DocumentDirectoryPath}/museum_media`;
+      await RNFS.mkdir(mediaDir);
+      const rawExt =
+        asset.fileName?.split('.').pop() ||
+        asset.type?.split('/').pop() ||
+        'jpg';
+      const ext =
+        rawExt.replace(/[^a-zA-Z0-9]/g, '').toLowerCase().slice(0, 5) || 'jpg';
+      const destPath = `${mediaDir}/section_${sec._id}_${Date.now()}.${ext}`;
+      await RNFS.copyFile(sourcePath, destPath);
+
+      upsertSectionImage(sec._id, destPath);
+      bumpContentRevision();
+      refreshData();
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Could not import selected image.';
+      Alert.alert('Image Import Failed', msg);
+    } finally {
+      setUploadingSectionId(null);
+    }
+  };
+
+  const confirmRemoveSectionImage = (sec: Section) => {
+    Alert.alert(
+      'Remove Section Image',
+      `Remove the image for "${sec.title}"?`,
+      [
+        {text: 'Cancel', style: 'cancel'},
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: () => {
+            deleteSectionImage(sec._id);
+            bumpContentRevision();
+            refreshData();
+          },
+        },
+      ],
+    );
   };
 
   const confirmDeleteSection = (sec: Section) => {
@@ -263,6 +362,41 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                     <Text style={styles.deleteBtnText}>Delete</Text>
                   </TouchableOpacity>
                 </View>
+              </View>
+
+              <View style={styles.sectionMediaRow}>
+                {sectionImages[item._id] ? (
+                  <Image
+                    source={{
+                      uri: normalizeImageUri(sectionImages[item._id]),
+                    }}
+                    style={styles.sectionThumb}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <View style={styles.sectionThumbEmpty}>
+                    <Text style={styles.sectionThumbEmptyText}>NO IMAGE</Text>
+                  </View>
+                )}
+                <TouchableOpacity
+                  style={styles.smallBtn}
+                  disabled={uploadingSectionId === item._id}
+                  onPress={() => pickSectionImage(item)}>
+                  <Text style={styles.smallBtnText}>
+                    {uploadingSectionId === item._id
+                      ? 'Importing…'
+                      : sectionImages[item._id]
+                        ? 'Change Image'
+                        : 'Set Image'}
+                  </Text>
+                </TouchableOpacity>
+                {sectionImages[item._id] ? (
+                  <TouchableOpacity
+                    style={[styles.smallBtn, styles.deleteBtn]}
+                    onPress={() => confirmRemoveSectionImage(item)}>
+                    <Text style={styles.deleteBtnText}>Remove Image</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
 
               {isExpanded ? (
@@ -534,6 +668,33 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+  },
+  sectionMediaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  sectionThumb: {
+    width: 96,
+    height: 56,
+    borderRadius: 8,
+    backgroundColor: colors.headerBg,
+  },
+  sectionThumbEmpty: {
+    width: 96,
+    height: 56,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionThumbEmptyText: {
+    color: colors.textMuted,
+    fontSize: typography.label,
+    fontWeight: typography.fontWeightSemibold,
   },
   expandIcon: {
     color: colors.accent,

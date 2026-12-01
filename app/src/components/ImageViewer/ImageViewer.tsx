@@ -7,11 +7,12 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  StyleProp,
   StyleSheet,
   Text,
-  TouchableOpacity,
   useWindowDimensions,
   View,
+  ViewStyle,
 } from 'react-native';
 import {colors} from '../../theme/colors';
 import {typography} from '../../theme/typography';
@@ -55,6 +56,55 @@ function normalizeImageUri(localPath: string): string {
   return `file://${localPath}`;
 }
 
+interface ScalePressableProps {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  onPress?: () => void;
+  disabled?: boolean;
+  accessibilityRole?: 'button';
+  accessibilityLabel?: string;
+  reduceMotion: boolean;
+}
+
+const ScalePressable: React.FC<ScalePressableProps> = ({
+  children,
+  style,
+  onPress,
+  disabled,
+  accessibilityRole,
+  accessibilityLabel,
+  reduceMotion,
+}) => {
+  const scale = useRef(new Animated.Value(1)).current;
+
+  const animateScale = (toValue: number) => {
+    if (reduceMotion) {
+      scale.setValue(1);
+      return;
+    }
+    Animated.spring(scale, {
+      toValue,
+      speed: 40,
+      bounciness: 0,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      onPressIn={() => animateScale(0.97)}
+      onPressOut={() => animateScale(1)}
+      accessibilityRole={accessibilityRole}
+      accessibilityLabel={accessibilityLabel}>
+      <Animated.View style={[style, {transform: [{scale}]}]}>
+        {children}
+      </Animated.View>
+    </Pressable>
+  );
+};
+
 const ImageViewer: React.FC<ImageViewerProps> = ({
   visible,
   images,
@@ -70,6 +120,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const flightProgress = useRef(new Animated.Value(0)).current;
   const backdropOpacity = useRef(new Animated.Value(0)).current;
+  const imageProgress = useRef(new Animated.Value(1)).current;
   const [reduceMotion, setReduceMotion] = useState(false);
 
   useEffect(() => {
@@ -95,13 +146,13 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
         Animated.parallel([
           Animated.timing(backdropOpacity, {
             toValue: 1,
-            duration: 240,
+            duration: 200,
             easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
           }),
           Animated.timing(flightProgress, {
             toValue: 1,
-            duration: 340,
+            duration: 260,
             easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
           }),
@@ -109,6 +160,20 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
       }
     }
   }, [visible, initialIndex, images.length, backdropOpacity, flightProgress, reduceMotion]);
+
+  useEffect(() => {
+    if (!visible || reduceMotion) {
+      imageProgress.setValue(1);
+      return;
+    }
+    imageProgress.setValue(0.5);
+    Animated.timing(imageProgress, {
+      toValue: 1,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [currentIndex, visible, reduceMotion, imageProgress]);
 
   const handleAnimatedClose = () => {
     if (reduceMotion) {
@@ -118,13 +183,13 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
     Animated.parallel([
       Animated.timing(backdropOpacity, {
         toValue: 0,
-        duration: 210,
+        duration: 180,
         easing: Easing.in(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(flightProgress, {
         toValue: 0,
-        duration: 230,
+        duration: 180,
         easing: Easing.in(Easing.cubic),
         useNativeDriver: true,
       }),
@@ -135,27 +200,37 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   const hasPrev = currentIndex > 0;
   const hasNext = currentIndex < images.length - 1;
 
-  // Origin offset so popup launches directly from the marked aircraft station on screen
-  const defaultOriginX = windowWidth * 0.22;
-  const defaultOriginY = windowHeight * 0.48;
-  const startOffsetX = (originPoint?.x ?? defaultOriginX) - windowWidth / 2;
-  const startOffsetY = (originPoint?.y ?? defaultOriginY) - windowHeight / 2;
+  const maxOriginOffset = 28;
+  const rawOriginX = (originPoint?.x ?? windowWidth / 2) - windowWidth / 2;
+  const rawOriginY = (originPoint?.y ?? windowHeight / 2) - windowHeight / 2;
+  const startOffsetX = Math.max(
+    -maxOriginOffset,
+    Math.min(maxOriginOffset, rawOriginX),
+  );
+  const startOffsetY = Math.max(
+    -maxOriginOffset,
+    Math.min(maxOriginOffset, rawOriginY),
+  );
 
   const translateX = flightProgress.interpolate({
     inputRange: [0, 1],
     outputRange: [startOffsetX, 0],
   });
   const translateY = flightProgress.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: [startOffsetY, startOffsetY * 0.35 - 18, 0],
+    inputRange: [0, 1],
+    outputRange: [startOffsetY, 0],
   });
   const cardScale = flightProgress.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.24, 1],
+    outputRange: [0.92, 1],
   });
   const cardOpacity = flightProgress.interpolate({
-    inputRange: [0, 0.25, 1],
-    outputRange: [0.15, 0.9, 1],
+    inputRange: [0, 0.2, 1],
+    outputRange: [0.25, 0.92, 1],
+  });
+  const imageScale = imageProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1.015, 1],
   });
 
   return (
@@ -236,42 +311,49 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
 
             <View style={styles.topActions}>
               {isAutoReading && onStopAudio ? (
-                <TouchableOpacity
+                <ScalePressable
                   onPress={onStopAudio}
                   style={styles.stopAudioBtn}
-                  activeOpacity={0.78}>
+                  reduceMotion={reduceMotion}>
                   <Text style={styles.stopAudioText}>Stop Audio</Text>
-                </TouchableOpacity>
+                </ScalePressable>
               ) : null}
-              <TouchableOpacity
+              <ScalePressable
                 onPress={handleAnimatedClose}
                 style={styles.closeButton}
-                activeOpacity={0.78}
                 accessibilityRole="button"
-                accessibilityLabel="Close image viewer">
+                accessibilityLabel="Close image viewer"
+                reduceMotion={reduceMotion}>
                 <Text style={styles.closeIcon}>Close  ✕</Text>
-              </TouchableOpacity>
+              </ScalePressable>
             </View>
           </View>
 
           {/* Center Photo Frame */}
           <View style={styles.viewerRow}>
             {images.length > 1 ? (
-              <TouchableOpacity
+              <ScalePressable
                 onPress={() => hasPrev && setCurrentIndex(i => i - 1)}
                 disabled={!hasPrev}
                 style={[styles.navArrow, !hasPrev && styles.navArrowDisabled]}
                 accessibilityRole="button"
-                accessibilityLabel="Previous image">
+                accessibilityLabel="Previous image"
+                reduceMotion={reduceMotion}>
                 <Text style={styles.navArrowText}>←</Text>
-              </TouchableOpacity>
+              </ScalePressable>
             ) : null}
 
             <View style={styles.imageMount}>
               {currentImage ? (
-                <Image
+                <Animated.Image
                   source={{uri: normalizeImageUri(currentImage.localPath)}}
-                  style={styles.image}
+                  style={[
+                    styles.image,
+                    {
+                      opacity: imageProgress,
+                      transform: [{scale: imageScale}],
+                    },
+                  ]}
                   resizeMode="contain"
                 />
               ) : (
@@ -280,14 +362,15 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
             </View>
 
             {images.length > 1 ? (
-              <TouchableOpacity
+              <ScalePressable
                 onPress={() => hasNext && setCurrentIndex(i => i + 1)}
                 disabled={!hasNext}
                 style={[styles.navArrow, !hasNext && styles.navArrowDisabled]}
                 accessibilityRole="button"
-                accessibilityLabel="Next image">
+                accessibilityLabel="Next image"
+                reduceMotion={reduceMotion}>
                 <Text style={styles.navArrowText}>→</Text>
-              </TouchableOpacity>
+              </ScalePressable>
             ) : null}
           </View>
 
@@ -301,19 +384,20 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
                 {images.map((img, idx) => {
                   const selected = idx === currentIndex;
                   return (
-                    <TouchableOpacity
+                    <ScalePressable
                       key={img._id || `${img.localPath}_${idx}`}
                       onPress={() => setCurrentIndex(idx)}
                       style={[
                         styles.thumbItem,
                         selected && styles.thumbItemSelected,
-                      ]}>
+                      ]}
+                      reduceMotion={reduceMotion}>
                       <Image
                         source={{uri: normalizeImageUri(img.localPath)}}
                         style={styles.thumbImg}
                         resizeMode="cover"
                       />
-                    </TouchableOpacity>
+                    </ScalePressable>
                   );
                 })}
               </ScrollView>
@@ -345,29 +429,30 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
   },
   formalCard: {
-    width: '86%',
+    width: '88%',
     height: '86%',
     backgroundColor: '#FFFFFF',
-    borderColor: '#CBD5E1',
+    borderColor: '#D5E0EE',
     borderWidth: 1,
     borderTopWidth: 4,
     borderTopColor: '#D97706',
-    borderRadius: 6,
-    padding: spacing.md,
+    borderRadius: 10,
+    padding: spacing.md + 2,
     justifyContent: 'space-between',
-    elevation: 12,
+    elevation: 16,
     shadowColor: '#0B1F3A',
-    shadowOpacity: 0.28,
-    shadowRadius: 20,
+    shadowOffset: {width: 0, height: 12},
+    shadowOpacity: 0.24,
+    shadowRadius: 24,
   },
   topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
-    paddingBottom: spacing.sm,
+    paddingBottom: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    borderBottomColor: '#E5ECF5',
   },
   headerLeft: {
     flex: 1,
@@ -482,13 +567,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
-    marginVertical: spacing.sm,
+    marginVertical: 10,
   },
   navArrow: {
-    width: 42,
-    height: 52,
-    borderRadius: 4,
-    backgroundColor: '#F1F5F9',
+    width: 44,
+    height: 54,
+    borderRadius: 6,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#CBD5E1',
     alignItems: 'center',
@@ -507,11 +592,12 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 4,
-    padding: spacing.xs,
+    borderColor: '#D5E0EE',
+    borderRadius: 6,
+    padding: 6,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   image: {
     width: '100%',
@@ -529,13 +615,13 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
   thumbItem: {
-    width: 72,
-    height: 46,
-    borderRadius: 4,
+    width: 74,
+    height: 48,
+    borderRadius: 5,
     overflow: 'hidden',
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
-    opacity: 0.7,
+    opacity: 0.72,
   },
   thumbItemSelected: {
     borderColor: '#D97706',
@@ -547,12 +633,12 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   captionBar: {
-    backgroundColor: '#F1F5F9',
-    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+    borderColor: '#D5E0EE',
     borderWidth: 1,
-    borderRadius: 4,
+    borderRadius: 6,
     paddingHorizontal: spacing.md,
-    paddingVertical: 8,
+    paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

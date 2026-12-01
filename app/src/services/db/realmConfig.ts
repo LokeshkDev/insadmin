@@ -36,6 +36,17 @@ export const SectionSchema: Realm.ObjectSchema = {
   },
 };
 
+export const SectionImageSchema: Realm.ObjectSchema = {
+  name: 'SectionImageObj',
+  primaryKey: '_id',
+  properties: {
+    _id: 'string',
+    sectionId: 'string',
+    localPath: 'string',
+    updatedAt: 'string',
+  },
+};
+
 export const InfoPointSchema: Realm.ObjectSchema = {
   name: 'InfoPointObj',
   primaryKey: '_id',
@@ -103,6 +114,7 @@ export const ALL_REALM_SCHEMAS: Realm.ObjectSchema[] = [
   DeviceConfigSchema,
   LocationSchema,
   SectionSchema,
+  SectionImageSchema,
   InfoPointSchema,
   ImageSchema,
   GuidanceStepSchema,
@@ -118,7 +130,7 @@ export async function openRealm(): Promise<Realm> {
   }
   realmInstance = await Realm.open({
     schema: ALL_REALM_SCHEMAS,
-    schemaVersion: 3,
+    schemaVersion: 4,
     onMigration: (_oldRealm: Realm, _newRealm: Realm) => {},
   });
   return realmInstance;

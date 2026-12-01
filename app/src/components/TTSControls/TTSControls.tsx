@@ -15,6 +15,7 @@ export interface TTSControlsProps {
   onReplay?: () => void;
   onPrev: () => void;
   onNext: () => void;
+  onHome: () => void;
   canPrev: boolean;
   canNext: boolean;
 }
@@ -22,6 +23,7 @@ export interface TTSControlsProps {
 const TTSControls: React.FC<TTSControlsProps> = ({
   onPrev,
   onNext,
+  onHome,
   canPrev,
   canNext,
 }) => {
@@ -38,6 +40,15 @@ const TTSControls: React.FC<TTSControlsProps> = ({
         <Text style={[styles.navBtnText, !canPrev && styles.navBtnTextDisabled]}>
           ← Prev
         </Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        onPress={onHome}
+        activeOpacity={0.8}
+        style={styles.homeBtn}
+        accessibilityRole="button"
+        accessibilityLabel="Return to home screen">
+        <Text style={styles.homeBtnText}>⌂ Home</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
@@ -91,6 +102,22 @@ const styles = StyleSheet.create({
   navBtnPrimary: {
     backgroundColor: '#0B3D91',
     borderColor: '#0B3D91',
+  },
+  homeBtn: {
+    height: 38,
+    minWidth: 96,
+    paddingHorizontal: spacing.md,
+    borderRadius: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#0B1F3A',
+    borderWidth: 1,
+    borderColor: '#0B1F3A',
+  },
+  homeBtnText: {
+    color: '#FFFFFF',
+    fontSize: typography.bodySM,
+    fontWeight: typography.fontWeightBold,
   },
   navBtnDisabled: {
     opacity: 0.35,

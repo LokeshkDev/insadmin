@@ -1,5 +1,6 @@
 import React, {useRef} from 'react';
 import {
+  Animated,
   Image,
   StyleSheet,
   Text,
@@ -9,12 +10,18 @@ import {
 import {StackScreenProps} from '@react-navigation/stack';
 import ScreenBackground from '../components/ScreenBackground/ScreenBackground';
 import {VisitorStackParamList} from '../navigation/VisitorNavigator';
+import {
+  AnimaxxingPressable,
+  MOTION_TOKENS,
+  useReduceMotion,
+  useRiseIn,
+} from '../theme/motion';
 import {typography} from '../theme/typography';
 import {spacing} from '../theme/spacing';
 
 type Props = StackScreenProps<VisitorStackParamList, 'Entry'>;
 
-const RAJALI_CREST = require('../assets/crest_312.png');
+const RAJALI_CREST = require('../assets/ins-rajali.png');
 
 /**
  * Clean museum landing page displayed right before the Homepage.
@@ -23,6 +30,12 @@ const RAJALI_CREST = require('../assets/crest_312.png');
 const EntryScreen: React.FC<Props> = ({navigation}) => {
   const tapCountRef = useRef(0);
   const lastTapRef = useRef(0);
+  const reduceMotion = useReduceMotion();
+  const cardEnterStyle = useRiseIn({
+    duration: MOTION_TOKENS.duration.page,
+    distance: MOTION_TOKENS.distance.page,
+    reduceMotion,
+  });
 
   const handleCrestTap = () => {
     const now = Date.now();
@@ -40,7 +53,7 @@ const EntryScreen: React.FC<Props> = ({navigation}) => {
 
   return (
     <ScreenBackground overlayOpacity={0.28} style={styles.container}>
-      <View style={styles.card}>
+      <Animated.View style={[styles.card, cardEnterStyle]}>
         <TouchableOpacity
           activeOpacity={0.9}
           onPress={handleCrestTap}
@@ -56,21 +69,21 @@ const EntryScreen: React.FC<Props> = ({navigation}) => {
         </TouchableOpacity>
 
         <Text style={styles.kicker}>INDIAN NAVY · INAS 312</Text>
-        <Text style={styles.title}>INS RAJALI AIRCRAFT MUSEUM</Text>
+        <Text style={styles.title}>TUPOLEV 142M</Text>
         <View style={styles.divider} />
         <Text style={styles.subtitle}>
           Tu-142M Long-Range Maritime Reconnaissance Interactive Archive
         </Text>
 
-        <TouchableOpacity
+        <AnimaxxingPressable
           style={styles.enterButton}
           onPress={() => navigation.replace('Home', {autoPlayWelcome: true})}
-          activeOpacity={0.85}
+          reduceMotion={reduceMotion}
           accessibilityRole="button"
           accessibilityLabel="Enter Aircraft Museum Homepage">
-          <Text style={styles.enterButtonText}>Enter Museum</Text>
-        </TouchableOpacity>
-      </View>
+          <Text style={styles.enterButtonText}>ENTER MUSEUM</Text>
+        </AnimaxxingPressable>
+      </Animated.View>
     </ScreenBackground>
   );
 };

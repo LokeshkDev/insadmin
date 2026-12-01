@@ -1,20 +1,29 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useRef} from 'react';
 import {
-  AccessibilityInfo,
   Animated,
-  Easing,
   FlatList,
   Image,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
+  ViewStyle,
 } from 'react-native';
 import {ImageItem, InfoPoint, Section} from '../../store/contentStore';
 import {useTtsStore} from '../../store/ttsStore';
+import {
+  AnimaxxingPressable,
+  MOTION_TOKENS,
+  PingBeacon,
+  SIGNATURE_EASING,
+  USE_NATIVE_DRIVER,
+  useReduceMotion,
+} from '../../theme/motion';
 import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
+import {splitSentences} from '../../utils/sentenceSplitter';
 
 export interface ContentPanelProps {
   locationId: string;
@@ -37,23 +46,13 @@ function normalizeImageUri(localPath: string): string {
     localPath.startsWith('file://') ||
     localPath.startsWith('content://') ||
     localPath.startsWith('http://') ||
-    localPath.startsWith('https://')
+    localPath.startsWith('https://') ||
+    localPath.startsWith('data:') ||
+    localPath.startsWith('blob:')
   ) {
     return localPath;
   }
   return `file://${localPath}`;
-}
-
-function splitSentences(text: string): string[] {
-  const clean = (text || '').replace(/\s+/g, ' ').trim();
-  if (!clean) {
-    return [];
-  }
-  const matches = clean.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g);
-  if (!matches) {
-    return [clean];
-  }
-  return matches.map(s => s.trim()).filter(s => s.length > 0);
 }
 
 const ContentPanel: React.FC<ContentPanelProps> = ({
@@ -72,6 +71,8 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
   onTTSPlay,
 }) => {
   const slideAnim = useRef(new Animated.Value(0)).current;
+  const sectionAnim = useRef(new Animated.Value(1)).current;
+  const previousSectionIdRef = useRef(selectedSectionId);
   const lastSectionTapRef = useRef<{id: string; time: number}>({
     id: '',
     time: 0,
@@ -82,39 +83,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
   const currentChunkText = useTtsStore(state => state.currentChunkText);
   const currentSentenceIndex = useTtsStore(state => state.currentSentenceIndex);
 
-  const [reduceMotion, setReduceMotion] = useState(false);
-  const pulseDotAnim = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then(v => setReduceMotion(v))
-      .catch(() => undefined);
-  }, []);
-
-  useEffect(() => {
-    if (ttsStatus !== 'playing' || reduceMotion) {
-      pulseDotAnim.setValue(1);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseDotAnim, {
-          toValue: 0.25,
-          duration: 450,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseDotAnim, {
-          toValue: 1,
-          duration: 450,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [ttsStatus, reduceMotion, pulseDotAnim]);
+  const reduceMotion = useReduceMotion();
 
   const displayedPoints = selectedSectionId
     ? infoPoints.filter(ip => ip.sectionId === selectedSectionId)
@@ -139,17 +108,44 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
   };
 
   useEffect(() => {
+    slideAnim.stopAnimation();
     if (reduceMotion) {
       slideAnim.setValue(0);
       return;
     }
-    slideAnim.setValue(32);
-    Animated.timing(slideAnim, {
+    slideAnim.setValue(MOTION_TOKENS.distance.page);
+    const anim = Animated.timing(slideAnim, {
       toValue: 0,
-      duration: 240,
-      useNativeDriver: true,
-    }).start();
+      duration: MOTION_TOKENS.duration.page,
+      easing: SIGNATURE_EASING,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    });
+    anim.start();
+    return () => anim.stop();
   }, [locationId, slideAnim, reduceMotion]);
+
+  useEffect(() => {
+    if (previousSectionIdRef.current === selectedSectionId) {
+      return;
+    }
+    previousSectionIdRef.current = selectedSectionId;
+
+    sectionAnim.stopAnimation();
+    if (reduceMotion) {
+      sectionAnim.setValue(1);
+      return;
+    }
+
+    sectionAnim.setValue(0);
+    const anim = Animated.timing(sectionAnim, {
+      toValue: 1,
+      duration: MOTION_TOKENS.duration.component,
+      easing: SIGNATURE_EASING,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [selectedSectionId, sectionAnim, reduceMotion]);
 
   const getImagesForInfoPoint = (infoPointId: string): ImageItem[] => {
     if (Array.isArray(images)) {
@@ -170,14 +166,16 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     const sentences = splitSentences(item.body || '');
 
     const cardChunk = currentChunkText.trim();
-    const cardExactIdx =
+    const cardMatchIdx =
       isTtsControllingThis && cardChunk.length > 0
-        ? sentences.findIndex(s => s.trim() === cardChunk)
+        ? sentences.findIndex(
+            s => s.includes(cardChunk) || cardChunk.includes(s),
+          )
         : -1;
     const activeSentenceIdx = !isTtsControllingThis || sentences.length === 0
       ? -1
-      : cardExactIdx >= 0
-        ? cardExactIdx
+      : cardMatchIdx >= 0
+        ? cardMatchIdx
         : currentSentenceIndex > 0
           ? Math.min(currentSentenceIndex - 1, sentences.length - 1)
           : 0;
@@ -194,8 +192,11 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
         <View style={styles.cardHeaderRow}>
           <View style={styles.cardTitleWrap}>
             {isSpeakingThis ? (
-              <Animated.View
-                style={[styles.liveVoiceDot, {opacity: pulseDotAnim}]}
+              <PingBeacon
+                color="#F97316"
+                size={9}
+                reduceMotion={reduceMotion}
+                active={isSpeakingThis}
               />
             ) : null}
             <Text style={styles.cardTitle}>{item.title}</Text>
@@ -254,7 +255,11 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
                 key={img._id}
                 style={styles.thumbWrapper}
                 onPress={() => onImagePress(itemImages, index)}
-                activeOpacity={0.85}>
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  img.caption ? `View image ${img.caption}` : 'View section image'
+                }>
                 <Image
                   source={{uri: normalizeImageUri(img.localPath)}}
                   style={styles.thumbnail}
@@ -296,10 +301,10 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
           {sections.map(section => {
             const isActive = section._id === selectedSectionId;
             return (
-              <TouchableOpacity
+              <AnimaxxingPressable
                 key={section._id}
                 onPress={() => handleSectionPillPress(section._id)}
-                activeOpacity={0.85}
+                reduceMotion={reduceMotion}
                 style={[styles.tabPill, isActive && styles.tabPillActive]}>
                 <Text
                   style={[
@@ -308,26 +313,49 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
                   ]}>
                   {section.title}
                 </Text>
-              </TouchableOpacity>
+              </AnimaxxingPressable>
             );
           })}
         </ScrollView>
       </View>
 
-      <FlatList
-        data={displayedPoints}
-        keyExtractor={item => item._id}
-        renderItem={renderInfoPoint}
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={true}
-        ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>
-              No information points available for this section yet.
-            </Text>
-          </View>
-        }
-      />
+      <Animated.View
+        style={[
+          styles.listWrap,
+          {
+            opacity: sectionAnim,
+            transform: [
+              {
+                translateY: sectionAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [8, 0],
+                }),
+              },
+            ],
+          },
+        ]}>
+        <FlatList
+          data={displayedPoints}
+          keyExtractor={item => item._id}
+          renderItem={renderInfoPoint}
+          style={[
+            styles.list,
+            Platform.select({
+              web: {overflowY: 'scroll'} as unknown as ViewStyle,
+              default: undefined,
+            }),
+          ]}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={true}
+          ListEmptyComponent={
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyText}>
+                No information points available for this section yet.
+              </Text>
+            </View>
+          }
+        />
+      </Animated.View>
     </Animated.View>
   );
 };
@@ -335,6 +363,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: 'transparent',
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
@@ -391,6 +420,15 @@ const styles = StyleSheet.create({
   },
   tabLabelActive: {
     color: '#FFFFFF',
+  },
+  listWrap: {
+    flex: 1,
+    minHeight: 0,
+    overflow: 'hidden',
+  },
+  list: {
+    flex: 1,
+    minHeight: 0,
   },
   listContent: {
     paddingBottom: spacing.md,

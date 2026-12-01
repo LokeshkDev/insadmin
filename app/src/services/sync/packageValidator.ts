@@ -1,7 +1,10 @@
 import RNFS from 'react-native-fs';
 import Realm from 'realm';
 import {verifyChecksum} from '../../utils/checksumUtil';
-import {exportAllContentSnapshot} from '../db/realmQueries';
+import {
+  exportAllContentSnapshot,
+  pruneOrphanSectionImages,
+} from '../db/realmQueries';
 
 export interface PackageValidationResult {
   valid: boolean;
@@ -284,6 +287,7 @@ export function replaceContentFromBundle(
   });
 
   applyContentJSON(contentJSON, realm);
+  pruneOrphanSectionImages();
 }
 
 export async function rollbackContent(
@@ -306,6 +310,7 @@ export async function rollbackContent(
     });
 
     applyContentJSON(snapshot, realm);
+    pruneOrphanSectionImages();
     return {
       success: true,
       version: typeof snapshot.version === 'string' ? snapshot.version : '1.0.0',

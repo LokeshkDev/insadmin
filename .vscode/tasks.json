@@ -22,6 +22,16 @@
       "problemMatcher": "$react-native-metro"
     },
     {
+      "label": "App: Browser Preview (Web)",
+      "type": "shell",
+      "command": "npm run web",
+      "options": {
+        "cwd": "${workspaceFolder}/app"
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
       "label": "App: Run on Android (USB / Emulator)",
       "type": "shell",
       "command": "npx react-native run-android",

@@ -38,7 +38,7 @@ export const useTtsStore = create<TtsState>(set => ({
   audioUnavailableReason: null,
   currentText: '',
   currentInfoPointId: null,
-  speechRate: 0.5,
+  speechRate: 0.45,
   currentSentenceIndex: 0,
   totalSentences: 0,
   isBetweenSentences: false,

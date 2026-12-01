@@ -26,17 +26,9 @@ import {ImageItem, InfoPoint, useContentStore} from '../store/contentStore';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
 import {spacing} from '../theme/spacing';
+import {splitSentences} from '../utils/sentenceSplitter';
 
 type Props = StackScreenProps<AdminStackParamList, 'AdminImages'>;
-
-function splitPreviewSentences(text: string): string[] {
-  const clean = (text || '').replace(/\s+/g, ' ').trim();
-  if (!clean) {
-    return [];
-  }
-  const matches = clean.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g);
-  return matches ? matches.map(s => s.trim()).filter(Boolean) : [clean];
-}
 
 function normalizeImageUri(localPath: string): string {
   if (
@@ -184,7 +176,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
   };
 
   const selectedPoint = infoPoints.find(ip => ip._id === selectedInfoPointId);
-  const selectedPointSentences = splitPreviewSentences(
+    const selectedPointSentences = splitSentences(
     selectedPoint?.ttsText || selectedPoint?.body || '',
   );
 

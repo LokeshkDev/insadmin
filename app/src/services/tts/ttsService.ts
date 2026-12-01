@@ -4,11 +4,11 @@ import Tts from 'react-native-tts';
 import seedVoiceIndex from '../../assets/seed_voice_index.json';
 import {useSettingsStore} from '../../store/settingsStore';
 import {useTtsStore} from '../../store/ttsStore';
+import {splitSentences as splitPlainSentences} from '../../utils/sentenceSplitter';
 import {
   APPROVED_VOICE_PROFILE,
   NARRATION_TIMING,
   OFFLINE_AUDIO_PATHS,
-  VoiceManifestEntry,
   resolvePunctuationPauseMs,
 } from './narrationConfig';
 
@@ -381,18 +381,6 @@ function clearPauseTimer() {
   }
 }
 
-function splitPlainSentences(text: string): string[] {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  if (!clean) {
-    return [];
-  }
-  const matches = clean.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g);
-  if (!matches) {
-    return [clean];
-  }
-  return matches.map(s => s.trim()).filter(s => s.length > 0);
-}
-
 /**
  * Parses inline pause directives like `[pause:2s]`, `[pause:1.5]`, `[pause:500ms]`,
  * or `{{pause:3s}}` placed at specific sentences so the reader pauses at that exact
@@ -647,7 +635,7 @@ function speakCurrentChunk(generation: number) {
   if (shouldUseNeuralIndianVoice(activeLanguage)) {
     const speedRate = Math.max(
       0.6,
-      Math.min(1.6, (store.speechRate || 0.5) * 2.0),
+        Math.min(1.6, (store.speechRate || 0.45) * 2.0),
     );
     const clipSource = findVoiceClipForText(chunk.text);
     if (clipSource && OfflineAudioPlayer) {
@@ -865,7 +853,7 @@ const handleOfflineAudioError = () => {
     if (seedAlt && OfflineAudioPlayer) {
       const speedRate = Math.max(
         0.6,
-        Math.min(1.6, (store.speechRate || 0.5) * 2.0),
+      Math.min(1.6, (store.speechRate || 0.45) * 2.0),
       );
       OfflineAudioPlayer.playSource(seedAlt, speedRate).catch(() => {
         if (useTtsStore.getState().status === 'playing') {
@@ -954,7 +942,7 @@ export const ttsService = {
     }
 
     try {
-      await ttsNative.setDefaultRate(useTtsStore.getState().speechRate || 0.5);
+      await ttsNative.setDefaultRate(useTtsStore.getState().speechRate || 0.45);
       await ttsNative.setDefaultPitch(1.04);
       await applyPreferredVoice('en');
     } catch {
