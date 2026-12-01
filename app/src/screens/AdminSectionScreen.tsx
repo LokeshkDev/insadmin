@@ -111,6 +111,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   const [ipImages, setIpImages] = useState<ImageItem[]>([]);
   const [markerPhraseInput, setMarkerPhraseInput] = useState('');
   const [markerAutoClose, setMarkerAutoClose] = useState(true);
+  const [customPauseInput, setCustomPauseInput] = useState('');
 
   // Existing images picker state
   const [existingImgModalOpen, setExistingImgModalOpen] = useState(false);
@@ -894,7 +895,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
               />
 
               <View style={styles.ttsPreviewRow}>
-                {[1, 2, 3, 5].map(sec => (
+                {['0.25', '0.50', '0.75', '1', '2', '3'].map(sec => (
                   <TouchableOpacity
                     key={sec}
                     style={styles.smallBtn}
@@ -907,6 +908,33 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                     <Text style={styles.smallBtnText}>+ Pause {sec}s</Text>
                   </TouchableOpacity>
                 ))}
+                <TextInput
+                  value={customPauseInput}
+                  onChangeText={setCustomPauseInput}
+                  keyboardType="decimal-pad"
+                  placeholder="sec (0.25..)"
+                  placeholderTextColor={colors.textMuted}
+                  style={[styles.input, {width: 84, paddingVertical: 5}]}
+                />
+                <TouchableOpacity
+                  style={styles.smallBtn}
+                  onPress={() => {
+                    const val = parseFloat(customPauseInput.trim());
+                    if (Number.isNaN(val) || val < 0.05 || val > 30) {
+                      Alert.alert('Invalid Pause', 'Enter seconds between 0.05 and 30.');
+                      return;
+                    }
+                    const fmt = Number.isInteger(val)
+                      ? String(val)
+                      : val.toFixed(2).replace(/0$/, '');
+                    setIpTtsInput(prev => {
+                      const base = prev.trimEnd();
+                      return base ? `${base} [pause:${fmt}s] ` : `[pause:${fmt}s] `;
+                    });
+                    setCustomPauseInput('');
+                  }}>
+                  <Text style={styles.smallBtnText}>+ Custom Pause</Text>
+                </TouchableOpacity>
               </View>
 
               <View style={styles.ttsPreviewRow}>

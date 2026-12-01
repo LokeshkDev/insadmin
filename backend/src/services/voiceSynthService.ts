@@ -76,7 +76,7 @@ export function splitScriptSentences(rawText: string): string[] {
   }
 
   const tagRegex =
-    /(?:\[|\{\{)\s*pause\s*:\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds)?\s*(?:\]|\}\})/gi;
+    /(?:\[|\{\{)\s*pause\s*:\s*((?:\d+(?:\.\d+)?|\.\d+))\s*(ms|s|sec|secs|seconds)?\s*(?:\]|\}\})/gi;
   const result: string[] = [];
   let lastIdx = 0;
   let match: RegExpExecArray | null = null;

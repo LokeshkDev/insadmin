@@ -72,6 +72,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const ttsStatus = useTtsStore(state => state.status);
   const currentChunkText = useTtsStore(state => state.currentChunkText);
   const chunkProgress = useTtsStore(state => state.chunkProgress);
+  const isBetweenSentences = useTtsStore(state => state.isBetweenSentences);
   const currentTtsInfoPointId = useTtsStore(
     state => state.currentInfoPointId,
   );
@@ -451,7 +452,11 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       setViewerAutoOpenedByTts(true);
       autoLinkedImageOpenRef.current = true;
       setViewerVisible(true);
-    } else if (autoLinkedImageOpenRef.current && !autoPopupHoldOpenRef.current) {
+    } else if (
+      !isBetweenSentences &&
+      autoLinkedImageOpenRef.current &&
+      !autoPopupHoldOpenRef.current
+    ) {
       activeAutoTriggerKeyRef.current = '';
       setViewerVisible(false);
       setViewerAutoOpenedByTts(false);
@@ -460,6 +465,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   }, [
     currentChunkText,
     chunkProgress,
+    isBetweenSentences,
     ttsStatus,
     currentTtsInfoPointId,
     selectedInfoPointId,

@@ -451,7 +451,7 @@ function parseScriptToChunks(rawText: string): SpeechChunk[] {
     return [];
   }
 
-  const tagRegex = /(?:\[|\{\{)\s*pause\s*:\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds)?\s*(?:\]|\}\})/gi;
+  const tagRegex = /(?:\[|\{\{)\s*pause\s*:\s*((?:\d+(?:\.\d+)?|\.\d+))\s*(ms|s|sec|secs|seconds)?\s*(?:\]|\}\})/gi;
   const chunks: SpeechChunk[] = [];
   let lastIdx = 0;
   let match: RegExpExecArray | null = null;
