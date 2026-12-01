@@ -71,7 +71,6 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
 
   const ttsStatus = useTtsStore(state => state.status);
   const currentChunkText = useTtsStore(state => state.currentChunkText);
-  const chunkProgress = useTtsStore(state => state.chunkProgress);
   const isBetweenSentences = useTtsStore(state => state.isBetweenSentences);
   const currentTtsInfoPointId = useTtsStore(
     state => state.currentInfoPointId,
@@ -404,96 +403,144 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     [normalizePhrase],
   );
 
-  useEffect(() => {
-    const activeTtsPointId = currentTtsInfoPointId || selectedInfoPointId;
-    if (!activeTtsPointId || ttsStatus === 'idle' || ttsStatus === 'stopped') {
-      activeAutoTriggerKeyRef.current = '';
-      if (autoLinkedImageOpenRef.current && !autoPopupHoldOpenRef.current) {
-        setViewerVisible(false);
-        setViewerAutoOpenedByTts(false);
-        autoLinkedImageOpenRef.current = false;
-      }
-      return;
-    }
-
-    // While paused, keep any visible popup steady so visitor can inspect/zoom or close manually
-    if (ttsStatus === 'paused') {
-      return;
-    }
-
-    const pointImages = imagesByInfoPoint[activeTtsPointId] ?? [];
-    const hasPhraseLinks = pointImages.some(
-      img => img.linkedPhrase && img.linkedPhrase.trim().length > 0,
-    );
-    if (!hasPhraseLinks) {
-      return;
-    }
-
-    const pt = infoPoints.find(ip => ip._id === activeTtsPointId) || null;
-    const activeEntries = pointImages
-      .map(img => ({img, match: getImageActiveMatch(img, currentChunkText, chunkProgress)}))
-      .filter(entry => entry.match.active);
-
-    // When multiple highlighted phrases exist in the same sentence, switch smoothly to the
-    // most recently reached highlight group instead of locking on the first phrase's image.
-    let matchingImages: ImageItem[] = [];
-    if (activeEntries.length > 0) {
-      const latestStart = Math.max(...activeEntries.map(e => e.match.startRatio));
-      matchingImages = activeEntries
-        .filter(e => Math.abs(e.match.startRatio - latestStart) <= 0.015)
-        .map(e => e.img);
-    }
-
-    if (matchingImages.length > 0) {
-      const nextKey = matchingImages.map(m => m._id).join('|');
-      // If user explicitly dismissed this specific phrase popup during this session, keep it closed until touched
-      if (dismissedAutoKeysRef.current.has(nextKey)) {
+  const evaluatePopupForTtsState = useCallback(
+    (
+      status: string,
+      chunkText: string,
+      progress: number,
+      betweenSentences: boolean,
+      ttsPointId: string | null,
+    ) => {
+      const activeTtsPointId = ttsPointId || selectedInfoPointId;
+      if (!activeTtsPointId || status === 'idle' || status === 'stopped') {
+        activeAutoTriggerKeyRef.current = '';
+        if (autoLinkedImageOpenRef.current && !autoPopupHoldOpenRef.current) {
+          setViewerVisible(false);
+          setViewerAutoOpenedByTts(false);
+          autoLinkedImageOpenRef.current = false;
+        }
         return;
       }
+
+      // While paused, keep any visible popup steady so visitor can inspect/zoom or close manually
+      if (status === 'paused') {
+        return;
+      }
+
+      const pointImages = imagesByInfoPoint[activeTtsPointId] ?? [];
+      const hasPhraseLinks = pointImages.some(
+        img => img.linkedPhrase && img.linkedPhrase.trim().length > 0,
+      );
+      if (!hasPhraseLinks) {
+        return;
+      }
+
+      const pt = infoPoints.find(ip => ip._id === activeTtsPointId) || null;
+      const activeEntries = pointImages
+        .map(img => ({
+          img,
+          match: getImageActiveMatch(img, chunkText, progress),
+        }))
+        .filter(entry => entry.match.active);
+
+      // When multiple highlighted phrases exist in the same sentence, switch smoothly to the
+      // most recently reached highlight group instead of locking on the first phrase's image.
+      let matchingImages: ImageItem[] = [];
+      if (activeEntries.length > 0) {
+        const latestStart = Math.max(...activeEntries.map(e => e.match.startRatio));
+        matchingImages = activeEntries
+          .filter(e => Math.abs(e.match.startRatio - latestStart) <= 0.015)
+          .map(e => e.img);
+      }
+
+      if (matchingImages.length > 0) {
+        const nextKey = matchingImages.map(m => m._id).join('|');
+        // If user explicitly dismissed this specific phrase popup during this session, keep it closed until touched
+        if (dismissedAutoKeysRef.current.has(nextKey)) {
+          return;
+        }
+        if (
+          nextKey === activeAutoTriggerKeyRef.current &&
+          autoLinkedImageOpenRef.current
+        ) {
+          return;
+        }
+        activeAutoTriggerKeyRef.current = nextKey;
+        autoPopupHoldOpenRef.current = matchingImages.some(
+          im => im.autoCloseOnEnd === false || im.linkedPhraseEndMode === 'manual',
+        );
+        setViewerImages(matchingImages);
+        setViewerIndex(0);
+        setViewerTitle(buildBreadcrumb(pt));
+        setViewerStationLabel(
+          locations.find(l => l._id === selectedLocationId)?.title ||
+            selectedLocationId,
+        );
+        setViewerOrigin(getStationOriginPoint(selectedLocationId));
+        setViewerAutoOpenedByTts(true);
+        autoLinkedImageOpenRef.current = true;
+        setViewerVisible(true);
+      } else if (autoLinkedImageOpenRef.current && !autoPopupHoldOpenRef.current) {
+        const chunkEndsSentence = /[.!?]["')\]]*$/.test(chunkText.trim());
+        if (!betweenSentences || chunkEndsSentence) {
+          activeAutoTriggerKeyRef.current = '';
+          setViewerVisible(false);
+          setViewerAutoOpenedByTts(false);
+          autoLinkedImageOpenRef.current = false;
+        }
+      }
+    },
+    [
+      buildBreadcrumb,
+      getImageActiveMatch,
+      getStationOriginPoint,
+      imagesByInfoPoint,
+      infoPoints,
+      locations,
+      selectedInfoPointId,
+      selectedLocationId,
+    ],
+  );
+
+  // Evaluate immediately on sentence/status changes AND listen to progress updates via store subscription
+  // (avoids re-rendering MainScreen & ContentPanel 12-25x/sec while audio is playing on Android).
+  useEffect(() => {
+    const s = useTtsStore.getState();
+    evaluatePopupForTtsState(
+      ttsStatus,
+      currentChunkText,
+      s.chunkProgress,
+      isBetweenSentences,
+      currentTtsInfoPointId,
+    );
+  }, [
+    ttsStatus,
+    currentChunkText,
+    isBetweenSentences,
+    currentTtsInfoPointId,
+    evaluatePopupForTtsState,
+  ]);
+
+  useEffect(() => {
+    const unsub = useTtsStore.subscribe((state, prevState) => {
       if (
-        nextKey === activeAutoTriggerKeyRef.current &&
-        autoLinkedImageOpenRef.current
+        state.chunkProgress === prevState.chunkProgress &&
+        state.currentChunkText === prevState.currentChunkText &&
+        state.status === prevState.status &&
+        state.isBetweenSentences === prevState.isBetweenSentences
       ) {
         return;
       }
-      activeAutoTriggerKeyRef.current = nextKey;
-      autoPopupHoldOpenRef.current = matchingImages.some(
-        im => im.autoCloseOnEnd === false || im.linkedPhraseEndMode === 'manual',
+      evaluatePopupForTtsState(
+        state.status,
+        state.currentChunkText,
+        state.chunkProgress,
+        state.isBetweenSentences,
+        state.currentInfoPointId,
       );
-      setViewerImages(matchingImages);
-      setViewerIndex(0);
-      setViewerTitle(buildBreadcrumb(pt));
-      setViewerStationLabel(
-        locations.find(l => l._id === selectedLocationId)?.title || selectedLocationId,
-      );
-      setViewerOrigin(getStationOriginPoint(selectedLocationId));
-      setViewerAutoOpenedByTts(true);
-      autoLinkedImageOpenRef.current = true;
-      setViewerVisible(true);
-    } else if (autoLinkedImageOpenRef.current && !autoPopupHoldOpenRef.current) {
-      const chunkEndsSentence = /[.!?]["')\]]*$/.test(currentChunkText.trim());
-      if (!isBetweenSentences || chunkEndsSentence) {
-        activeAutoTriggerKeyRef.current = '';
-        setViewerVisible(false);
-        setViewerAutoOpenedByTts(false);
-        autoLinkedImageOpenRef.current = false;
-      }
-    }
-  }, [
-    currentChunkText,
-    chunkProgress,
-    isBetweenSentences,
-    ttsStatus,
-    currentTtsInfoPointId,
-    selectedInfoPointId,
-    imagesByInfoPoint,
-    infoPoints,
-    locations,
-    selectedLocationId,
-    getStationOriginPoint,
-    buildBreadcrumb,
-    getImageActiveMatch,
-  ]);
+    });
+    return () => unsub();
+  }, [evaluatePopupForTtsState]);
 
   const handleTTSPlayForPoint = (infoPoint: InfoPoint) => {
     if (
@@ -744,9 +791,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
           isAutoReading={viewerAutoOpenedByTts && (ttsStatus === 'playing' || ttsStatus === 'paused')}
           ttsStatus={ttsStatus}
           onTogglePauseAudio={() => {
-            if (ttsStatus === 'playing') {
+            const liveStatus = useTtsStore.getState().status;
+            if (liveStatus === 'playing') {
               ttsService.pause();
-            } else if (ttsStatus === 'paused') {
+            } else if (liveStatus === 'paused') {
               ttsService.resume();
             }
           }}
@@ -770,17 +818,19 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
         />
       </View>
 
-      <TTSControls
-        onPlay={handleGlobalPlay}
-        onPause={() => ttsService.pause()}
-        onStop={handleStopTTS}
-        onReplay={handleGlobalReplay}
-        onPrev={handlePrevPoint}
-        onNext={handleNextPoint}
-        onHome={handleGoHome}
-        canPrev={canPrev}
-        canNext={canNext}
-      />
+      <View style={styles.controlsBarHost}>
+        <TTSControls
+          onPlay={handleGlobalPlay}
+          onPause={() => ttsService.pause()}
+          onStop={handleStopTTS}
+          onReplay={handleGlobalReplay}
+          onPrev={handlePrevPoint}
+          onNext={handleNextPoint}
+          onHome={handleGoHome}
+          canPrev={canPrev}
+          canNext={canNext}
+        />
+      </View>
     </ScreenBackground>
   );
 };
@@ -818,6 +868,10 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
     overflow: 'hidden',
+  },
+  controlsBarHost: {
+    zIndex: 200,
+    elevation: 200,
   },
 });
 

@@ -10,6 +10,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -95,6 +96,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [slideDir, setSlideDir] = useState<1 | -1>(1);
   const [zoomPct, setZoomPct] = useState(100);
+  const [isClosing, setIsClosing] = useState(false);
   const [mountSize, setMountSize] = useState({w: 600, h: 400});
   const [imgAspect, setImgAspect] = useState<{w: number; h: number} | null>(null);
   const reduceMotion = useReduceMotion();
@@ -199,6 +201,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
     if (!visible) {
       wasVisibleRef.current = false;
       closingRef.current = false;
+      setIsClosing(false);
       if (closeFailsafeRef.current) {
         clearTimeout(closeFailsafeRef.current);
         closeFailsafeRef.current = null;
@@ -216,10 +219,12 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
     // keep the outer backdrop & stage steady so there is zero collapse or blink!
     if (wasVisibleRef.current) {
       closingRef.current = false;
+      setIsClosing(false);
       return;
     }
     wasVisibleRef.current = true;
     closingRef.current = false;
+    setIsClosing(false);
     resetZoom(false);
 
     backdropOpacity.stopAnimation();
@@ -441,6 +446,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
       return;
     }
     closingRef.current = true;
+    setIsClosing(true);
     onDismissStart?.();
 
     const finishClose = () => {
@@ -459,23 +465,23 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
     flightProgress.stopAnimation();
     chromeProgress.stopAnimation();
 
-    closeFailsafeRef.current = setTimeout(finishClose, 210);
+    closeFailsafeRef.current = setTimeout(finishClose, 150);
     Animated.parallel([
       Animated.timing(backdropOpacity, {
         toValue: 0,
-        duration: 160,
+        duration: 110,
         easing: Easing.in(Easing.cubic),
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
       Animated.timing(flightProgress, {
         toValue: 0,
-        duration: 170,
+        duration: 115,
         easing: Easing.in(Easing.cubic),
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
       Animated.timing(chromeProgress, {
         toValue: 0,
-        duration: 140,
+        duration: 95,
         easing: Easing.in(Easing.cubic),
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
@@ -573,6 +579,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
 
   const viewerContent = (
     <Animated.View
+      pointerEvents={isClosing ? 'none' : 'auto'}
       style={[
         useModal ? styles.overlay : styles.inlineOverlay,
         {opacity: backdropOpacity},
@@ -616,11 +623,11 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
                 setMountSize({w: width, h: height});
               }
             }}
-            style={styles.imageMount}
-            {...panResponder.panHandlers}
-            {...(webWheelProp as object)}>
+            style={styles.imageMount}>
             {currentImage ? (
               <Animated.View
+                {...panResponder.panHandlers}
+                {...(webWheelProp as object)}
                 style={[
                   {
                     width: renderedRect.w,
@@ -848,18 +855,10 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
         </Animated.View>
       </Animated.View>
 
-      {/* Floating Top Bar rendered AFTER stage with high elevation so Pause / Stop / Close ALWAYS respond */}
-      <Animated.View
-        pointerEvents="box-none"
-        style={[
-          styles.floatingTopBar,
-          {
-            opacity: chromeOpacity,
-            transform: [{translateY: chromeTranslateY}],
-          },
-        ]}>
+      {/* Floating Top Bar rendered AFTER stage as direct native View with high elevation so Pause / Stop / Close ALWAYS respond on Android */}
+      <View pointerEvents="box-none" style={styles.floatingTopBar}>
         <View style={styles.zoomPill}>
-          <AnimaxxingPressable
+          <TouchableOpacity
             onPress={() =>
               applyZoomImmediate(
                 currentZoomRef.current - 0.35,
@@ -869,23 +868,25 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
               )
             }
             disabled={zoomPct <= 100}
-            style={styles.zoomBtn}
-            reduceMotion={reduceMotion}
+            activeOpacity={0.72}
+            hitSlop={{top: 10, bottom: 10, left: 6, right: 6}}
+            style={[styles.zoomBtn, zoomPct <= 100 && styles.ctrlDisabled]}
             accessibilityRole="button"
             accessibilityLabel="Zoom out image">
             <Text style={styles.zoomBtnText}>−</Text>
-          </AnimaxxingPressable>
+          </TouchableOpacity>
 
-          <AnimaxxingPressable
+          <TouchableOpacity
             onPress={() => resetZoom(true)}
+            activeOpacity={0.72}
+            hitSlop={{top: 10, bottom: 10, left: 4, right: 4}}
             style={styles.zoomPctBtn}
-            reduceMotion={reduceMotion}
             accessibilityRole="button"
             accessibilityLabel="Reset image zoom">
             <Text style={styles.zoomPctText}>{zoomPct}%</Text>
-          </AnimaxxingPressable>
+          </TouchableOpacity>
 
-          <AnimaxxingPressable
+          <TouchableOpacity
             onPress={() =>
               applyZoomImmediate(
                 currentZoomRef.current + 0.35,
@@ -895,19 +896,21 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
               )
             }
             disabled={zoomPct >= 350}
-            style={styles.zoomBtn}
-            reduceMotion={reduceMotion}
+            activeOpacity={0.72}
+            hitSlop={{top: 10, bottom: 10, left: 6, right: 6}}
+            style={[styles.zoomBtn, zoomPct >= 350 && styles.ctrlDisabled]}
             accessibilityRole="button"
             accessibilityLabel="Zoom in image">
             <Text style={styles.zoomBtnText}>+</Text>
-          </AnimaxxingPressable>
+          </TouchableOpacity>
         </View>
 
         {onTogglePauseAudio && (ttsStatus === 'playing' || ttsStatus === 'paused') ? (
-          <AnimaxxingPressable
+          <TouchableOpacity
             onPress={onTogglePauseAudio}
+            activeOpacity={0.75}
+            hitSlop={{top: 10, bottom: 10, left: 6, right: 6}}
             style={styles.pauseAudioBtn}
-            reduceMotion={reduceMotion}
             accessibilityRole="button"
             accessibilityLabel={
               ttsStatus === 'paused' ? 'Resume audio' : 'Pause audio'
@@ -915,29 +918,31 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
             <Text style={styles.pauseAudioText}>
               {ttsStatus === 'paused' ? '▶ RESUME' : '⏸ PAUSE'}
             </Text>
-          </AnimaxxingPressable>
+          </TouchableOpacity>
         ) : null}
 
         {isAutoReading && onStopAudio ? (
-          <AnimaxxingPressable
+          <TouchableOpacity
             onPress={onStopAudio}
+            activeOpacity={0.75}
+            hitSlop={{top: 10, bottom: 10, left: 6, right: 6}}
             style={styles.stopAudioBtn}
-            reduceMotion={reduceMotion}
             accessibilityRole="button"
             accessibilityLabel="Stop audio narration">
             <Text style={styles.stopAudioText}>■ STOP</Text>
-          </AnimaxxingPressable>
+          </TouchableOpacity>
         ) : null}
 
-        <AnimaxxingPressable
+        <TouchableOpacity
           onPress={handleAnimatedClose}
+          activeOpacity={0.75}
+          hitSlop={{top: 12, bottom: 12, left: 8, right: 8}}
           style={styles.closeButton}
           accessibilityRole="button"
-          accessibilityLabel="Close image viewer"
-          reduceMotion={reduceMotion}>
+          accessibilityLabel="Close image viewer">
           <Text style={styles.closeIcon}>CLOSE  ✕</Text>
-        </AnimaxxingPressable>
-      </Animated.View>
+        </TouchableOpacity>
+      </View>
     </Animated.View>
   );
 
@@ -981,11 +986,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: spacing.md,
     right: spacing.lg,
-    zIndex: 60,
-    elevation: 60,
+    zIndex: 120,
+    elevation: 120,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+  },
+  ctrlDisabled: {
+    opacity: 0.4,
   },
   pauseAudioBtn: {
     backgroundColor: 'rgba(217, 119, 6, 0.28)',

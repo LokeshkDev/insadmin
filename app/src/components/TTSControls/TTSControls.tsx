@@ -1,7 +1,6 @@
 import React from 'react';
-import {Animated, StyleSheet, Text} from 'react-native';
+import {Animated, StyleSheet, Text, TouchableOpacity} from 'react-native';
 import {
-  AnimaxxingPressable,
   useReduceMotion,
   useRiseIn,
 } from '../../theme/motion';
@@ -37,31 +36,34 @@ const TTSControls: React.FC<TTSControlsProps> = ({
 
   return (
     <Animated.View style={[styles.container, barEnterStyle]}>
-      <AnimaxxingPressable
+      <TouchableOpacity
         onPress={onPrev}
         disabled={!canPrev}
-        reduceMotion={reduceMotion}
+        activeOpacity={0.76}
+        hitSlop={{top: 6, bottom: 6, left: 6, right: 6}}
         style={[styles.navBtn, !canPrev && styles.navBtnDisabled]}
         accessibilityRole="button"
         accessibilityLabel="Previous topic">
         <Text style={[styles.navBtnText, !canPrev && styles.navBtnTextDisabled]}>
           ← Prev
         </Text>
-      </AnimaxxingPressable>
+      </TouchableOpacity>
 
-      <AnimaxxingPressable
+      <TouchableOpacity
         onPress={onHome}
-        reduceMotion={reduceMotion}
+        activeOpacity={0.76}
+        hitSlop={{top: 6, bottom: 6, left: 6, right: 6}}
         style={styles.homeBtn}
         accessibilityRole="button"
         accessibilityLabel="Return to home screen">
         <Text style={styles.homeBtnText}>⌂ Home</Text>
-      </AnimaxxingPressable>
+      </TouchableOpacity>
 
-      <AnimaxxingPressable
+      <TouchableOpacity
         onPress={onNext}
         disabled={!canNext}
-        reduceMotion={reduceMotion}
+        activeOpacity={0.76}
+        hitSlop={{top: 6, bottom: 6, left: 6, right: 6}}
         style={[
           styles.navBtn,
           styles.navBtnPrimary,
@@ -77,7 +79,7 @@ const TTSControls: React.FC<TTSControlsProps> = ({
           ]}>
           Next →
         </Text>
-      </AnimaxxingPressable>
+      </TouchableOpacity>
     </Animated.View>
   );
 };

@@ -20,6 +20,9 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
   private var pendingPause: Boolean = false
   private var isPrepared: Boolean = false
   private var targetSpeed: Float = 1.0f
+  private var preloadedPlayer: MediaPlayer? = null
+  private var preloadedSource: String? = null
+  private var preloadedPrepared: Boolean = false
   private val mainHandler = Handler(Looper.getMainLooper())
   private var progressRunnable: Runnable? = null
 
@@ -58,12 +61,12 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
           }
         }
         if (nextDelay) {
-          mainHandler.postDelayed(this, 80L)
+          mainHandler.postDelayed(this, 120L)
         }
       }
     }
     progressRunnable = runnable
-    mainHandler.postDelayed(runnable, 80L)
+    mainHandler.postDelayed(runnable, 120L)
   }
 
   private fun emitEvent(eventName: String, params: com.facebook.react.bridge.WritableMap? = null) {
@@ -77,12 +80,7 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  private fun releasePlayerLocked() {
-    stopProgressLoopLocked()
-    isPrepared = false
-    pendingPause = false
-    val player = mediaPlayer
-    mediaPlayer = null
+  private fun safelyReleaseMediaPlayer(player: MediaPlayer?) {
     if (player != null) {
       try {
         if (player.isPlaying) {
@@ -101,6 +99,141 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  private fun configureDataSource(player: MediaPlayer, source: String) {
+    if (source.startsWith("asset://")) {
+      val assetPath = source.removePrefix("asset://")
+      val afd = reactApplicationContext.assets.openFd(assetPath)
+      player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+      afd.close()
+    } else {
+      val cleanPath = if (source.startsWith("file://")) {
+        source.removePrefix("file://")
+      } else {
+        source
+      }
+      player.setDataSource(cleanPath)
+    }
+  }
+
+  private fun releasePreloadedLocked() {
+    val p = preloadedPlayer
+    preloadedPlayer = null
+    preloadedSource = null
+    preloadedPrepared = false
+    safelyReleaseMediaPlayer(p)
+  }
+
+  private fun releaseActivePlayerOnlyLocked() {
+    stopProgressLoopLocked()
+    isPrepared = false
+    pendingPause = false
+    val player = mediaPlayer
+    mediaPlayer = null
+    safelyReleaseMediaPlayer(player)
+  }
+
+  private fun releasePlayerLocked() {
+    releaseActivePlayerOnlyLocked()
+    releasePreloadedLocked()
+  }
+
+  private fun startPreparedPlayerLocked(mp: MediaPlayer, gen: Long) {
+    if (pendingPause || gen != currentGeneration || mediaPlayer !== mp) {
+      return
+    }
+    try {
+      val params = PlaybackParams().setSpeed(targetSpeed)
+      mp.playbackParams = params
+    } catch (_: Exception) {
+    }
+    try {
+      if (!mp.isPlaying) {
+        mp.start()
+      }
+    } catch (_: Exception) {
+    }
+    val rawDuration = try { mp.duration } catch (_: Exception) { 0 }
+    val adjustedDurationMs = if (rawDuration > 0 && targetSpeed > 0f) {
+      (rawDuration / targetSpeed).toInt()
+    } else {
+      0
+    }
+    val startMap = Arguments.createMap().apply {
+      putInt("durationMs", adjustedDurationMs)
+    }
+    emitEvent("offline-audio-start", startMap)
+    startProgressLoopLocked(gen)
+  }
+
+  private fun attachActiveListeners(player: MediaPlayer, gen: Long) {
+    player.setOnCompletionListener { mp ->
+      synchronized(lock) {
+        if (gen == currentGeneration && mediaPlayer === mp) {
+          releaseActivePlayerOnlyLocked()
+          emitEvent("offline-audio-finish")
+        }
+      }
+    }
+
+    player.setOnErrorListener { mp, what, extra ->
+      synchronized(lock) {
+        if (gen == currentGeneration && mediaPlayer === mp) {
+          releaseActivePlayerOnlyLocked()
+          val map = Arguments.createMap().apply {
+            putInt("what", what)
+            putInt("extra", extra)
+          }
+          emitEvent("offline-audio-error", map)
+        }
+      }
+      true
+    }
+  }
+
+  @ReactMethod
+  fun preloadSource(source: String, rate: Double, promise: Promise) {
+    synchronized(lock) {
+      if (source.isBlank()) {
+        promise.resolve(false)
+        return
+      }
+      if (preloadedPlayer != null && preloadedSource == source) {
+        promise.resolve(true)
+        return
+      }
+      releasePreloadedLocked()
+
+      val nextPlayer = MediaPlayer()
+      preloadedPlayer = nextPlayer
+      preloadedSource = source
+      preloadedPrepared = false
+
+      try {
+        configureDataSource(nextPlayer, source)
+        nextPlayer.setOnPreparedListener { mp ->
+          synchronized(lock) {
+            if (preloadedPlayer === mp) {
+              preloadedPrepared = true
+            }
+          }
+        }
+        nextPlayer.setOnErrorListener { mp, _, _ ->
+          synchronized(lock) {
+            if (preloadedPlayer === mp) {
+              releasePreloadedLocked()
+            }
+          }
+          true
+        }
+        nextPlayer.prepareAsync()
+        promise.resolve(true)
+      } catch (_: Exception) {
+        releasePreloadedLocked()
+        promise.resolve(false)
+      }
+    }
+  }
+
   @ReactMethod
   fun playSource(source: String, rate: Double, promise: Promise) {
     synchronized(lock) {
@@ -108,89 +241,62 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
       val gen = currentGeneration
       pendingPause = false
       isPrepared = false
-      releasePlayerLocked()
+      val normalizedSpeed = rate.toFloat().coerceIn(0.6f, 1.6f)
+      targetSpeed = normalizedSpeed
+
+      // Instant handoff if the next clip was pre-prepared in background (<2ms gap)
+      if (preloadedPlayer != null && preloadedSource == source) {
+        val reused = preloadedPlayer!!
+        val alreadyPrepared = preloadedPrepared
+        preloadedPlayer = null
+        preloadedSource = null
+        preloadedPrepared = false
+        releaseActivePlayerOnlyLocked()
+
+        mediaPlayer = reused
+        attachActiveListeners(reused, gen)
+        if (alreadyPrepared) {
+          isPrepared = true
+          startPreparedPlayerLocked(reused, gen)
+          promise.resolve(true)
+          return
+        }
+
+        reused.setOnPreparedListener { mp ->
+          synchronized(lock) {
+            if (gen != currentGeneration || mediaPlayer !== mp) {
+              return@setOnPreparedListener
+            }
+            isPrepared = true
+            startPreparedPlayerLocked(mp, gen)
+          }
+        }
+        promise.resolve(true)
+        return
+      }
+
+      releaseActivePlayerOnlyLocked()
+      releasePreloadedLocked()
 
       val player = MediaPlayer()
       mediaPlayer = player
 
       try {
-        if (source.startsWith("asset://")) {
-          val assetPath = source.removePrefix("asset://")
-          val afd = reactApplicationContext.assets.openFd(assetPath)
-          player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-          afd.close()
-        } else {
-          val cleanPath = if (source.startsWith("file://")) {
-            source.removePrefix("file://")
-          } else {
-            source
-          }
-          player.setDataSource(cleanPath)
-        }
-
-        val normalizedSpeed = rate.toFloat().coerceIn(0.6f, 1.6f)
-        targetSpeed = normalizedSpeed
-
+        configureDataSource(player, source)
         player.setOnPreparedListener { mp ->
           synchronized(lock) {
             if (gen != currentGeneration || mediaPlayer !== mp) {
               return@setOnPreparedListener
             }
             isPrepared = true
-            if (!pendingPause) {
-              try {
-                val params = PlaybackParams().setSpeed(targetSpeed)
-                mp.playbackParams = params
-              } catch (_: Exception) {
-              }
-              try {
-                if (!mp.isPlaying) {
-                  mp.start()
-                }
-              } catch (_: Exception) {
-              }
-              val rawDuration = try { mp.duration } catch (_: Exception) { 0 }
-              val adjustedDurationMs = if (rawDuration > 0 && targetSpeed > 0f) {
-                (rawDuration / targetSpeed).toInt()
-              } else {
-                0
-              }
-              val startMap = Arguments.createMap().apply {
-                putInt("durationMs", adjustedDurationMs)
-              }
-              emitEvent("offline-audio-start", startMap)
-              startProgressLoopLocked(gen)
-            }
+            startPreparedPlayerLocked(mp, gen)
           }
         }
-
-        player.setOnCompletionListener { mp ->
-          synchronized(lock) {
-            if (gen == currentGeneration && mediaPlayer === mp) {
-              releasePlayerLocked()
-              emitEvent("offline-audio-finish")
-            }
-          }
-        }
-
-        player.setOnErrorListener { mp, what, extra ->
-          synchronized(lock) {
-            if (gen == currentGeneration && mediaPlayer === mp) {
-              releasePlayerLocked()
-              val map = Arguments.createMap().apply {
-                putInt("what", what)
-                putInt("extra", extra)
-              }
-              emitEvent("offline-audio-error", map)
-            }
-          }
-          true
-        }
-
+        attachActiveListeners(player, gen)
         player.prepareAsync()
         promise.resolve(true)
       } catch (e: Exception) {
-        releasePlayerLocked()
+        releaseActivePlayerOnlyLocked()
         promise.reject("AUDIO_LOAD_ERROR", e.message, e)
       }
     }

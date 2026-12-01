@@ -79,7 +79,7 @@ const RootNavigator: React.FC = () => {
     setHasAdminToken(false);
   }, []);
 
-  const returnToHomeOnIdle = useCallback(async () => {
+  const returnToEntryOnIdle = useCallback(async () => {
     if (useTtsStore.getState().status === 'playing') {
       return;
     }
@@ -87,7 +87,7 @@ const RootNavigator: React.FC = () => {
       return;
     }
     const currentRoute = rootNavigationRef.getCurrentRoute();
-    if (currentRoute?.name === 'Home' || currentRoute?.name === 'Splash') {
+    if (currentRoute?.name === 'Entry' || currentRoute?.name === 'Splash') {
       return;
     }
 
@@ -100,7 +100,7 @@ const RootNavigator: React.FC = () => {
         routes: [
           {
             name: 'VisitorNavigator',
-            params: {screen: 'Home'},
+            params: {screen: 'Entry'},
           },
         ],
       }),
@@ -115,9 +115,9 @@ const RootNavigator: React.FC = () => {
     const minutes = Math.max(1, idleTimeoutMinutes || 30);
     const timeoutMs = minutes * 60 * 1000;
     idleTimerRef.current = setTimeout(() => {
-      returnToHomeOnIdle();
+      returnToEntryOnIdle();
     }, timeoutMs);
-  }, [idleTimeoutMinutes, returnToHomeOnIdle]);
+  }, [idleTimeoutMinutes, returnToEntryOnIdle]);
 
   useEffect(() => {
     let mounted = true;

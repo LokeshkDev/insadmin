@@ -15,6 +15,7 @@ import LocationMarker from '../LocationMarker/LocationMarker';
 import {Location} from '../../store/contentStore';
 import {useSettingsStore} from '../../store/settingsStore';
 import {colors, getLocationColor} from '../../theme/colors';
+import {USE_NATIVE_DRIVER} from '../../theme/motion';
 import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
 
@@ -63,8 +64,6 @@ const PROPELLER_HUBS: Array<{id: string; cx: number; cy: number; reverse?: boole
   {id: 'eng4', cx: 225.2, cy: 126.2, reverse: true},
 ];
 
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
-
 const BUILTIN_IDS = new Set<string>([
   'nose',
   'cockpit',
@@ -91,7 +90,7 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
   const lastTapRef = useRef<{id: string; time: number}>({id: '', time: 0});
 
   const glowAnim = useRef(new Animated.Value(0.3)).current;
-  const sonarRadius = useRef(new Animated.Value(16)).current;
+  const sonarScale = useRef(new Animated.Value(1)).current;
   const sonarOpacity = useRef(new Animated.Value(0)).current;
   const propSpinAnim = useRef(new Animated.Value(0)).current;
   const eqBar1 = useRef(new Animated.Value(0.3)).current;
@@ -123,18 +122,18 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
       glowAnim.setValue(0.45);
       return;
     }
-    glowAnim.setValue(0.15);
+    glowAnim.setValue(0.2);
     const glowLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(glowAnim, {
-          toValue: 0.65,
+          toValue: 0.72,
           duration: 650,
-          useNativeDriver: false,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
         Animated.timing(glowAnim, {
-          toValue: 0.15,
+          toValue: 0.2,
           duration: 650,
-          useNativeDriver: false,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
       ]),
     );
@@ -153,7 +152,7 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
         toValue: 1,
         duration: 420,
         easing: Easing.linear,
-        useNativeDriver: true,
+        useNativeDriver: USE_NATIVE_DRIVER,
       }),
     );
     spinLoop.start();
@@ -162,24 +161,24 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
 
   useEffect(() => {
     if (!showVoiceoverFx || reduceMotion) {
-      sonarRadius.setValue(16);
+      sonarScale.setValue(1);
       sonarOpacity.setValue(0);
       return;
     }
 
-    sonarRadius.setValue(16);
+    sonarScale.setValue(1);
     sonarOpacity.setValue(0.85);
     const sonarLoop = Animated.loop(
       Animated.parallel([
-        Animated.timing(sonarRadius, {
-          toValue: 48,
+        Animated.timing(sonarScale, {
+          toValue: 2.6,
           duration: 1300,
-          useNativeDriver: false,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
         Animated.timing(sonarOpacity, {
           toValue: 0,
           duration: 1300,
-          useNativeDriver: false,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
       ]),
     );
@@ -190,12 +189,12 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
           Animated.timing(val, {
             toValue: 1,
             duration,
-            useNativeDriver: false,
+            useNativeDriver: USE_NATIVE_DRIVER,
           }),
           Animated.timing(val, {
             toValue: 0.25,
             duration,
-            useNativeDriver: false,
+            useNativeDriver: USE_NATIVE_DRIVER,
           }),
         ]),
       );
@@ -213,7 +212,7 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
       sonarLoop.stop();
       eqLoops.forEach(l => l.stop());
     };
-  }, [showVoiceoverFx, reduceMotion, sonarRadius, sonarOpacity, eqBar1, eqBar2, eqBar3]);
+  }, [showVoiceoverFx, reduceMotion, sonarScale, sonarOpacity, eqBar1, eqBar2, eqBar3]);
 
   const handleSvgLayout = (event: LayoutChangeEvent) => {
     const {width, height} = event.nativeEvent.layout;
@@ -303,10 +302,8 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
                   style={[
                     styles.eqBar,
                     {
-                      height: bar.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [4, 13],
-                      }),
+                      height: 13,
+                      transform: [{scaleY: bar}],
                     },
                   ]}
                 />
@@ -357,23 +354,48 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
               })
             : null}
 
+          {svgSize.width > 0 && svgSize.height > 0 ? (
+            <Animated.View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                width: 48,
+                height: 48,
+                borderRadius: 24,
+                borderWidth: 2.5,
+                borderColor: colors.highlight,
+                backgroundColor: 'rgba(217, 119, 6, 0.2)',
+                left: (selectedRegion.cx / 300) * svgSize.width - 24,
+                top: (selectedRegion.cy / 400) * svgSize.height - 24,
+                opacity: glowAnim,
+              }}
+            />
+          ) : null}
+
+          {showVoiceoverFx && !reduceMotion && svgSize.width > 0 && svgSize.height > 0 ? (
+            <Animated.View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                width: 34,
+                height: 34,
+                borderRadius: 17,
+                borderWidth: 2.5,
+                borderColor: colors.highlight,
+                left: (selectedRegion.cx / 300) * svgSize.width - 17,
+                top: (selectedRegion.cy / 400) * svgSize.height - 17,
+                opacity: sonarOpacity,
+                transform: [{scale: sonarScale}],
+              }}
+            />
+          ) : null}
+
           <Svg
             width="100%"
             height="100%"
             viewBox="0 0 300 400"
             preserveAspectRatio="xMidYMid meet"
             style={StyleSheet.absoluteFill}>
-            {showVoiceoverFx && !reduceMotion ? (
-              <AnimatedCircle
-                cx={selectedRegion.cx}
-                cy={selectedRegion.cy}
-                r={sonarRadius}
-                fill="none"
-                stroke={colors.highlight}
-                strokeWidth={2.5}
-                opacity={sonarOpacity}
-              />
-            ) : null}
 
             {effectiveRegions.map(region => {
               const isSelected = selectedLocation === region.id;
@@ -388,17 +410,6 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
                 <G
                   key={region.id}
                   onPress={() => handleRegionTap(region.id)}>
-                  {isSelected ? (
-                    <AnimatedCircle
-                      cx={region.cx}
-                      cy={region.cy}
-                      r={24}
-                      fill="rgba(217, 119, 6, 0.22)"
-                      stroke={colors.highlight}
-                      strokeWidth={3}
-                      opacity={glowAnim}
-                    />
-                  ) : null}
                   <Circle
                     cx={region.cx}
                     cy={region.cy}
@@ -429,17 +440,6 @@ const AircraftOutline: React.FC<AircraftOutlineProps> = ({
               const shortLabel = loc.title.slice(0, 4).toUpperCase();
               return (
                 <G key={loc._id} onPress={() => handleRegionTap(loc._id)}>
-                  {isSelected ? (
-                    <AnimatedCircle
-                      cx={cx}
-                      cy={cy}
-                      r={24}
-                      fill="rgba(217, 119, 6, 0.22)"
-                      stroke={colors.highlight}
-                      strokeWidth={3}
-                      opacity={glowAnim}
-                    />
-                  ) : null}
                   <Circle
                     cx={cx}
                     cy={cy}

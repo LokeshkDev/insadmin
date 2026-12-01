@@ -64,6 +64,18 @@ export const useSettingsStore = create<SettingsState>()(
     {
       name: 'navy-aircraft-museum-settings',
       storage: createJSONStorage(() => AsyncStorage),
+      version: 2,
+      migrate: (persistedState: unknown, version: number) => {
+        const state = (persistedState as Record<string, unknown>) || {};
+        if (
+          version < 2 &&
+          typeof state.sentencePauseMs === 'number' &&
+          state.sentencePauseMs >= 500
+        ) {
+          state.sentencePauseMs = NARRATION_TIMING.fullStopPauseMs;
+        }
+        return state as unknown as SettingsState;
+      },
     },
   ),
 );

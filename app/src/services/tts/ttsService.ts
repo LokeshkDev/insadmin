@@ -92,6 +92,7 @@ const SYSTEM_LOCALE_MAP: Record<string, string> = {
 
 interface OfflineAudioNativeModule {
   playSource: (source: string, rate: number) => Promise<boolean>;
+  preloadSource?: (source: string, rate: number) => Promise<boolean>;
   pause: () => Promise<boolean>;
   resume: () => Promise<boolean>;
   stop: () => Promise<boolean>;
@@ -437,7 +438,7 @@ function startChunkProgressTicker(gen: number, durationOverrideMs = 0) {
     const elapsed = chunkAccumulatedMs + (chunkResumeTimestamp > 0 ? Date.now() - chunkResumeTimestamp : 0);
     const ratio = totalMs > 0 ? Math.min(1, elapsed / totalMs) : 0;
     store.setChunkProgress(ratio);
-  }, 80);
+  }, 130);
 }
 
 /**
@@ -631,10 +632,25 @@ function speakWithNativeFallback(chunkText: string) {
     return;
   }
   activePlaybackMode = 'native';
+  startChunkProgressTicker(playbackGeneration, chunkEstimatedDurationMs);
   try {
     ttsNative.speak(chunkText);
   } catch {
     useTtsStore.getState().setStatus('stopped');
+  }
+}
+
+function preloadNextOfflineClip(speedRate: number) {
+  if (!OfflineAudioPlayer?.preloadSource) {
+    return;
+  }
+  const nextChunk = chunkQueue[chunkIndex + 1];
+  if (!nextChunk) {
+    return;
+  }
+  const nextClip = findVoiceClipForText(nextChunk.text);
+  if (nextClip) {
+    OfflineAudioPlayer.preloadSource(nextClip, speedRate).catch(() => undefined);
   }
 }
 
@@ -694,27 +710,27 @@ function speakCurrentChunk(generation: number) {
   store.setChunkProgress(0);
   store.setStatus('playing');
   store.setSentenceProgress(chunkIndex + 1, chunkQueue.length, false, 0);
-  startChunkProgressTicker(generation, chunkEstimatedDurationMs);
 
   if (shouldUseNeuralIndianVoice(activeLanguage)) {
     const speedRate = Math.max(
       0.6,
-        Math.min(1.6, (store.speechRate || 0.45) * 2.0),
+      Math.min(1.6, (store.speechRate || 0.45) * 2.0),
     );
     const clipSource = findVoiceClipForText(chunk.text);
     if (clipSource && OfflineAudioPlayer) {
       store.setAudioUnavailableReason(null);
       playOfflineClipOrFallback(clipSource, chunk.text, generation, speedRate);
+      preloadNextOfflineClip(speedRate);
       return;
     }
 
     if (NARRATION_TIMING.offlineOnlyVisitorPlayback) {
-      // Strictly offline during visitor sessions; do not perform network TTS or substitute voice
+      // Strictly offline during visitor sessions; advance immediately without waiting on missing silence
       store.setAudioUnavailableReason(
         `Offline audio clip unavailable for this segment (${APPROVED_VOICE_PROFILE.voiceId} offline bundle).`,
       );
       activePlaybackMode = 'offline_mp3';
-      handleTtsFinish();
+      handleTtsFinish(true);
       return;
     }
 
@@ -734,6 +750,7 @@ function speakCurrentChunk(generation: number) {
             generation,
             speedRate,
           );
+          preloadNextOfflineClip(speedRate);
         } else {
           speakWithNativeFallback(chunk.text);
         }
@@ -779,7 +796,6 @@ const handleOfflineAudioStart = (event?: Record<string, unknown>) => {
     chunkEstimatedDurationMs = durationMs;
   }
   store.setStatus('playing');
-  startChunkProgressTicker(playbackGeneration, chunkEstimatedDurationMs);
 };
 
 const handleOfflineAudioProgress = (event?: Record<string, unknown>) => {
@@ -792,7 +808,7 @@ const handleOfflineAudioProgress = (event?: Record<string, unknown>) => {
   }
 };
 
-const handleTtsFinish = () => {
+const handleTtsFinish = (skipInterSentencePause = false) => {
   nativePaused = false;
   stopChunkProgressTimer(true);
   const store = useTtsStore.getState();
@@ -812,9 +828,10 @@ const handleTtsFinish = () => {
   const defaultPauseMs = currentChunk
     ? resolvePunctuationPauseMs(currentChunk.text, effectiveFullStopMs)
     : effectiveFullStopMs;
-  const pauseMs =
-    currentChunk?.explicitPauseMs !== null &&
-    currentChunk?.explicitPauseMs !== undefined
+  const pauseMs = skipInterSentencePause
+    ? 0
+    : currentChunk?.explicitPauseMs !== null &&
+        currentChunk?.explicitPauseMs !== undefined
       ? currentChunk.explicitPauseMs
       : hasNext
         ? defaultPauseMs
@@ -1139,7 +1156,6 @@ export const ttsService = {
         .then(resumed => {
           if (resumed) {
             useTtsStore.getState().setStatus('playing');
-            startChunkProgressTicker(playbackGeneration);
           } else if (chunkQueue.length > 0 && chunkIndex < chunkQueue.length) {
             playbackGeneration += 1;
             speakCurrentChunk(playbackGeneration);

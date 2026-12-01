@@ -328,10 +328,12 @@ const KioskInfoScreen: React.FC<Props> = () => {
           <Text style={styles.fieldLabel}>Pause Between Sentences (Voiceover)</Text>
           <View style={styles.locationGrid}>
             {[
-              {label: 'No Pause (0s)', ms: 0},
-              {label: '1 Second', ms: 1000},
-              {label: '2 Seconds', ms: 2000},
-              {label: '3 Seconds', ms: 3000},
+              {label: 'Instant (0s)', ms: 0},
+              {label: 'Natural (0.03s)', ms: 30},
+              {label: '0.25s', ms: 250},
+              {label: '0.5s', ms: 500},
+              {label: '1s', ms: 1000},
+              {label: '2s', ms: 2000},
             ].map(opt => {
               const active = sentencePauseMs === opt.ms;
               return (
@@ -435,9 +437,13 @@ const KioskInfoScreen: React.FC<Props> = () => {
             ) : null}
           </View>
 
-          <Text style={styles.fieldLabel}>Idle Auto-Return to Navy Rajali Home</Text>
+          <Text style={styles.fieldLabel}>
+            Idle Auto-Return Screen (Before Homepage)
+          </Text>
           <View style={styles.locationGrid}>
             {[
+              {label: '1 Min', mins: 1},
+              {label: '2 Mins', mins: 2},
               {label: '5 Mins', mins: 5},
               {label: '15 Mins', mins: 15},
               {label: '30 Mins', mins: 30},
