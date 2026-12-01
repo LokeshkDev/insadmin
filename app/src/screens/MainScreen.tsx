@@ -132,6 +132,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
 
   const loadContentForLocation = useCallback(
     (locId: string, lang: string, preferredSectionId?: string) => {
+      const freshLocations = contentService.getAllLocations(lang);
+      if (freshLocations.length > 0) {
+        setLocations(freshLocations);
+      }
       const loaded = contentService.loadLocationContent(locId, lang);
       setSections(loaded.sections);
       setInfoPoints(loaded.infoPoints);
@@ -155,6 +159,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     [
       setImagesByInfoPoint,
       setInfoPoints,
+      setLocations,
       setSections,
       setSelectedInfoPoint,
       setSelectedSection,

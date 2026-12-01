@@ -333,6 +333,38 @@
       pointer-events: none;
       border-radius: 4px;
     }
+    .hl-num-tag {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      background: #0b1f3a;
+      color: #fbbf24;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 1px 5px;
+      border-radius: 3px;
+      line-height: 1.2;
+    }
+    .hl-marks-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .hl-mark-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+    }
+    .hl-mark-item input {
+      flex: 1;
+      padding: 6px 8px;
+      font-size: 12px;
+    }
     .modal-header {
       background: #f8fafd;
       border-bottom: 1px solid var(--border);
@@ -586,6 +618,8 @@
       <div class="modal-body">
         <label>Section Title</label>
         <input id="secTitleInput" placeholder="e.g. Flight Controls" />
+        <label>Section Description (optional — shown at top of section page)</label>
+        <textarea id="secDescInput" placeholder="Short summary shown at top of section page..."></textarea>
         <label>Display Order</label>
         <input id="secOrderInput" type="number" min="1" value="1" />
         <label>Section Card Image (shown on Homepage Section Card)</label>
@@ -722,22 +756,24 @@
 
           <div id="ipInlineMarkerCard" class="ip-panel-box hidden" style="border-color:var(--accent)">
             <div class="row" style="margin-bottom:6px">
-              <strong style="color:var(--accent);font-size:14px">3. Mark Exact Part Inside Image</strong>
-              <button type="button" class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="clearInlineHighlight()">Clear Box</button>
+              <strong style="color:var(--accent);font-size:14px">3. Mark Exact Parts Inside Image (<span id="ipInlineMarksCount">0</span>)</strong>
+              <button type="button" class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="clearInlineHighlight()">Clear All</button>
             </div>
-            <p class="muted" style="margin:0 0 8px">Click or drag a rectangle directly on the photo below — an arrow &amp; highlight will show in the app popup.</p>
+            <p class="muted" style="margin:0 0 8px">Drag on the photo to add one or multiple highlight boxes &amp; arrows. Remove any mark individually below.</p>
+            <label style="margin-top:0;margin-bottom:6px">Next Mark Label (optional — applied to next box you draw)</label>
+            <input id="ipInlineHlLabel" placeholder="e.g. Low-Pressure Booster Pump" style="margin-bottom:8px" />
             <div style="text-align:center;margin-bottom:8px">
               <div id="ipInlineHlStage" class="hl-stage">
                 <img id="ipInlineHlImg" src="" alt="Mark highlight region" style="max-height:240px" />
+                <div id="ipInlineBoxesLayer" style="position:absolute;inset:0;pointer-events:none"></div>
                 <div id="ipInlineHlBox" class="hl-box hidden"></div>
                 <svg id="ipInlineHlArrow" class="hidden" viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg>
               </div>
             </div>
-            <label style="margin-top:4px">Part Label (shown beside arrow, optional)</label>
-            <input id="ipInlineHlLabel" placeholder="e.g. Low-Pressure Booster Pump" />
+            <div id="ipInlineMarksList" class="hl-marks-list"></div>
             <div class="row" style="margin-top:10px;justify-content:space-between">
               <button type="button" class="btn btn-red" onclick="deleteInlineEditingImage()">Remove Image</button>
-              <button type="button" class="btn btn-green" onclick="saveInlineImageHighlightAndTrigger()">✓ Save Trigger &amp; Photo Mark</button>
+              <button type="button" class="btn btn-green" onclick="saveInlineImageHighlightAndTrigger()">✓ Save Trigger &amp; Photo Marks</button>
             </div>
           </div>
         </div>
@@ -764,19 +800,21 @@
 
         <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
           <div class="row">
-            <label style="margin:0;color:var(--accent)">Mark &amp; Highlight Exact Part on Image (Click or drag box)</label>
-            <button type="button" class="btn btn-ghost" onclick="clearModalHighlight()">Clear Highlight</button>
+            <label style="margin:0;color:var(--accent)">Mark &amp; Highlight Exact Parts on Image (<span id="captionMarksCount">0</span> marks — click or drag to add)</label>
+            <button type="button" class="btn btn-ghost" onclick="clearModalHighlight()">Clear All</button>
           </div>
+          <label style="margin-top:8px">Next Mark Label (optional, applied to next box you draw)</label>
+          <input id="captionHighlightLabelInput" placeholder="Optional label (e.g. Fuel Booster Pump)" />
           <div style="margin-top:8px;text-align:center">
             <div id="imgHighlightStage" class="hl-stage">
               <img id="captionHighlightImg" src="" alt="Preview" />
+              <div id="captionBoxesLayer" style="position:absolute;inset:0;pointer-events:none"></div>
               <div id="captionHighlightBox" class="hl-box hidden"></div>
               <svg id="captionHighlightArrow" class="hidden" viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg>
             </div>
             <input id="directSecImageInput" type="file" accept="image/*" class="hidden" onchange="handleDirectSectionImageUpload()" />
           </div>
-          <label>Highlight Part Label (optional, e.g. "Fuel Booster Pump")</label>
-          <input id="captionHighlightLabelInput" placeholder="Optional label shown beside highlighted box" />
+          <div id="captionMarksList" class="hl-marks-list"></div>
         </div>
       </div>
       <div class="modal-footer">
@@ -928,9 +966,9 @@
     let activeMarkerSentence = null;
     let pendingWordSelection = { phrase: '', charStart: null, charEnd: null };
     let activeInlineEditImageId = null;
-    let ipInlineHlState = { x: null, y: null, w: null, h: null };
+    let ipInlineMarks = [];
     let editingImageId = null;
-    let hlState = { x: null, y: null, w: null, h: null };
+    let modalMarks = [];
     let hlDragging = false;
     let hlStartPt = null;
     let pendingConfirmAction = null;
@@ -1338,9 +1376,12 @@
         const secThumbHtml = sec.coverImage && sec.coverImage.filename
           ? `<img src="${apiBase}/uploads/${encodeURIComponent(sec.coverImage.filename)}" alt="" style="width:56px;height:38px;object-fit:cover;border-radius:6px;border:1px solid var(--border);vertical-align:middle;margin-right:10px" />`
           : '';
+        const secDescHtml = sec.description
+          ? `<div class="muted" style="margin-top:4px;font-size:12px">${sec.description}</div>`
+          : '';
         box.innerHTML = `
           <div class="row">
-            <div style="display:flex;align-items:center">${secThumbHtml}<strong>${sec.displayOrder}. ${sec.title}</strong></div>
+            <div style="display:flex;align-items:center">${secThumbHtml}<div><strong>${sec.displayOrder}. ${sec.title}</strong>${secDescHtml}</div></div>
             <div class="row">
               <button class="btn btn-ghost" onclick="openSectionModal('${sec._id}')">Edit</button>
               <button class="btn btn-ghost" onclick="triggerDirectSectionUpload('${sec._id}')">📷 Upload Image</button>
@@ -1435,6 +1476,7 @@
       const existing = secId ? sectionsCache.find(s => s._id === secId) : null;
       document.getElementById('sectionModalTitle').textContent = existing ? 'Edit Section' : 'Add Section';
       document.getElementById('secTitleInput').value = existing ? existing.title : '';
+      document.getElementById('secDescInput').value = existing ? (existing.description || '') : '';
       document.getElementById('secOrderInput').value = existing ? existing.displayOrder : (sectionsCache.length + 1);
       document.getElementById('secImageInput').value = '';
       const prevEl = document.getElementById('secCoverPreview');
@@ -1453,6 +1495,7 @@
 
     async function submitSectionModal() {
       const title = document.getElementById('secTitleInput').value.trim();
+      const description = document.getElementById('secDescInput').value.trim();
       const displayOrder = parseInt(document.getElementById('secOrderInput').value, 10) || 1;
       const secFile = document.getElementById('secImageInput').files?.[0];
       if (!title) { notice('Section title is required.', false); return; }
@@ -1462,13 +1505,13 @@
           savedSection = await api('/api/sections/' + editingSectionId, {
             method: 'PUT',
             headers: headers(),
-            body: JSON.stringify({ title, displayOrder })
+            body: JSON.stringify({ title, description, displayOrder })
           });
         } else {
           savedSection = await api('/api/sections', {
             method: 'POST',
             headers: headers(),
-            body: JSON.stringify({ locationId: selectedLocationId, title, displayOrder })
+            body: JSON.stringify({ locationId: selectedLocationId, title, description, displayOrder })
           });
         }
         const secId = savedSection?._id || editingSectionId;
@@ -1522,7 +1565,7 @@
       editingIpId = ipId;
       activeMarkerSentence = null;
       activeInlineEditImageId = null;
-      ipInlineHlState = { x: null, y: null, w: null, h: null };
+      ipInlineMarks = [];
       pendingWordSelection = { phrase: '', charStart: null, charEnd: null };
       ipModalImagesCache = [];
       const points = pointsCacheBySection[sectionId] || [];
@@ -1724,7 +1767,8 @@
         const trigText = img.linkedPhrase
           ? `"${img.linkedPhrase.slice(0, 26)}${img.linkedPhrase.length > 26 ? '…' : ''}"`
           : 'No text highlighted yet';
-        const spotBadge = typeof img.highlightX === 'number' && typeof img.highlightW === 'number' ? ' · ✦ Spot Marked' : '';
+        const mCount = normalizeMarksFromImg(img).length;
+        const spotBadge = mCount > 0 ? ` · ✦ ${mCount} Mark${mCount > 1 ? 's' : ''}` : '';
         card.innerHTML = `
           <img src="${apiBase}/uploads/${encodeURIComponent(img.filename)}" alt="${(img.caption || '').replace(/"/g, '&quot;')}" />
           <div style="font-size:11px;margin-top:4px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${img.caption || 'Exhibit Photo'}</div>
@@ -1736,6 +1780,19 @@
       });
     }
 
+    function normalizeMarksFromImg(img) {
+      if (!img) return [];
+      if (Array.isArray(img.highlightMarks) && img.highlightMarks.length > 0) {
+        return img.highlightMarks
+          .filter(m => typeof m.x === 'number' && typeof m.w === 'number' && m.w > 0 && m.h > 0)
+          .map(m => ({ x: m.x, y: m.y, w: m.w, h: m.h, label: m.label || '' }));
+      }
+      if (typeof img.highlightX === 'number' && typeof img.highlightW === 'number' && img.highlightW > 0 && img.highlightH > 0) {
+        return [{ x: img.highlightX, y: img.highlightY ?? 0.35, w: img.highlightW, h: img.highlightH, label: img.highlightLabel || '' }];
+      }
+      return [];
+    }
+
     function openInlineMarkerForImage(imageId) {
       const img = ipModalImagesCache.find(im => im._id === imageId);
       if (!img) return;
@@ -1745,26 +1802,35 @@
       if (mc) mc.checked = img.autoCloseOnEnd === false || img.linkedPhraseEndMode === 'manual';
 
       document.getElementById('ipInlineHlImg').src = `${apiBase}/uploads/${encodeURIComponent(img.filename)}`;
-      document.getElementById('ipInlineHlLabel').value = img.highlightLabel || '';
+      document.getElementById('ipInlineHlLabel').value = '';
       document.getElementById('ipQuickImgCaption').value = img.caption || '';
-      ipInlineHlState = (typeof img.highlightX === 'number' && typeof img.highlightW === 'number')
-        ? { x: img.highlightX, y: img.highlightY, w: img.highlightW, h: img.highlightH }
-        : { x: null, y: null, w: null, h: null };
-      renderHighlightOverlay('ipInlineHlBox', 'ipInlineHlArrow', 'inlineArrowHead', ipInlineHlState);
+      ipInlineMarks = normalizeMarksFromImg(img);
+      renderInlineMarksUI();
       document.getElementById('ipInlineMarkerCard').classList.remove('hidden');
       renderIpMarkerImages();
     }
 
     function clearInlineHighlight() {
-      ipInlineHlState = { x: null, y: null, w: null, h: null };
-      renderHighlightOverlay('ipInlineHlBox', 'ipInlineHlArrow', 'inlineArrowHead', ipInlineHlState);
+      ipInlineMarks = [];
+      renderInlineMarksUI();
+    }
+
+    function removeInlineMark(idx) {
+      ipInlineMarks.splice(idx, 1);
+      renderInlineMarksUI();
+    }
+
+    function updateInlineMarkLabel(idx, val) {
+      if (ipInlineMarks[idx]) {
+        ipInlineMarks[idx].label = val;
+      }
     }
 
     async function saveInlineImageHighlightAndTrigger() {
       if (!activeInlineEditImageId || !editingIpId) return;
       const trig = readActiveTriggerPayload();
       const cap = document.getElementById('ipQuickImgCaption').value.trim();
-      const hlLabel = document.getElementById('ipInlineHlLabel').value.trim();
+      const firstMark = ipInlineMarks[0] || null;
       try {
         await api('/api/images/' + activeInlineEditImageId, {
           method: 'PUT',
@@ -1778,18 +1844,19 @@
             linkedCharStart: trig.linkedCharStart,
             linkedCharEnd: trig.linkedCharEnd,
             autoCloseOnEnd: trig.autoCloseOnEnd,
-            highlightX: ipInlineHlState.x,
-            highlightY: ipInlineHlState.y,
-            highlightW: ipInlineHlState.w,
-            highlightH: ipInlineHlState.h,
-            highlightLabel: hlLabel,
+            highlightMarks: ipInlineMarks,
+            highlightX: firstMark ? firstMark.x : null,
+            highlightY: firstMark ? firstMark.y : null,
+            highlightW: firstMark ? firstMark.w : null,
+            highlightH: firstMark ? firstMark.h : null,
+            highlightLabel: firstMark ? (firstMark.label || '') : '',
           })
         });
         ipModalImagesCache = await api('/api/images/info-point/' + editingIpId);
         renderIpWordDocumentState();
         renderIpMarkerImages();
         openInlineMarkerForImage(activeInlineEditImageId);
-        notice('Saved trigger text and in-photo highlight mark!');
+        notice('Saved trigger text and ' + ipInlineMarks.length + ' photo mark(s)!');
       } catch (e) { notice(e.message, false); }
     }
 
@@ -2113,8 +2180,9 @@
             ? `Text: "${img.linkedPhrase.slice(0, 36)}${img.linkedPhrase.length > 36 ? '…' : ''}"`
             : '';
         const closeTag = img.autoCloseOnEnd === false ? ' · Manual close' : '';
-        const hlTag = (typeof img.highlightX === 'number' && typeof img.highlightW === 'number')
-          ? `<div style="margin-bottom:6px;font-size:11px;color:var(--accent);font-weight:700">🎯 Highlighted Part${img.highlightLabel ? ': ' + img.highlightLabel : ''}</div>`
+        const hlCount = normalizeMarksFromImg(img).length;
+        const hlTag = hlCount > 0
+          ? `<div style="margin-bottom:6px;font-size:11px;color:var(--accent);font-weight:700">🎯 ${hlCount} Marked Part${hlCount > 1 ? 's' : ''}${img.highlightLabel ? ': ' + img.highlightLabel : ''}</div>`
           : '';
         const linkBadge = linkRange
           ? `<div style="margin-bottom:4px;font-size:11px;color:var(--amber);font-weight:700">⏱ Show during ${linkRange}${closeTag}</div>`
@@ -2217,61 +2285,128 @@
       } catch (e) { notice(e.message, false); }
     }
 
-    function renderHighlightOverlay(boxId, arrowSvgId, markerId, state) {
-      const box = document.getElementById(boxId);
+    function renderMultiMarksOverlay(boxesLayerId, arrowSvgId, markerId, marks, draftBoxId, draftState) {
+      const layer = document.getElementById(boxesLayerId);
       const arrowSvg = document.getElementById(arrowSvgId);
-      if (!box) return;
-      if (!state || state.x === null || state.y === null || !state.w || !state.h) {
-        box.classList.add('hidden');
-        if (arrowSvg) {
-          arrowSvg.classList.add('hidden');
-          arrowSvg.innerHTML = '';
+      const draftBox = draftBoxId ? document.getElementById(draftBoxId) : null;
+
+      if (draftBox) {
+        if (draftState && draftState.x !== null && draftState.y !== null && draftState.w > 0 && draftState.h > 0) {
+          draftBox.classList.remove('hidden');
+          draftBox.style.left = (draftState.x * 100).toFixed(2) + '%';
+          draftBox.style.top = (draftState.y * 100).toFixed(2) + '%';
+          draftBox.style.width = (draftState.w * 100).toFixed(2) + '%';
+          draftBox.style.height = (draftState.h * 100).toFixed(2) + '%';
+        } else {
+          draftBox.classList.add('hidden');
         }
-        return;
       }
-      box.classList.remove('hidden');
-      box.style.left = (state.x * 100).toFixed(2) + '%';
-      box.style.top = (state.y * 100).toFixed(2) + '%';
-      box.style.width = (state.w * 100).toFixed(2) + '%';
-      box.style.height = (state.h * 100).toFixed(2) + '%';
+
+      if (layer) {
+        layer.innerHTML = '';
+        marks.forEach((m, idx) => {
+          const box = document.createElement('div');
+          box.className = 'hl-box';
+          box.style.left = (m.x * 100).toFixed(2) + '%';
+          box.style.top = (m.y * 100).toFixed(2) + '%';
+          box.style.width = (m.w * 100).toFixed(2) + '%';
+          box.style.height = (m.h * 100).toFixed(2) + '%';
+          const num = document.createElement('span');
+          num.className = 'hl-num-tag';
+          num.textContent = '#' + (idx + 1) + (m.label ? ' ' + m.label : '');
+          box.appendChild(num);
+          layer.appendChild(box);
+        });
+      }
 
       if (arrowSvg) {
-        arrowSvg.classList.remove('hidden');
-        const cx = (state.x + state.w / 2) * 100;
-        const cy = (state.y + state.h / 2) * 100;
-        const fromBelow = state.y < 0.24;
-        const tipY = fromBelow ? Math.min(96, (state.y + state.h) * 100 + 1) : Math.max(4, state.y * 100 - 1);
-        const tailY = fromBelow ? Math.min(98, tipY + 18) : Math.max(2, tipY - 18);
-        const tailX = cx < 50 ? Math.min(94, cx + 8) : Math.max(6, cx - 8);
-        arrowSvg.innerHTML = `
-          <defs>
-            <marker id="${markerId}" markerWidth="6" markerHeight="6" refX="4" refY="3" orient="auto">
-              <polygon points="0 0, 6 3, 0 6" fill="#f59e0b" stroke="#0b1f3a" stroke-width="0.6" />
-            </marker>
-          </defs>
-          <line x1="${tailX.toFixed(1)}" y1="${tailY.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${tipY.toFixed(1)}"
-            stroke="#0b1f3a" stroke-width="3.2" stroke-linecap="round" />
-          <line x1="${tailX.toFixed(1)}" y1="${tailY.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${tipY.toFixed(1)}"
-            stroke="#f59e0b" stroke-width="2" stroke-linecap="round" marker-end="url(#${markerId})" />
-          <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2" fill="#f59e0b" stroke="#0b1f3a" stroke-width="0.8" />
-        `;
+        if (!marks || marks.length === 0) {
+          arrowSvg.classList.add('hidden');
+          arrowSvg.innerHTML = '';
+        } else {
+          arrowSvg.classList.remove('hidden');
+          let linesSvg = `
+            <defs>
+              <marker id="${markerId}" markerWidth="6" markerHeight="6" refX="4" refY="3" orient="auto">
+                <polygon points="0 0, 6 3, 0 6" fill="#f59e0b" stroke="#0b1f3a" stroke-width="0.6" />
+              </marker>
+            </defs>
+          `;
+          marks.forEach((m) => {
+            const cx = (m.x + m.w / 2) * 100;
+            const cy = (m.y + m.h / 2) * 100;
+            const fromBelow = m.y < 0.24;
+            const tipY = fromBelow ? Math.min(96, (m.y + m.h) * 100 + 1) : Math.max(4, m.y * 100 - 1);
+            const tailY = fromBelow ? Math.min(98, tipY + 18) : Math.max(2, tipY - 18);
+            const tailX = cx < 50 ? Math.min(94, cx + 8) : Math.max(6, cx - 8);
+            linesSvg += `
+              <line x1="${tailX.toFixed(1)}" y1="${tailY.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${tipY.toFixed(1)}"
+                stroke="#0b1f3a" stroke-width="3.2" stroke-linecap="round" />
+              <line x1="${tailX.toFixed(1)}" y1="${tailY.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${tipY.toFixed(1)}"
+                stroke="#f59e0b" stroke-width="2" stroke-linecap="round" marker-end="url(#${markerId})" />
+              <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2" fill="#f59e0b" stroke="#0b1f3a" stroke-width="0.8" />
+            `;
+          });
+          arrowSvg.innerHTML = linesSvg;
+        }
       }
     }
 
-    function renderModalHighlightBox() {
-      renderHighlightOverlay('captionHighlightBox', 'captionHighlightArrow', 'adminArrowHead', hlState);
+    function renderMarksListUI(listId, countId, marks, onUpdateFnName, onRemoveFnName) {
+      const countEl = document.getElementById(countId);
+      if (countEl) countEl.textContent = String(marks.length);
+      const wrap = document.getElementById(listId);
+      if (!wrap) return;
+      wrap.innerHTML = '';
+      if (marks.length === 0) {
+        wrap.innerHTML = '<div class="muted" style="font-size:12px">No marks yet. Click or drag on the photo to place a box &amp; arrow.</div>';
+        return;
+      }
+      marks.forEach((m, idx) => {
+        const row = document.createElement('div');
+        row.className = 'hl-mark-item';
+        const safeLabel = (m.label || '').replace(/"/g, '&quot;');
+        row.innerHTML = `
+          <strong style="color:var(--amber);font-size:12px;min-width:26px">#${idx + 1}</strong>
+          <input value="${safeLabel}" placeholder="Optional part label..." oninput="${onUpdateFnName}(${idx}, this.value)" />
+          <button type="button" class="btn btn-red" style="padding:5px 10px;font-size:12px" onclick="${onRemoveFnName}(${idx})">✕ Remove</button>
+        `;
+        wrap.appendChild(row);
+      });
+    }
+
+    function renderInlineMarksUI(draftState = null) {
+      renderMultiMarksOverlay('ipInlineBoxesLayer', 'ipInlineHlArrow', 'inlineArrowHead', ipInlineMarks, 'ipInlineHlBox', draftState);
+      renderMarksListUI('ipInlineMarksList', 'ipInlineMarksCount', ipInlineMarks, 'updateInlineMarkLabel', 'removeInlineMark');
+    }
+
+    function renderModalHighlightBox(draftState = null) {
+      renderMultiMarksOverlay('captionBoxesLayer', 'captionHighlightArrow', 'adminArrowHead', modalMarks, 'captionHighlightBox', draftState);
+      renderMarksListUI('captionMarksList', 'captionMarksCount', modalMarks, 'updateModalMarkLabel', 'removeModalMark');
     }
 
     function clearModalHighlight() {
-      hlState = { x: null, y: null, w: null, h: null };
+      modalMarks = [];
       renderModalHighlightBox();
     }
 
-    function bindStageDrag(stageId, getState, setState, renderFn) {
+    function removeModalMark(idx) {
+      modalMarks.splice(idx, 1);
+      renderModalHighlightBox();
+    }
+
+    function updateModalMarkLabel(idx, val) {
+      if (modalMarks[idx]) {
+        modalMarks[idx].label = val;
+      }
+    }
+
+    function bindStageDrag(stageId, labelInputId, onAppendMark, onPreviewDraft) {
       const stage = document.getElementById(stageId);
       if (!stage) return;
       let dragging = false;
       let startPt = null;
+      let draftBox = null;
       const toFrac = (ev) => {
         const rect = stage.getBoundingClientRect();
         if (!rect.width || !rect.height) return { x: 0.5, y: 0.5 };
@@ -2283,6 +2418,7 @@
       stage.addEventListener('mousedown', (ev) => {
         dragging = true;
         startPt = toFrac(ev);
+        draftBox = null;
       });
       window.addEventListener('mousemove', (ev) => {
         if (!dragging || !startPt) return;
@@ -2291,8 +2427,8 @@
         const y = Math.min(startPt.y, cur.y);
         const w = Math.max(0.05, Math.abs(cur.x - startPt.x));
         const h = Math.max(0.05, Math.abs(cur.y - startPt.y));
-        setState({ x, y, w: Math.min(1 - x, w), h: Math.min(1 - y, h) });
-        renderFn();
+        draftBox = { x, y, w: Math.min(1 - x, w), h: Math.min(1 - y, h) };
+        onPreviewDraft(draftBox);
       });
       window.addEventListener('mouseup', (ev) => {
         if (!dragging || !startPt) return;
@@ -2300,27 +2436,40 @@
         const cur = toFrac(ev);
         const dx = Math.abs(cur.x - startPt.x);
         const dy = Math.abs(cur.y - startPt.y);
+        let finalBox = draftBox;
         if (dx < 0.025 && dy < 0.025) {
           const w = 0.22;
           const h = 0.22;
-          setState({
+          finalBox = {
             x: Math.max(0, Math.min(1 - w, cur.x - w / 2)),
             y: Math.max(0, Math.min(1 - h, cur.y - h / 2)),
             w,
             h,
-          });
-          renderFn();
+          };
         }
         startPt = null;
+        draftBox = null;
+        onPreviewDraft(null);
+        if (finalBox) {
+          const labelEl = labelInputId ? document.getElementById(labelInputId) : null;
+          const label = labelEl ? labelEl.value.trim() : '';
+          if (labelEl) labelEl.value = '';
+          onAppendMark({ ...finalBox, label });
+        }
       });
     }
 
-    bindStageDrag('imgHighlightStage', () => hlState, (s) => { hlState = s; }, renderModalHighlightBox);
+    bindStageDrag(
+      'imgHighlightStage',
+      'captionHighlightLabelInput',
+      (mark) => { modalMarks.push(mark); renderModalHighlightBox(); },
+      (draft) => renderModalHighlightBox(draft)
+    );
     bindStageDrag(
       'ipInlineHlStage',
-      () => ipInlineHlState,
-      (s) => { ipInlineHlState = s; },
-      () => renderHighlightOverlay('ipInlineHlBox', 'ipInlineHlArrow', 'inlineArrowHead', ipInlineHlState)
+      'ipInlineHlLabel',
+      (mark) => { ipInlineMarks.push(mark); renderInlineMarksUI(); },
+      (draft) => renderInlineMarksUI(draft)
     );
 
     function openCaptionModal(id) {
@@ -2330,10 +2479,8 @@
       document.getElementById('captionPhraseInput').value = img ? (img.linkedPhrase || '') : '';
       document.getElementById('captionAutoCloseCheck').checked = img ? img.autoCloseOnEnd !== false : true;
       document.getElementById('captionHighlightImg').src = img ? `${apiBase}/uploads/${encodeURIComponent(img.filename)}` : '';
-      document.getElementById('captionHighlightLabelInput').value = img?.highlightLabel || '';
-      hlState = (img && typeof img.highlightX === 'number' && typeof img.highlightW === 'number')
-        ? { x: img.highlightX, y: img.highlightY, w: img.highlightW, h: img.highlightH }
-        : { x: null, y: null, w: null, h: null };
+      document.getElementById('captionHighlightLabelInput').value = '';
+      modalMarks = normalizeMarksFromImg(img);
       renderModalHighlightBox();
       openModal('captionModal');
     }
@@ -2342,7 +2489,7 @@
       const caption = document.getElementById('captionEditInput').value.trim();
       const linkedPhrase = document.getElementById('captionPhraseInput').value.trim();
       const autoCloseOnEnd = document.getElementById('captionAutoCloseCheck').checked;
-      const highlightLabel = document.getElementById('captionHighlightLabelInput').value.trim();
+      const firstMark = modalMarks[0] || null;
       try {
         await api('/api/images/' + editingImageId, {
           method: 'PUT',
@@ -2354,15 +2501,16 @@
             linkedEndSentenceIndex: null,
             linkedPhraseEndMode: autoCloseOnEnd ? 'sentence' : 'manual',
             autoCloseOnEnd,
-            highlightX: hlState.x,
-            highlightY: hlState.y,
-            highlightW: hlState.w,
-            highlightH: hlState.h,
-            highlightLabel
+            highlightMarks: modalMarks,
+            highlightX: firstMark ? firstMark.x : null,
+            highlightY: firstMark ? firstMark.y : null,
+            highlightW: firstMark ? firstMark.w : null,
+            highlightH: firstMark ? firstMark.h : null,
+            highlightLabel: firstMark ? (firstMark.label || '') : ''
           })
         });
         closeModal('captionModal');
-        notice('Image details & highlight updated.');
+        notice('Image details & ' + modalMarks.length + ' highlight mark(s) updated.');
         await loadImagesForSelected();
       } catch (e) { notice(e.message, false); }
     }

@@ -1,11 +1,11 @@
-import React, {useRef} from 'react';
+import React, {useEffect, useRef} from 'react';
 import {
   Animated,
+  Easing,
   Image,
   StyleSheet,
   Text,
   TouchableOpacity,
-  View,
 } from 'react-native';
 import {StackScreenProps} from '@react-navigation/stack';
 import ScreenBackground from '../components/ScreenBackground/ScreenBackground';
@@ -13,6 +13,7 @@ import {VisitorStackParamList} from '../navigation/VisitorNavigator';
 import {
   AnimaxxingPressable,
   SplitHeadline,
+  USE_NATIVE_DRIVER,
   useReduceMotion,
   useRiseIn,
   useScaleIn,
@@ -33,6 +34,32 @@ const EntryScreen: React.FC<Props> = ({navigation}) => {
   const tapCountRef = useRef(0);
   const lastTapRef = useRef(0);
   const reduceMotion = useReduceMotion();
+  const buttonBlink = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (reduceMotion) {
+      buttonBlink.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(buttonBlink, {
+          toValue: 0.35,
+          duration: 600,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(buttonBlink, {
+          toValue: 1,
+          duration: 600,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [buttonBlink, reduceMotion]);
 
   const cardEnterStyle = useScaleIn({
     delay: 20,
@@ -104,7 +131,7 @@ const EntryScreen: React.FC<Props> = ({navigation}) => {
         </Animated.View>
 
         <Animated.View style={kickerStyle}>
-          <Text style={styles.kicker}>INDIAN NAVY · INAS 312</Text>
+          <Text style={styles.kicker}>WELCOME TO INS 312</Text>
         </Animated.View>
 
         <SplitHeadline
@@ -125,15 +152,17 @@ const EntryScreen: React.FC<Props> = ({navigation}) => {
         </Animated.View>
 
         <Animated.View style={buttonStyle}>
-          <AnimaxxingPressable
-            style={styles.enterButton}
-            onPress={() => navigation.replace('Home', {autoPlayWelcome: true})}
-            reduceMotion={reduceMotion}
-            accessibilityRole="button"
-            accessibilityLabel="Enter Aircraft Museum Homepage">
-            <Text style={styles.enterButtonText}>ENTER MUSEUM</Text>
-            <Text style={styles.enterArrow}>→</Text>
-          </AnimaxxingPressable>
+          <Animated.View style={{opacity: buttonBlink}}>
+            <AnimaxxingPressable
+              style={styles.enterButton}
+              onPress={() => navigation.replace('Home', {autoPlayWelcome: true})}
+              reduceMotion={reduceMotion}
+              accessibilityRole="button"
+              accessibilityLabel="Enter Aircraft Museum Homepage">
+              <Text style={styles.enterButtonText}>ENTER MUSEUM</Text>
+              <Text style={styles.enterArrow}>→</Text>
+            </AnimaxxingPressable>
+          </Animated.View>
         </Animated.View>
       </Animated.View>
     </ScreenBackground>

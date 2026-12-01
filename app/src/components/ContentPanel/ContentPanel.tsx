@@ -368,12 +368,31 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
         {transform: [{translateX: slideAnim}]},
       ]}>
       <View style={styles.headerCard}>
-        <Text style={styles.locationTitle}>
-          {locationTitle || locationId.toUpperCase()}
-        </Text>
-        {locationIntro ? (
-          <Text style={styles.locationIntro}>{locationIntro}</Text>
-        ) : null}
+        {(() => {
+          const activeSec =
+            sections.find(s => s._id === selectedSectionId) ||
+            sections[0] ||
+            null;
+          const topTitle =
+            activeSec?.title || locationTitle || locationId.toUpperCase();
+          const topDesc =
+            (activeSec?.description || '').trim() ||
+            (locationIntro || '').trim();
+          const stationLabel = (locationTitle || locationId).toUpperCase();
+          return (
+            <>
+              {activeSec ? (
+                <Text style={styles.stationKicker}>
+                  {stationLabel} · SECTION
+                </Text>
+              ) : null}
+              <Text style={styles.locationTitle}>{topTitle}</Text>
+              {topDesc ? (
+                <Text style={styles.locationIntro}>{topDesc}</Text>
+              ) : null}
+            </>
+          );
+        })()}
         <Animated.View style={[styles.headerRule, headerRuleAnim]} />
       </View>
 
@@ -454,13 +473,22 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xs,
   },
   headerCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.78)',
+    flexShrink: 0,
+    backgroundColor: 'rgba(255, 255, 255, 0.84)',
     borderColor: 'rgba(11, 31, 58, 0.14)',
     borderWidth: 1,
     borderRadius: 6,
     paddingHorizontal: spacing.md,
     paddingVertical: 10,
     marginBottom: spacing.sm,
+  },
+  stationKicker: {
+    color: '#B45309',
+    fontFamily: typography.fontMono,
+    fontSize: 10,
+    fontWeight: typography.fontWeightBold,
+    letterSpacing: 1.4,
+    marginBottom: 2,
   },
   locationTitle: {
     color: '#0B1F3A',

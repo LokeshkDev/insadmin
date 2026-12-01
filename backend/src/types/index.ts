@@ -31,6 +31,7 @@ export interface ISection {
   _id: string;
   locationId: string;
   title: string;
+  description?: string;
   displayOrder: number;
   coverImage?: ISectionCoverImage | null;
   createdAt?: Date;
@@ -46,6 +47,14 @@ export interface IInfoPoint {
   displayOrder: number;
   createdAt?: Date;
   updatedAt?: Date;
+}
+
+export interface IImageHighlightMark {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label?: string;
 }
 
 export interface IImage {
@@ -69,6 +78,7 @@ export interface IImage {
   highlightW?: number | null;
   highlightH?: number | null;
   highlightLabel?: string;
+  highlightMarks?: IImageHighlightMark[];
   mimeType?: string;
   data?: unknown;
   createdAt?: Date;

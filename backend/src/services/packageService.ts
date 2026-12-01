@@ -12,6 +12,7 @@ import { Translation } from '../db/models/Translation';
 import {
   ContentPackageManifest,
   IImage,
+  IImageHighlightMark,
   IInfoPoint,
   ISection,
 } from '../types';
@@ -113,6 +114,7 @@ interface PackagedInfoPoint extends IInfoPoint {
     highlightW?: number | null;
     highlightH?: number | null;
     highlightLabel?: string;
+    highlightMarks?: IImageHighlightMark[];
     packagePath: string;
   }>;
 }
@@ -173,6 +175,19 @@ export async function buildPackage(
       highlightW: typeof img.highlightW === 'number' ? img.highlightW : null,
       highlightH: typeof img.highlightH === 'number' ? img.highlightH : null,
       highlightLabel: img.highlightLabel || '',
+      highlightMarks: Array.isArray(img.highlightMarks)
+        ? img.highlightMarks
+        : typeof img.highlightX === 'number' && typeof img.highlightW === 'number'
+          ? [
+              {
+                x: img.highlightX,
+                y: img.highlightY ?? 0.35,
+                w: img.highlightW,
+                h: img.highlightH ?? 0.24,
+                label: img.highlightLabel || '',
+              },
+            ]
+          : [],
       packagePath: `media/${img.filename || `${img._id}.jpg`}`,
     }));
     const list = infoPointsBySection.get(ip.sectionId) ?? [];
@@ -216,6 +231,7 @@ export async function buildPackage(
       _id: sec._id,
       locationId: sec.locationId,
       title: sec.title,
+      description: sec.description || '',
       displayOrder: sec.displayOrder,
       coverImage: cleanCover,
       infoPoints: infoPointsBySection.get(sec._id) ?? [],

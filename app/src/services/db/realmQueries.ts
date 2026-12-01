@@ -2,12 +2,94 @@ import Realm from 'realm';
 import {getRealm} from './realmConfig';
 import {
   GuidanceStep,
+  ImageHighlightMark,
   ImageItem,
   InfoPoint,
   Location,
   Section,
   SectionImage,
 } from '../../store/contentStore';
+
+function normalizeMarksList(
+  rawList: unknown,
+  legacy?: {
+    highlightX?: unknown;
+    highlightY?: unknown;
+    highlightW?: unknown;
+    highlightH?: unknown;
+    highlightLabel?: unknown;
+  },
+): ImageHighlightMark[] {
+  let list: unknown = rawList;
+  if (typeof rawList === 'string' && rawList.trim()) {
+    try {
+      list = JSON.parse(rawList);
+    } catch {
+      list = null;
+    }
+  }
+  const result: ImageHighlightMark[] = [];
+  if (Array.isArray(list)) {
+    for (const item of list) {
+      if (!item || typeof item !== 'object') {
+        continue;
+      }
+      const obj = item as Record<string, unknown>;
+      const x = typeof obj.x === 'number' ? obj.x : Number(obj.x);
+      const y = typeof obj.y === 'number' ? obj.y : Number(obj.y);
+      const w = typeof obj.w === 'number' ? obj.w : Number(obj.w);
+      const h = typeof obj.h === 'number' ? obj.h : Number(obj.h);
+      if (
+        !Number.isFinite(x) ||
+        !Number.isFinite(y) ||
+        !Number.isFinite(w) ||
+        !Number.isFinite(h) ||
+        w <= 0 ||
+        h <= 0
+      ) {
+        continue;
+      }
+      const cx = Math.max(0, Math.min(1, x));
+      const cy = Math.max(0, Math.min(1, y));
+      result.push({
+        x: cx,
+        y: cy,
+        w: Math.min(1 - cx, w),
+        h: Math.min(1 - cy, h),
+        label:
+          typeof obj.label === 'string' && obj.label.trim()
+            ? obj.label.trim()
+            : undefined,
+      });
+    }
+  }
+  if (result.length === 0 && legacy) {
+    const lx = legacy.highlightX;
+    const ly = legacy.highlightY;
+    const lw = legacy.highlightW;
+    const lh = legacy.highlightH;
+    if (
+      typeof lx === 'number' &&
+      typeof lw === 'number' &&
+      lw > 0 &&
+      typeof lh === 'number' &&
+      lh > 0
+    ) {
+      result.push({
+        x: lx,
+        y: typeof ly === 'number' ? ly : 0.35,
+        w: lw,
+        h: lh,
+        label:
+          typeof legacy.highlightLabel === 'string' &&
+          legacy.highlightLabel.trim()
+            ? legacy.highlightLabel.trim()
+            : undefined,
+      });
+    }
+  }
+  return result;
+}
 
 export interface DeviceConfigRecord {
   _id: string;
@@ -165,6 +247,7 @@ export function getSections(locationId: string): Section[] {
     _id: String(item._id),
     locationId: String(item.locationId),
     title: String(item.title),
+    description: item.description ? String(item.description) : undefined,
     displayOrder: Number(item.displayOrder),
   }));
 }
@@ -173,6 +256,7 @@ export function upsertSection(section: {
   _id?: string;
   locationId: string;
   title: string;
+  description?: string;
   displayOrder?: number;
 }): Section {
   const realm = getRealm();
@@ -181,6 +265,10 @@ export function upsertSection(section: {
     _id: section._id || generateStringId('sec'),
     locationId: section.locationId,
     title: section.title,
+    description:
+      section.description !== undefined
+        ? section.description.trim() || undefined
+        : undefined,
     displayOrder: section.displayOrder ?? existingCount + 1,
   };
   realm.write(() => {
@@ -354,47 +442,74 @@ export function getImages(infoPointId: string): ImageItem[] {
     .objects('ImageObj')
     .filtered('infoPointId == $0', infoPointId)
     .sorted('displayOrder');
-  return rows.map(item => ({
-    _id: String(item._id),
-    infoPointId: String(item.infoPointId),
-    localPath: String(item.localPath),
-    caption: item.caption ? String(item.caption) : undefined,
-    displayOrder: Number(item.displayOrder),
-    linkedSentenceIndex:
-      typeof item.linkedSentenceIndex === 'number'
-        ? Number(item.linkedSentenceIndex)
+  return rows.map(item => {
+    const marks = normalizeMarksList(item.highlightMarksJson, {
+      highlightX: item.highlightX,
+      highlightY: item.highlightY,
+      highlightW: item.highlightW,
+      highlightH: item.highlightH,
+      highlightLabel: item.highlightLabel,
+    });
+    const first = marks[0];
+    return {
+      _id: String(item._id),
+      infoPointId: String(item.infoPointId),
+      localPath: String(item.localPath),
+      caption: item.caption ? String(item.caption) : undefined,
+      displayOrder: Number(item.displayOrder),
+      linkedSentenceIndex:
+        typeof item.linkedSentenceIndex === 'number'
+          ? Number(item.linkedSentenceIndex)
+          : undefined,
+      linkedEndSentenceIndex:
+        typeof item.linkedEndSentenceIndex === 'number'
+          ? Number(item.linkedEndSentenceIndex)
+          : undefined,
+      linkedPhrase: item.linkedPhrase ? String(item.linkedPhrase) : undefined,
+      linkedEndPhrase: item.linkedEndPhrase
+        ? String(item.linkedEndPhrase)
         : undefined,
-    linkedEndSentenceIndex:
-      typeof item.linkedEndSentenceIndex === 'number'
-        ? Number(item.linkedEndSentenceIndex)
+      linkedPhraseEndMode: item.linkedPhraseEndMode
+        ? String(item.linkedPhraseEndMode)
         : undefined,
-    linkedPhrase: item.linkedPhrase ? String(item.linkedPhrase) : undefined,
-    linkedEndPhrase: item.linkedEndPhrase
-      ? String(item.linkedEndPhrase)
-      : undefined,
-    linkedPhraseEndMode: item.linkedPhraseEndMode
-      ? String(item.linkedPhraseEndMode)
-      : undefined,
-    linkedCharStart:
-      typeof item.linkedCharStart === 'number'
-        ? Number(item.linkedCharStart)
-        : undefined,
-    linkedCharEnd:
-      typeof item.linkedCharEnd === 'number'
-        ? Number(item.linkedCharEnd)
-        : undefined,
-    autoCloseOnEnd:
-      typeof item.autoCloseOnEnd === 'boolean' ? item.autoCloseOnEnd : true,
-    highlightX:
-      typeof item.highlightX === 'number' ? Number(item.highlightX) : undefined,
-    highlightY:
-      typeof item.highlightY === 'number' ? Number(item.highlightY) : undefined,
-    highlightW:
-      typeof item.highlightW === 'number' ? Number(item.highlightW) : undefined,
-    highlightH:
-      typeof item.highlightH === 'number' ? Number(item.highlightH) : undefined,
-    highlightLabel: item.highlightLabel ? String(item.highlightLabel) : undefined,
-  }));
+      linkedCharStart:
+        typeof item.linkedCharStart === 'number'
+          ? Number(item.linkedCharStart)
+          : undefined,
+      linkedCharEnd:
+        typeof item.linkedCharEnd === 'number'
+          ? Number(item.linkedCharEnd)
+          : undefined,
+      autoCloseOnEnd:
+        typeof item.autoCloseOnEnd === 'boolean' ? item.autoCloseOnEnd : true,
+      highlightX: first
+        ? first.x
+        : typeof item.highlightX === 'number'
+          ? Number(item.highlightX)
+          : undefined,
+      highlightY: first
+        ? first.y
+        : typeof item.highlightY === 'number'
+          ? Number(item.highlightY)
+          : undefined,
+      highlightW: first
+        ? first.w
+        : typeof item.highlightW === 'number'
+          ? Number(item.highlightW)
+          : undefined,
+      highlightH: first
+        ? first.h
+        : typeof item.highlightH === 'number'
+          ? Number(item.highlightH)
+          : undefined,
+      highlightLabel: first?.label
+        ? first.label
+        : item.highlightLabel
+          ? String(item.highlightLabel)
+          : undefined,
+      highlightMarks: marks,
+    };
+  });
 }
 
 export function upsertImage(image: {
@@ -416,6 +531,7 @@ export function upsertImage(image: {
   highlightW?: number | null;
   highlightH?: number | null;
   highlightLabel?: string | null;
+  highlightMarks?: ImageHighlightMark[] | null;
 }): ImageItem {
   const realm = getRealm();
   const existingCount = getImages(image.infoPointId).length;
@@ -430,7 +546,22 @@ export function upsertImage(image: {
     image.linkedEndSentenceIndex >= parsedSentenceIdx
       ? Math.round(image.linkedEndSentenceIndex)
       : undefined;
-  const record: ImageItem = {
+
+  const marks =
+    image.highlightMarks !== undefined
+      ? image.highlightMarks === null
+        ? []
+        : normalizeMarksList(image.highlightMarks)
+      : normalizeMarksList(undefined, {
+          highlightX: image.highlightX,
+          highlightY: image.highlightY,
+          highlightW: image.highlightW,
+          highlightH: image.highlightH,
+          highlightLabel: image.highlightLabel,
+        });
+  const first = marks[0];
+
+  const baseRecord = {
     _id: image._id || generateStringId('img'),
     infoPointId: image.infoPointId,
     localPath: image.localPath,
@@ -455,36 +586,28 @@ export function upsertImage(image: {
         : undefined,
     autoCloseOnEnd:
       typeof image.autoCloseOnEnd === 'boolean' ? image.autoCloseOnEnd : true,
-    highlightX:
-      typeof image.highlightX === 'number' &&
-      image.highlightX >= 0 &&
-      image.highlightX <= 1
-        ? image.highlightX
-        : undefined,
-    highlightY:
-      typeof image.highlightY === 'number' &&
-      image.highlightY >= 0 &&
-      image.highlightY <= 1
-        ? image.highlightY
-        : undefined,
-    highlightW:
-      typeof image.highlightW === 'number' &&
-      image.highlightW > 0 &&
-      image.highlightW <= 1
-        ? image.highlightW
-        : undefined,
-    highlightH:
-      typeof image.highlightH === 'number' &&
-      image.highlightH > 0 &&
-      image.highlightH <= 1
-        ? image.highlightH
-        : undefined,
-    highlightLabel: image.highlightLabel ? image.highlightLabel.trim() : undefined,
+    highlightX: first ? first.x : undefined,
+    highlightY: first ? first.y : undefined,
+    highlightW: first ? first.w : undefined,
+    highlightH: first ? first.h : undefined,
+    highlightLabel: first?.label ? first.label : undefined,
   };
+
   realm.write(() => {
-    realm.create('ImageObj', record, Realm.UpdateMode.Modified);
+    realm.create(
+      'ImageObj',
+      {
+        ...baseRecord,
+        highlightMarksJson: JSON.stringify(marks),
+      },
+      Realm.UpdateMode.Modified,
+    );
   });
-  return record;
+
+  return {
+    ...baseRecord,
+    highlightMarks: marks,
+  };
 }
 
 export function deleteImage(imageId: string): void {
@@ -506,6 +629,7 @@ export interface LibraryImageEntry {
   highlightW?: number;
   highlightH?: number;
   highlightLabel?: string;
+  highlightMarks?: ImageHighlightMark[];
 }
 
 export function getAllLibraryImages(): LibraryImageEntry[] {
@@ -520,6 +644,13 @@ export function getAllLibraryImages(): LibraryImageEntry[] {
       continue;
     }
     seen.add(lp);
+    const marks = normalizeMarksList(item.highlightMarksJson, {
+      highlightX: item.highlightX,
+      highlightY: item.highlightY,
+      highlightW: item.highlightW,
+      highlightH: item.highlightH,
+      highlightLabel: item.highlightLabel,
+    });
     result.push({
       _id: String(item._id),
       localPath: lp,
@@ -533,6 +664,7 @@ export function getAllLibraryImages(): LibraryImageEntry[] {
       highlightH:
         typeof item.highlightH === 'number' ? Number(item.highlightH) : undefined,
       highlightLabel: item.highlightLabel ? String(item.highlightLabel) : undefined,
+      highlightMarks: marks,
     });
   }
 
@@ -740,55 +872,66 @@ export function exportAllContentSnapshot(): {
       _id: String(item._id),
       locationId: String(item.locationId),
       title: String(item.title),
+      description: item.description ? String(item.description) : undefined,
       displayOrder: Number(item.displayOrder),
     }));
   const infoPoints = getAllInfoPoints();
   const images = realm
     .objects('ImageObj')
     .sorted('displayOrder')
-    .map(item => ({
-      _id: String(item._id),
-      infoPointId: String(item.infoPointId),
-      localPath: String(item.localPath),
-      caption: item.caption ? String(item.caption) : undefined,
-      displayOrder: Number(item.displayOrder),
-      linkedSentenceIndex:
-        typeof item.linkedSentenceIndex === 'number'
-          ? Number(item.linkedSentenceIndex)
+    .map(item => {
+      const marks = normalizeMarksList(item.highlightMarksJson, {
+        highlightX: item.highlightX,
+        highlightY: item.highlightY,
+        highlightW: item.highlightW,
+        highlightH: item.highlightH,
+        highlightLabel: item.highlightLabel,
+      });
+      return {
+        _id: String(item._id),
+        infoPointId: String(item.infoPointId),
+        localPath: String(item.localPath),
+        caption: item.caption ? String(item.caption) : undefined,
+        displayOrder: Number(item.displayOrder),
+        linkedSentenceIndex:
+          typeof item.linkedSentenceIndex === 'number'
+            ? Number(item.linkedSentenceIndex)
+            : undefined,
+        linkedEndSentenceIndex:
+          typeof item.linkedEndSentenceIndex === 'number'
+            ? Number(item.linkedEndSentenceIndex)
+            : undefined,
+        linkedPhrase: item.linkedPhrase ? String(item.linkedPhrase) : undefined,
+        linkedEndPhrase: item.linkedEndPhrase
+          ? String(item.linkedEndPhrase)
           : undefined,
-      linkedEndSentenceIndex:
-        typeof item.linkedEndSentenceIndex === 'number'
-          ? Number(item.linkedEndSentenceIndex)
+        linkedPhraseEndMode: item.linkedPhraseEndMode
+          ? String(item.linkedPhraseEndMode)
           : undefined,
-      linkedPhrase: item.linkedPhrase ? String(item.linkedPhrase) : undefined,
-      linkedEndPhrase: item.linkedEndPhrase
-        ? String(item.linkedEndPhrase)
-        : undefined,
-      linkedPhraseEndMode: item.linkedPhraseEndMode
-        ? String(item.linkedPhraseEndMode)
-        : undefined,
-      linkedCharStart:
-        typeof item.linkedCharStart === 'number'
-          ? Number(item.linkedCharStart)
+        linkedCharStart:
+          typeof item.linkedCharStart === 'number'
+            ? Number(item.linkedCharStart)
+            : undefined,
+        linkedCharEnd:
+          typeof item.linkedCharEnd === 'number'
+            ? Number(item.linkedCharEnd)
+            : undefined,
+        autoCloseOnEnd:
+          typeof item.autoCloseOnEnd === 'boolean' ? item.autoCloseOnEnd : true,
+        highlightX:
+          typeof item.highlightX === 'number' ? Number(item.highlightX) : undefined,
+        highlightY:
+          typeof item.highlightY === 'number' ? Number(item.highlightY) : undefined,
+        highlightW:
+          typeof item.highlightW === 'number' ? Number(item.highlightW) : undefined,
+        highlightH:
+          typeof item.highlightH === 'number' ? Number(item.highlightH) : undefined,
+        highlightLabel: item.highlightLabel
+          ? String(item.highlightLabel)
           : undefined,
-      linkedCharEnd:
-        typeof item.linkedCharEnd === 'number'
-          ? Number(item.linkedCharEnd)
-          : undefined,
-      autoCloseOnEnd:
-        typeof item.autoCloseOnEnd === 'boolean' ? item.autoCloseOnEnd : true,
-      highlightX:
-        typeof item.highlightX === 'number' ? Number(item.highlightX) : undefined,
-      highlightY:
-        typeof item.highlightY === 'number' ? Number(item.highlightY) : undefined,
-      highlightW:
-        typeof item.highlightW === 'number' ? Number(item.highlightW) : undefined,
-      highlightH:
-        typeof item.highlightH === 'number' ? Number(item.highlightH) : undefined,
-      highlightLabel: item.highlightLabel
-        ? String(item.highlightLabel)
-        : undefined,
-    }));
+        highlightMarks: marks,
+      };
+    });
   const guidanceSteps = realm
     .objects('GuidanceStepObj')
     .sorted('stepOrder')

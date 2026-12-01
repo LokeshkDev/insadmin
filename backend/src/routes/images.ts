@@ -6,8 +6,101 @@ import { InfoPoint } from '../db/models/InfoPoint';
 import { Section } from '../db/models/Section';
 import { verifyToken } from '../middleware/auth';
 import { upload } from '../middleware/upload';
+import { IImageHighlightMark } from '../types';
 
 const router = Router();
+
+function parseUnitClamp(v: unknown): number | null {
+  if (v === undefined || v === null || v === '' || v === 'null') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > 1) return null;
+  return Number(n.toFixed(4));
+}
+
+function parseHighlightMarksInput(raw: unknown): IImageHighlightMark[] | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  let list: unknown = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return [];
+    }
+    try {
+      list = JSON.parse(trimmed);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!Array.isArray(list)) {
+    return [];
+  }
+  const normalized: IImageHighlightMark[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const x = parseUnitClamp(obj.x);
+    const y = parseUnitClamp(obj.y);
+    const w = parseUnitClamp(obj.w);
+    const h = parseUnitClamp(obj.h);
+    if (x === null || y === null || w === null || h === null || w <= 0 || h <= 0) {
+      continue;
+    }
+    normalized.push({
+      x,
+      y,
+      w: Math.min(1 - x, w),
+      h: Math.min(1 - y, h),
+      label: typeof obj.label === 'string' ? obj.label.trim() : '',
+    });
+  }
+  return normalized;
+}
+
+function resolveImageHighlightFields(src: {
+  highlightMarks?: IImageHighlightMark[];
+  highlightX?: number | null;
+  highlightY?: number | null;
+  highlightW?: number | null;
+  highlightH?: number | null;
+  highlightLabel?: string;
+}): {
+  marks: IImageHighlightMark[];
+  x: number | null;
+  y: number | null;
+  w: number | null;
+  h: number | null;
+  label: string;
+} {
+  if (Array.isArray(src.highlightMarks) && src.highlightMarks.length > 0) {
+    const first = src.highlightMarks[0];
+    return {
+      marks: src.highlightMarks,
+      x: first.x,
+      y: first.y,
+      w: first.w,
+      h: first.h,
+      label: first.label || '',
+    };
+  }
+  const x = parseUnitClamp(src.highlightX);
+  const y = parseUnitClamp(src.highlightY);
+  const w = parseUnitClamp(src.highlightW);
+  const h = parseUnitClamp(src.highlightH);
+  const label = typeof src.highlightLabel === 'string' ? src.highlightLabel.trim() : '';
+  if (x !== null && y !== null && w !== null && h !== null && w > 0 && h > 0) {
+    return {
+      marks: [{ x, y, w, h, label }],
+      x,
+      y,
+      w,
+      h,
+      label,
+    };
+  }
+  return { marks: [], x: null, y: null, w: null, h: null, label };
+}
 
 async function unlinkIfExists(filepath: string): Promise<void> {
   try {
@@ -40,6 +133,7 @@ router.get(
         highlightW?: number | null;
         highlightH?: number | null;
         highlightLabel?: string;
+        highlightMarks?: IImageHighlightMark[];
       }> = [];
 
       for (const img of images) {
@@ -47,16 +141,18 @@ router.get(
           continue;
         }
         seen.add(img.filename);
+        const hl = resolveImageHighlightFields(img);
         library.push({
           _id: img._id,
           filename: img.filename,
           caption: img.caption || img.originalName || 'Exhibit Image',
           sourceType: 'image',
-          highlightX: img.highlightX ?? null,
-          highlightY: img.highlightY ?? null,
-          highlightW: img.highlightW ?? null,
-          highlightH: img.highlightH ?? null,
-          highlightLabel: img.highlightLabel || '',
+          highlightX: hl.x,
+          highlightY: hl.y,
+          highlightW: hl.w,
+          highlightH: hl.h,
+          highlightLabel: hl.label,
+          highlightMarks: hl.marks,
         });
       }
 
@@ -104,6 +200,7 @@ router.post(
         highlightW,
         highlightH,
         highlightLabel,
+        highlightMarks,
       } = req.body ?? {};
 
       const cleanInfoPointId =
@@ -180,6 +277,22 @@ router.post(
         return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
       };
 
+      const parsedMarks = parseHighlightMarksInput(highlightMarks);
+      const resolvedHl =
+        parsedMarks !== undefined
+          ? resolveImageHighlightFields({ highlightMarks: parsedMarks })
+          : resolveImageHighlightFields({
+              highlightMarks: srcImg?.highlightMarks,
+              highlightX: parseOptionalUnit(highlightX) ?? srcImg?.highlightX ?? null,
+              highlightY: parseOptionalUnit(highlightY) ?? srcImg?.highlightY ?? null,
+              highlightW: parseOptionalUnit(highlightW) ?? srcImg?.highlightW ?? null,
+              highlightH: parseOptionalUnit(highlightH) ?? srcImg?.highlightH ?? null,
+              highlightLabel:
+                typeof highlightLabel === 'string'
+                  ? highlightLabel.trim()
+                  : srcImg?.highlightLabel || '',
+            });
+
       const existingCount = await Image.countDocuments({ infoPointId: cleanInfoPointId });
       const created = await Image.create({
         _id: uuidv4(),
@@ -205,14 +318,12 @@ router.post(
         linkedCharStart: parseOptionalChar(linkedCharStart),
         linkedCharEnd: parseOptionalChar(linkedCharEnd),
         autoCloseOnEnd: parsedAutoClose,
-        highlightX: parseOptionalUnit(highlightX) ?? srcImg?.highlightX ?? null,
-        highlightY: parseOptionalUnit(highlightY) ?? srcImg?.highlightY ?? null,
-        highlightW: parseOptionalUnit(highlightW) ?? srcImg?.highlightW ?? null,
-        highlightH: parseOptionalUnit(highlightH) ?? srcImg?.highlightH ?? null,
-        highlightLabel:
-          typeof highlightLabel === 'string'
-            ? highlightLabel.trim()
-            : srcImg?.highlightLabel || '',
+        highlightX: resolvedHl.x,
+        highlightY: resolvedHl.y,
+        highlightW: resolvedHl.w,
+        highlightH: resolvedHl.h,
+        highlightLabel: resolvedHl.label,
+        highlightMarks: resolvedHl.marks,
         mimeType,
         data: dataBuf,
       });
@@ -270,6 +381,7 @@ router.post(
         highlightW,
         highlightH,
         highlightLabel,
+        highlightMarks,
       } = req.body ?? {};
       const cleanInfoPointId =
         typeof infoPointId === 'string' ? infoPointId.trim() : '';
@@ -334,6 +446,18 @@ router.post(
         const n = Number(val);
         return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
       };
+      const uploadMarks = parseHighlightMarksInput(highlightMarks);
+      const uploadResolvedHl =
+        uploadMarks !== undefined
+          ? resolveImageHighlightFields({ highlightMarks: uploadMarks })
+          : resolveImageHighlightFields({
+              highlightX: parseUnitFloat(highlightX),
+              highlightY: parseUnitFloat(highlightY),
+              highlightW: parseUnitFloat(highlightW),
+              highlightH: parseUnitFloat(highlightH),
+              highlightLabel: typeof highlightLabel === 'string' ? highlightLabel.trim() : '',
+            });
+
       const image = await Image.create({
         _id: uuidv4(),
         infoPointId: cleanInfoPointId,
@@ -355,11 +479,12 @@ router.post(
         linkedCharStart: parseCharOffset(linkedCharStart),
         linkedCharEnd: parseCharOffset(linkedCharEnd),
         autoCloseOnEnd: parsedAutoClose,
-        highlightX: parseUnitFloat(highlightX),
-        highlightY: parseUnitFloat(highlightY),
-        highlightW: parseUnitFloat(highlightW),
-        highlightH: parseUnitFloat(highlightH),
-        highlightLabel: typeof highlightLabel === 'string' ? highlightLabel.trim() : '',
+        highlightX: uploadResolvedHl.x,
+        highlightY: uploadResolvedHl.y,
+        highlightW: uploadResolvedHl.w,
+        highlightH: uploadResolvedHl.h,
+        highlightLabel: uploadResolvedHl.label,
+        highlightMarks: uploadResolvedHl.marks,
         mimeType: req.file.mimetype || 'image/jpeg',
         data: fileBuffer,
       });
@@ -398,6 +523,7 @@ async function handleUpdateImage(
       highlightW,
       highlightH,
       highlightLabel,
+      highlightMarks,
     } = req.body ?? {};
     const updates: Record<string, unknown> = {};
 
@@ -516,6 +642,52 @@ async function handleUpdateImage(
     if (highlightLabel !== undefined) {
       updates.highlightLabel =
         typeof highlightLabel === 'string' ? highlightLabel.trim() : '';
+    }
+
+    const parsedUpdateMarks = parseHighlightMarksInput(highlightMarks);
+    if (parsedUpdateMarks !== undefined) {
+      updates.highlightMarks = parsedUpdateMarks;
+      if (parsedUpdateMarks.length > 0) {
+        updates.highlightX = parsedUpdateMarks[0].x;
+        updates.highlightY = parsedUpdateMarks[0].y;
+        updates.highlightW = parsedUpdateMarks[0].w;
+        updates.highlightH = parsedUpdateMarks[0].h;
+        updates.highlightLabel = parsedUpdateMarks[0].label || '';
+      } else {
+        updates.highlightX = null;
+        updates.highlightY = null;
+        updates.highlightW = null;
+        updates.highlightH = null;
+        updates.highlightLabel = '';
+      }
+    } else if (
+      highlightX !== undefined ||
+      highlightY !== undefined ||
+      highlightW !== undefined ||
+      highlightH !== undefined ||
+      highlightLabel !== undefined
+    ) {
+      if (updates.highlightX === null || updates.highlightW === null) {
+        updates.highlightMarks = [];
+      } else if (
+        typeof updates.highlightX === 'number' &&
+        typeof updates.highlightY === 'number' &&
+        typeof updates.highlightW === 'number' &&
+        typeof updates.highlightH === 'number'
+      ) {
+        updates.highlightMarks = [
+          {
+            x: updates.highlightX,
+            y: updates.highlightY,
+            w: updates.highlightW,
+            h: updates.highlightH,
+            label:
+              typeof updates.highlightLabel === 'string'
+                ? updates.highlightLabel
+                : '',
+          },
+        ];
+      }
     }
 
     const updated = await Image.findByIdAndUpdate(

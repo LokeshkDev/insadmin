@@ -25,6 +25,14 @@ import {
 import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
 
+export interface ImageHighlightMark {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label?: string;
+}
+
 export interface ImageViewerItem {
   _id?: string;
   localPath: string;
@@ -35,6 +43,7 @@ export interface ImageViewerItem {
   highlightW?: number;
   highlightH?: number;
   highlightLabel?: string;
+  highlightMarks?: ImageHighlightMark[];
 }
 
 export interface PopupOriginPoint {
@@ -318,13 +327,43 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
     }).start();
   }, [activeImageKey, visible, reduceMotion, imageProgress, resetZoom]);
 
-  const hasHighlight =
-    typeof currentImage?.highlightX === 'number' &&
-    typeof currentImage?.highlightY === 'number' &&
-    typeof currentImage?.highlightW === 'number' &&
-    typeof currentImage?.highlightH === 'number' &&
-    currentImage.highlightW > 0 &&
-    currentImage.highlightH > 0;
+  const activeMarks: ImageHighlightMark[] = useMemo(() => {
+    if (
+      Array.isArray(currentImage?.highlightMarks) &&
+      currentImage.highlightMarks.length > 0
+    ) {
+      return currentImage.highlightMarks.filter(
+        m =>
+          typeof m?.x === 'number' &&
+          typeof m?.y === 'number' &&
+          typeof m?.w === 'number' &&
+          typeof m?.h === 'number' &&
+          m.w > 0 &&
+          m.h > 0,
+      );
+    }
+    if (
+      typeof currentImage?.highlightX === 'number' &&
+      typeof currentImage?.highlightY === 'number' &&
+      typeof currentImage?.highlightW === 'number' &&
+      typeof currentImage?.highlightH === 'number' &&
+      currentImage.highlightW > 0 &&
+      currentImage.highlightH > 0
+    ) {
+      return [
+        {
+          x: currentImage.highlightX,
+          y: currentImage.highlightY,
+          w: currentImage.highlightW,
+          h: currentImage.highlightH,
+          label: currentImage.highlightLabel,
+        },
+      ];
+    }
+    return [];
+  }, [currentImage]);
+
+  const hasHighlight = activeMarks.length > 0;
 
   useEffect(() => {
     if (!visible || !hasHighlight || reduceMotion) {
@@ -658,46 +697,67 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
                   />
                   {hasHighlight ? (
                     <>
-                      <Animated.View
-                        pointerEvents="none"
-                        style={[
-                          styles.highlightBox,
-                          {
-                            left: `${(currentImage.highlightX ?? 0) * 100}%`,
-                            top: `${(currentImage.highlightY ?? 0) * 100}%`,
-                            width: `${(currentImage.highlightW ?? 0.2) * 100}%`,
-                            height: `${(currentImage.highlightH ?? 0.2) * 100}%`,
-                            opacity: hlPulse,
-                          },
-                        ]}
-                      />
+                      {activeMarks.map((mark, idx) => (
+                        <Animated.View
+                          key={`hlbox_${idx}_${mark.x}_${mark.y}`}
+                          pointerEvents="none"
+                          style={[
+                            styles.highlightBox,
+                            {
+                              left: `${mark.x * 100}%`,
+                              top: `${mark.y * 100}%`,
+                              width: `${mark.w * 100}%`,
+                              height: `${mark.h * 100}%`,
+                              opacity: hlPulse,
+                            },
+                          ]}
+                        />
+                      ))}
                       {(() => {
                         const rw = Math.max(1, renderedRect.w);
                         const rh = Math.max(1, renderedRect.h);
-                        const hx = currentImage.highlightX ?? 0;
-                        const hy = currentImage.highlightY ?? 0;
-                        const hw = currentImage.highlightW ?? 0.2;
-                        const hh = currentImage.highlightH ?? 0.2;
-                        const cx = (hx + hw / 2) * rw;
-                        const cy = (hy + hh / 2) * rh;
-                        const fromBelow = hy < 0.24;
-                        const tipY = fromBelow
-                          ? Math.min(rh - 8, (hy + hh) * rh + 3)
-                          : Math.max(8, hy * rh - 3);
-                        const tailY = fromBelow
-                          ? Math.min(rh - 10, tipY + 46)
-                          : Math.max(10, tipY - 46);
-                        const tailX =
-                          cx < rw / 2
-                            ? Math.min(rw - 16, cx + 22)
-                            : Math.max(16, cx - 22);
-                        const angle = Math.atan2(tipY - tailY, cx - tailX);
-                        const headLen = 14;
-                        const p1x = cx - headLen * Math.cos(angle - Math.PI / 6);
-                        const p1y = tipY - headLen * Math.sin(angle - Math.PI / 6);
-                        const p2x = cx - headLen * Math.cos(angle + Math.PI / 6);
-                        const p2y = tipY - headLen * Math.sin(angle + Math.PI / 6);
-                        const bobDir = fromBelow ? -6 : 6;
+                        const geometries = activeMarks.map((mark, idx) => {
+                          const cx = (mark.x + mark.w / 2) * rw;
+                          const cy = (mark.y + mark.h / 2) * rh;
+                          const fromBelow = mark.y < 0.24;
+                          const tipY = fromBelow
+                            ? Math.min(rh - 8, (mark.y + mark.h) * rh + 3)
+                            : Math.max(8, mark.y * rh - 3);
+                          const tailY = fromBelow
+                            ? Math.min(rh - 10, tipY + 46)
+                            : Math.max(10, tipY - 46);
+                          const tailX =
+                            cx < rw / 2
+                              ? Math.min(rw - 16, cx + 22)
+                              : Math.max(16, cx - 22);
+                          const angle = Math.atan2(tipY - tailY, cx - tailX);
+                          const headLen = 14;
+                          const p1x = cx - headLen * Math.cos(angle - Math.PI / 6);
+                          const p1y = tipY - headLen * Math.sin(angle - Math.PI / 6);
+                          const p2x = cx - headLen * Math.cos(angle + Math.PI / 6);
+                          const p2y = tipY - headLen * Math.sin(angle + Math.PI / 6);
+                          const badgeText = mark.label
+                            ? activeMarks.length > 1
+                              ? `${idx + 1}. ${mark.label}`
+                              : mark.label
+                            : activeMarks.length > 1
+                              ? `#${idx + 1}`
+                              : '';
+                          return {
+                            idx,
+                            cx,
+                            cy,
+                            fromBelow,
+                            tipY,
+                            tailY,
+                            tailX,
+                            p1x,
+                            p1y,
+                            p2x,
+                            p2y,
+                            badgeText,
+                          };
+                        });
 
                         return (
                           <Animated.View
@@ -709,65 +769,72 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
                                   {
                                     translateY: arrowBob.interpolate({
                                       inputRange: [0, 1],
-                                      outputRange: [0, bobDir],
+                                      outputRange: [-3, 3],
                                     }),
                                   },
                                 ],
                               },
                             ]}>
                             <Svg width={rw} height={rh}>
-                              <Line
-                                x1={tailX}
-                                y1={tailY}
-                                x2={cx}
-                                y2={tipY}
-                                stroke="#0B1F3A"
-                                strokeWidth={7}
-                                strokeLinecap="round"
-                              />
-                              <Line
-                                x1={tailX}
-                                y1={tailY}
-                                x2={cx}
-                                y2={tipY}
-                                stroke="#F59E0B"
-                                strokeWidth={3.5}
-                                strokeLinecap="round"
-                              />
-                              <Polygon
-                                points={`${cx},${tipY} ${p1x},${p1y} ${p2x},${p2y}`}
-                                fill="#F59E0B"
-                                stroke="#0B1F3A"
-                                strokeWidth={2}
-                              />
-                              <Circle
-                                cx={cx}
-                                cy={cy}
-                                r={5}
-                                fill="#F59E0B"
-                                stroke="#0B1F3A"
-                                strokeWidth={2}
-                              />
+                              {geometries.map(g => (
+                                <React.Fragment key={`svg_arrow_${g.idx}`}>
+                                  <Line
+                                    x1={g.tailX}
+                                    y1={g.tailY}
+                                    x2={g.cx}
+                                    y2={g.tipY}
+                                    stroke="#0B1F3A"
+                                    strokeWidth={7}
+                                    strokeLinecap="round"
+                                  />
+                                  <Line
+                                    x1={g.tailX}
+                                    y1={g.tailY}
+                                    x2={g.cx}
+                                    y2={g.tipY}
+                                    stroke="#F59E0B"
+                                    strokeWidth={3.5}
+                                    strokeLinecap="round"
+                                  />
+                                  <Polygon
+                                    points={`${g.cx},${g.tipY} ${g.p1x},${g.p1y} ${g.p2x},${g.p2y}`}
+                                    fill="#F59E0B"
+                                    stroke="#0B1F3A"
+                                    strokeWidth={2}
+                                  />
+                                  <Circle
+                                    cx={g.cx}
+                                    cy={g.cy}
+                                    r={5}
+                                    fill="#F59E0B"
+                                    stroke="#0B1F3A"
+                                    strokeWidth={2}
+                                  />
+                                </React.Fragment>
+                              ))}
                             </Svg>
-                            {currentImage.highlightLabel ? (
-                              <View
-                                style={[
-                                  styles.highlightBadge,
-                                  {
-                                    left: Math.max(
-                                      8,
-                                      Math.min(rw - 180, tailX - 60),
-                                    ),
-                                    top: fromBelow
-                                      ? Math.min(rh - 28, tailY + 6)
-                                      : Math.max(4, tailY - 28),
-                                  },
-                                ]}>
-                                <Text style={styles.highlightBadgeText}>
-                                  {currentImage.highlightLabel}
-                                </Text>
-                              </View>
-                            ) : null}
+                            {geometries.map(g =>
+                              g.badgeText ? (
+                                <View
+                                  key={`badge_${g.idx}`}
+                                  style={[
+                                    styles.highlightBadge,
+                                    {
+                                      left: Math.max(
+                                        8,
+                                        Math.min(rw - 180, g.tailX - 60),
+                                      ),
+                                      top: g.fromBelow
+                                        ? Math.min(rh - 28, g.tailY + 6)
+                                        : Math.max(4, g.tailY - 28),
+                                    },
+                                  ]}>
+                                  <Text style={styles.highlightBadgeText}>
+                                    {g.badgeText}
+                                  </Text>
+                                </View>
+                              ) : null,
+                            )}
                           </Animated.View>
                         );
                       })()}

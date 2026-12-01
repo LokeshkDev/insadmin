@@ -14,6 +14,7 @@ export interface Section {
   _id: string;
   locationId: string;
   title: string;
+  description?: string;
   displayOrder: number;
 }
 
@@ -31,6 +32,14 @@ export interface InfoPoint {
   body: string;
   ttsText: string;
   displayOrder: number;
+}
+
+export interface ImageHighlightMark {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label?: string;
 }
 
 export interface ImageItem {
@@ -52,6 +61,7 @@ export interface ImageItem {
   highlightW?: number;
   highlightH?: number;
   highlightLabel?: string;
+  highlightMarks?: ImageHighlightMark[];
 }
 
 export interface GuidanceStep {

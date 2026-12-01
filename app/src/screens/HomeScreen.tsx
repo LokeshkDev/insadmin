@@ -104,6 +104,14 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
   const [sectionCards, setSectionCards] = useState<SectionCardData[]>([]);
   const [allGroups, setAllGroups] = useState<LocationSectionGroup[]>([]);
   const [showAll, setShowAll] = useState(false);
+  const [showScrollHint, setShowScrollHint] = useState(false);
+  const scrollHintBlink = useRef(new Animated.Value(1)).current;
+  const scrollHintBob = useRef(new Animated.Value(0)).current;
+  const USE_NATIVE_DRIVER = true;
+  const Easing = {
+    ease: (value: number) => value,
+    inOut: (_ease: (value: number) => number) => (value: number) => value,
+  };
   const isFocused = useIsFocused();
   const scrollRef = useRef<ScrollView>(null);
   const reduceMotion = useReduceMotion();
@@ -218,6 +226,64 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
       route.params?.autoPlayWelcome,
     ]),
   );
+
+  useEffect(() => {
+    if (!showScrollHint || reduceMotion) {
+      scrollHintBlink.setValue(1);
+      scrollHintBob.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.parallel([
+          Animated.timing(scrollHintBlink, {
+            toValue: 0.28,
+            duration: 520,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.timing(scrollHintBob, {
+            toValue: 7,
+            duration: 520,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+        ]),
+        Animated.parallel([
+          Animated.timing(scrollHintBlink, {
+            toValue: 1,
+            duration: 520,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.timing(scrollHintBob, {
+            toValue: 0,
+            duration: 520,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+        ]),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [reduceMotion, scrollHintBlink, scrollHintBob, showScrollHint]);
+
+  const handleToggleShowAll = () => {
+    setShowAll(prev => {
+      const next = !prev;
+      setShowScrollHint(next);
+      if (!next) {
+        scrollRef.current?.scrollTo({y: 0, animated: true});
+      }
+      return next;
+    });
+  };
+
+  const handleScrollDownHintPress = () => {
+    scrollRef.current?.scrollTo({y: 360, animated: true});
+    setShowScrollHint(false);
+  };
 
   useEffect(() => {
     if (selectedHomeLocId) {
@@ -337,7 +403,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
                 {card.section.title}
               </Text>
               <View style={styles.cardActionButton}>
-                <Text style={styles.cardActionButtonText}>OPEN SECTION →</Text>
+                <Text style={styles.cardActionButtonText}>EXHIBIT →</Text>
               </View>
             </View>
           </SlowBumpCard>
@@ -368,7 +434,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
             resizeMode="contain"
           />
           <View>
-            <Text style={styles.brandSub}>TU 142M · INS NAVY</Text>
+            <Text style={styles.brandSub}>TUPOLEV 142M · INS 312</Text>
             <Text style={styles.brandTitle}>WALKTHROUGH MUSEUM</Text>
           </View>
         </TouchableOpacity>
@@ -413,7 +479,14 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
 
       <ScrollView
         ref={scrollRef}
+        style={styles.scrollView}
         contentContainerStyle={styles.scrollBody}
+        scrollEventThrottle={32}
+        onScroll={e => {
+          if (showScrollHint && e.nativeEvent.contentOffset.y > 40) {
+            setShowScrollHint(false);
+          }
+        }}
         showsVerticalScrollIndicator={false}>
         <View style={styles.sectionsStage}>
           {!resolvedConfiguredLoc && !selectedHomeLocId ? (
@@ -470,7 +543,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
                     key="all_stations_card"
                     style={{width: cardWidth, height: cardHeight}}>
                     <AnimaxxingPressable
-                      onPress={() => setShowAll(prev => !prev)}
+                      onPress={handleToggleShowAll}
                       reduceMotion={reduceMotion}
                       accessibilityRole="button"
                       accessibilityLabel={
@@ -518,6 +591,27 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
 
               {showAll ? (
                 <View style={styles.allGroupsWrap}>
+                  {showScrollHint ? (
+                    <Animated.View
+                      style={{
+                        opacity: scrollHintBlink,
+                        transform: [{translateY: scrollHintBob}],
+                        alignSelf: 'center',
+                      }}>
+                      <TouchableOpacity
+                        onPress={handleScrollDownHintPress}
+                        activeOpacity={0.82}
+                        style={styles.scrollHintInlinePill}
+                        accessibilityRole="button"
+                        accessibilityLabel="Scroll down to view all locations inline">
+                        <Text style={styles.scrollHintArrow}>⬇</Text>
+                        <Text style={styles.scrollHintText}>
+                          SCROLL DOWN TO VIEW ALL LOCATIONS
+                        </Text>
+                        <Text style={styles.scrollHintArrow}>⬇</Text>
+                      </TouchableOpacity>
+                    </Animated.View>
+                  ) : null}
                   <Text style={styles.allGroupsHeading}>ALL LOCATIONS</Text>
                   {allGroups.map(group => (
                     <View
@@ -539,6 +633,28 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
           )}
         </View>
       </ScrollView>
+
+      {showAll && showScrollHint ? (
+        <Animated.View
+          pointerEvents="box-none"
+          style={[
+            styles.scrollHintWrap,
+            {
+              opacity: scrollHintBlink,
+              transform: [{translateY: scrollHintBob}],
+            },
+          ]}>
+          <TouchableOpacity
+            onPress={handleScrollDownHintPress}
+            activeOpacity={0.82}
+            style={styles.scrollHintPill}
+            accessibilityRole="button"
+            accessibilityLabel="Scroll down to view all locations">
+            <Text style={styles.scrollHintText}>SCROLL DOWN FOR ALL LOCATIONS</Text>
+            <Text style={styles.scrollHintArrow}>⬇</Text>
+          </TouchableOpacity>
+        </Animated.View>
+      ) : null}
     </ImageBackground>
   );
 };
@@ -546,7 +662,15 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    minHeight: 0,
+    height: '100%',
+    overflow: 'hidden',
     backgroundColor: '#FFFFFF',
+  },
+  scrollView: {
+    flex: 1,
+    minHeight: 0,
+    width: '100%',
   },
   whiteOverlay: {
     ...StyleSheet.absoluteFillObject,
@@ -835,6 +959,60 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: typography.fontWeightBold,
   },
+  scrollHintWrap: {
+    position: 'absolute',
+    bottom: 22,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 50,
+    elevation: 50,
+  },
+  scrollHintPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#0B1F3A',
+    borderColor: '#F59E0B',
+    borderWidth: 2,
+    borderRadius: 28,
+    paddingHorizontal: 22,
+    paddingVertical: 11,
+    shadowColor: '#0B1F3A',
+    shadowOffset: {width: 0, height: 6},
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    elevation: 10,
+  },
+  scrollHintInlinePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#0B1F3A',
+    borderColor: '#F59E0B',
+    borderWidth: 2,
+    borderRadius: 24,
+    paddingHorizontal: 20,
+    paddingVertical: 9,
+    marginBottom: 4,
+  },
+  scrollHintText: {
+    color: '#FEF3C7',
+    fontFamily: typography.fontMono,
+    fontSize: 12,
+    fontWeight: typography.fontWeightBold,
+    letterSpacing: 1.2,
+  },
+  scrollHintArrow: {
+    color: '#F59E0B',
+    fontSize: 18,
+    fontWeight: typography.fontWeightBold,
+  },
 });
 
 export default HomeScreen;
+function setShowScrollHint(arg0: boolean) {
+  throw new Error('Function not implemented.');
+}
+

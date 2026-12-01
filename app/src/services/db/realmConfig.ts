@@ -32,6 +32,7 @@ export const SectionSchema: Realm.ObjectSchema = {
     _id: 'string',
     locationId: 'string',
     title: 'string',
+    description: 'string?',
     displayOrder: 'int',
   },
 };
@@ -82,6 +83,7 @@ export const ImageSchema: Realm.ObjectSchema = {
     highlightW: 'float?',
     highlightH: 'float?',
     highlightLabel: 'string?',
+    highlightMarksJson: 'string?',
   },
 };
 
@@ -141,7 +143,7 @@ export async function openRealm(): Promise<Realm> {
   }
   realmInstance = await Realm.open({
     schema: ALL_REALM_SCHEMAS,
-    schemaVersion: 6,
+    schemaVersion: 7,
     onMigration: (_oldRealm: Realm, _newRealm: Realm) => {},
   });
   return realmInstance;

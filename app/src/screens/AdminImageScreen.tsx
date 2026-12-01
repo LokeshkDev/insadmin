@@ -24,7 +24,12 @@ import {
   getImages,
   upsertImage,
 } from '../services/db/realmQueries';
-import {ImageItem, InfoPoint, useContentStore} from '../store/contentStore';
+import {
+  ImageHighlightMark,
+  ImageItem,
+  InfoPoint,
+  useContentStore,
+} from '../store/contentStore';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
 import {spacing} from '../theme/spacing';
@@ -57,12 +62,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
   const [captionInput, setCaptionInput] = useState('');
   const [linkedPhraseInput, setLinkedPhraseInput] = useState('');
   const [autoCloseInput, setAutoCloseInput] = useState(true);
-  const [highlightBox, setHighlightBox] = useState<{
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-  } | null>(null);
+  const [highlightMarks, setHighlightMarks] = useState<ImageHighlightMark[]>([]);
   const [highlightLabelInput, setHighlightLabelInput] = useState('');
   const [previewBoxSize, setPreviewBoxSize] = useState({w: 1, h: 1});
   const bumpContentRevision = useContentStore(
@@ -132,7 +132,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
       setCaptionInput(created.caption || '');
       setLinkedPhraseInput('');
       setAutoCloseInput(true);
-      setHighlightBox(null);
+      setHighlightMarks([]);
       setHighlightLabelInput('');
       setCaptionModalOpen(true);
       bumpContentRevision();
@@ -149,17 +149,22 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
     setCaptionInput(img.caption || '');
     setLinkedPhraseInput(img.linkedPhrase || '');
     setAutoCloseInput(img.autoCloseOnEnd !== false);
-    setHighlightBox(
-      typeof img.highlightX === 'number' && typeof img.highlightW === 'number'
-        ? {
-            x: img.highlightX,
-            y: img.highlightY ?? 0.35,
-            w: img.highlightW,
-            h: img.highlightH ?? 0.24,
-          }
-        : null,
-    );
-    setHighlightLabelInput(img.highlightLabel || '');
+    const existingMarks: ImageHighlightMark[] =
+      Array.isArray(img.highlightMarks) && img.highlightMarks.length > 0
+        ? img.highlightMarks.map(m => ({...m}))
+        : typeof img.highlightX === 'number' && typeof img.highlightW === 'number'
+          ? [
+              {
+                x: img.highlightX,
+                y: img.highlightY ?? 0.35,
+                w: img.highlightW,
+                h: img.highlightH ?? 0.24,
+                label: img.highlightLabel || undefined,
+              },
+            ]
+          : [];
+    setHighlightMarks(existingMarks);
+    setHighlightLabelInput('');
     setCaptionModalOpen(true);
   };
 
@@ -168,6 +173,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
       return;
     }
 
+    const first = highlightMarks[0];
     upsertImage({
       _id: editingImage._id,
       infoPointId: editingImage.infoPointId,
@@ -179,11 +185,12 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
       linkedPhrase: linkedPhraseInput.trim() || null,
       linkedPhraseEndMode: autoCloseInput ? 'sentence' : 'manual',
       autoCloseOnEnd: autoCloseInput,
-      highlightX: highlightBox ? highlightBox.x : null,
-      highlightY: highlightBox ? highlightBox.y : null,
-      highlightW: highlightBox ? highlightBox.w : null,
-      highlightH: highlightBox ? highlightBox.h : null,
-      highlightLabel: highlightLabelInput.trim() || null,
+      highlightX: first ? first.x : null,
+      highlightY: first ? first.y : null,
+      highlightW: first ? first.w : null,
+      highlightH: first ? first.h : null,
+      highlightLabel: first?.label ? first.label : null,
+      highlightMarks,
     });
     bumpContentRevision();
     setCaptionModalOpen(false);
@@ -344,16 +351,24 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
 
             <View style={styles.hlHeaderRow}>
               <Text style={styles.fieldLabel}>
-                Tap Image to Mark Highlighted Part
+                Tap Image to Add Highlight &amp; Arrow Marks ({highlightMarks.length})
               </Text>
-              {highlightBox ? (
+              {highlightMarks.length > 0 ? (
                 <TouchableOpacity
                   style={styles.smallBtn}
-                  onPress={() => setHighlightBox(null)}>
-                  <Text style={styles.smallBtnText}>Clear Box</Text>
+                  onPress={() => setHighlightMarks([])}>
+                  <Text style={styles.smallBtnText}>Clear All</Text>
                 </TouchableOpacity>
               ) : null}
             </View>
+
+            <TextInput
+              value={highlightLabelInput}
+              onChangeText={setHighlightLabelInput}
+              style={styles.input}
+              placeholder="Label for next tapped mark (optional, e.g. Fuel Booster Pump)"
+              placeholderTextColor={colors.textMuted}
+            />
 
             {editingImage ? (
               <Pressable
@@ -367,14 +382,17 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
                   const {locationX, locationY} = e.nativeEvent;
                   const nx = locationX / Math.max(1, previewBoxSize.w);
                   const ny = locationY / Math.max(1, previewBoxSize.h);
-                  const boxW = 0.26;
-                  const boxH = 0.26;
-                  setHighlightBox({
+                  const boxW = 0.22;
+                  const boxH = 0.22;
+                  const nextMark: ImageHighlightMark = {
                     x: Math.max(0, Math.min(1 - boxW, nx - boxW / 2)),
                     y: Math.max(0, Math.min(1 - boxH, ny - boxH / 2)),
                     w: boxW,
                     h: boxH,
-                  });
+                    label: highlightLabelInput.trim() || undefined,
+                  };
+                  setHighlightMarks(prev => [...prev, nextMark]);
+                  setHighlightLabelInput('');
                 }}
                 style={styles.hlStage}>
                 <Image
@@ -382,75 +400,90 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
                   style={styles.hlImg}
                   resizeMode="contain"
                 />
-                {highlightBox ? (
+                {highlightMarks.length > 0 ? (
                   <>
-                    <View
-                      pointerEvents="none"
-                      style={[
-                        styles.hlOverlayBox,
-                        {
-                          left: `${highlightBox.x * 100}%`,
-                          top: `${highlightBox.y * 100}%`,
-                          width: `${highlightBox.w * 100}%`,
-                          height: `${highlightBox.h * 100}%`,
-                        },
-                      ]}
-                    />
+                    {highlightMarks.map((mark, idx) => (
+                      <View
+                        key={`admin_hlbox_${idx}_${mark.x}_${mark.y}`}
+                        pointerEvents="none"
+                        style={[
+                          styles.hlOverlayBox,
+                          {
+                            left: `${mark.x * 100}%`,
+                            top: `${mark.y * 100}%`,
+                            width: `${mark.w * 100}%`,
+                            height: `${mark.h * 100}%`,
+                          },
+                        ]}>
+                        <Text style={styles.hlMarkIndexBadge}>#{idx + 1}</Text>
+                      </View>
+                    ))}
                     {(() => {
                       const w = Math.max(1, previewBoxSize.w);
                       const h = Math.max(1, previewBoxSize.h);
-                      const cx = (highlightBox.x + highlightBox.w / 2) * w;
-                      const cy = (highlightBox.y + highlightBox.h / 2) * h;
-                      const fromBelow = highlightBox.y < 0.24;
-                      const tipY = fromBelow
-                        ? Math.min(h - 6, (highlightBox.y + highlightBox.h) * h + 2)
-                        : Math.max(6, highlightBox.y * h - 2);
-                      const tailY = fromBelow ? Math.min(h - 4, tipY + 34) : Math.max(4, tipY - 34);
-                      const tailX = cx < w / 2 ? Math.min(w - 10, cx + 16) : Math.max(10, cx - 16);
-                      const angle = Math.atan2(tipY - tailY, cx - tailX);
-                      const headLen = 11;
-                      const p1x = cx - headLen * Math.cos(angle - Math.PI / 6);
-                      const p1y = tipY - headLen * Math.sin(angle - Math.PI / 6);
-                      const p2x = cx - headLen * Math.cos(angle + Math.PI / 6);
-                      const p2y = tipY - headLen * Math.sin(angle + Math.PI / 6);
                       return (
                         <Svg
                           width={w}
                           height={h}
                           style={StyleSheet.absoluteFill}
                           pointerEvents="none">
-                          <Line
-                            x1={tailX}
-                            y1={tailY}
-                            x2={cx}
-                            y2={tipY}
-                            stroke="#0B1F3A"
-                            strokeWidth={6}
-                            strokeLinecap="round"
-                          />
-                          <Line
-                            x1={tailX}
-                            y1={tailY}
-                            x2={cx}
-                            y2={tipY}
-                            stroke="#F59E0B"
-                            strokeWidth={3}
-                            strokeLinecap="round"
-                          />
-                          <Polygon
-                            points={`${cx},${tipY} ${p1x},${p1y} ${p2x},${p2y}`}
-                            fill="#F59E0B"
-                            stroke="#0B1F3A"
-                            strokeWidth={1.5}
-                          />
-                          <Circle
-                            cx={cx}
-                            cy={cy}
-                            r={4}
-                            fill="#F59E0B"
-                            stroke="#0B1F3A"
-                            strokeWidth={1.5}
-                          />
+                          {highlightMarks.map((mark, idx) => {
+                            const cx = (mark.x + mark.w / 2) * w;
+                            const cy = (mark.y + mark.h / 2) * h;
+                            const fromBelow = mark.y < 0.24;
+                            const tipY = fromBelow
+                              ? Math.min(h - 6, (mark.y + mark.h) * h + 2)
+                              : Math.max(6, mark.y * h - 2);
+                            const tailY = fromBelow
+                              ? Math.min(h - 4, tipY + 34)
+                              : Math.max(4, tipY - 34);
+                            const tailX =
+                              cx < w / 2
+                                ? Math.min(w - 10, cx + 16)
+                                : Math.max(10, cx - 16);
+                            const angle = Math.atan2(tipY - tailY, cx - tailX);
+                            const headLen = 11;
+                            const p1x = cx - headLen * Math.cos(angle - Math.PI / 6);
+                            const p1y = tipY - headLen * Math.sin(angle - Math.PI / 6);
+                            const p2x = cx - headLen * Math.cos(angle + Math.PI / 6);
+                            const p2y = tipY - headLen * Math.sin(angle + Math.PI / 6);
+                            return (
+                              <React.Fragment key={`admin_arrow_${idx}`}>
+                                <Line
+                                  x1={tailX}
+                                  y1={tailY}
+                                  x2={cx}
+                                  y2={tipY}
+                                  stroke="#0B1F3A"
+                                  strokeWidth={6}
+                                  strokeLinecap="round"
+                                />
+                                <Line
+                                  x1={tailX}
+                                  y1={tailY}
+                                  x2={cx}
+                                  y2={tipY}
+                                  stroke="#F59E0B"
+                                  strokeWidth={3}
+                                  strokeLinecap="round"
+                                />
+                                <Polygon
+                                  points={`${cx},${tipY} ${p1x},${p1y} ${p2x},${p2y}`}
+                                  fill="#F59E0B"
+                                  stroke="#0B1F3A"
+                                  strokeWidth={1.5}
+                                />
+                                <Circle
+                                  cx={cx}
+                                  cy={cy}
+                                  r={4}
+                                  fill="#F59E0B"
+                                  stroke="#0B1F3A"
+                                  strokeWidth={1.5}
+                                />
+                              </React.Fragment>
+                            );
+                          })}
                         </Svg>
                       );
                     })()}
@@ -459,13 +492,35 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
               </Pressable>
             ) : null}
 
-            <TextInput
-              value={highlightLabelInput}
-              onChangeText={setHighlightLabelInput}
-              style={styles.input}
-              placeholder="Optional part label (e.g. Fuel Booster Pump)"
-              placeholderTextColor={colors.textMuted}
-            />
+            {highlightMarks.length > 0 ? (
+              <View style={styles.marksListBox}>
+                {highlightMarks.map((m, idx) => (
+                  <View key={`mark_row_${idx}`} style={styles.markRow}>
+                    <Text style={styles.markNum}>#{idx + 1}</Text>
+                    <TextInput
+                      value={m.label || ''}
+                      onChangeText={val =>
+                        setHighlightMarks(prev =>
+                          prev.map((item, i) =>
+                            i === idx ? {...item, label: val} : item,
+                          ),
+                        )
+                      }
+                      style={[styles.input, styles.markLabelInput]}
+                      placeholder={`Part label #${idx + 1} (optional)`}
+                      placeholderTextColor={colors.textMuted}
+                    />
+                    <TouchableOpacity
+                      style={[styles.smallBtn, styles.deleteBtn]}
+                      onPress={() =>
+                        setHighlightMarks(prev => prev.filter((_, i) => i !== idx))
+                      }>
+                      <Text style={styles.deleteBtnText}>Remove</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </View>
+            ) : null}
 
             <View style={styles.modalActions}>
               <TouchableOpacity
@@ -758,8 +813,38 @@ const styles = StyleSheet.create({
     position: 'absolute',
     borderWidth: 2.5,
     borderColor: '#F59E0B',
-    backgroundColor: 'rgba(245, 158, 11, 0.24)',
+    backgroundColor: 'rgba(245, 158, 11, 0.22)',
     borderRadius: 6,
+  },
+  hlMarkIndexBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#0B1F3A',
+    color: '#FBBF24',
+    fontSize: 10,
+    fontWeight: '700',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  marksListBox: {
+    gap: 6,
+    marginTop: 4,
+  },
+  markRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  markNum: {
+    color: colors.highlight,
+    fontWeight: typography.fontWeightBold,
+    fontSize: 12,
+    width: 24,
+  },
+  markLabelInput: {
+    flex: 1,
+    paddingVertical: 6,
   },
 });
 

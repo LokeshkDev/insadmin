@@ -94,6 +94,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     undefined,
   );
   const [sectionTitleInput, setSectionTitleInput] = useState('');
+  const [sectionDescInput, setSectionDescInput] = useState('');
   const [sectionOrderInput, setSectionOrderInput] = useState('1');
   const [sectionModalImagePath, setSectionModalImagePath] = useState<string | null>(
     null,
@@ -163,6 +164,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   const openAddSection = () => {
     setEditingSectionId(undefined);
     setSectionTitleInput('');
+    setSectionDescInput('');
     setSectionOrderInput(String(sections.length + 1));
     setSectionModalImagePath(null);
     setSectionModalRemoveImg(false);
@@ -172,6 +174,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   const openEditSection = (sec: Section) => {
     setEditingSectionId(sec._id);
     setSectionTitleInput(sec.title);
+    setSectionDescInput(sec.description || '');
     setSectionOrderInput(String(sec.displayOrder));
     setSectionModalImagePath(sectionImages[sec._id] || null);
     setSectionModalRemoveImg(false);
@@ -221,6 +224,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
       _id: editingSectionId,
       locationId,
       title: sectionTitleInput.trim(),
+      description: sectionDescInput.trim(),
       displayOrder: parseInt(sectionOrderInput, 10) || 1,
     });
     if (sectionModalImagePath) {
@@ -768,6 +772,15 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
               style={styles.input}
               placeholder="e.g. Flight Controls"
               placeholderTextColor={colors.textMuted}
+            />
+            <Text style={styles.fieldLabel}>Section Description (optional)</Text>
+            <TextInput
+              value={sectionDescInput}
+              onChangeText={setSectionDescInput}
+              style={styles.input}
+              placeholder="Short summary shown at top of section page"
+              placeholderTextColor={colors.textMuted}
+              multiline
             />
             <Text style={styles.fieldLabel}>Display Order</Text>
             <TextInput

@@ -40,7 +40,7 @@ router.post(
   verifyToken,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { locationId, title, displayOrder } = req.body ?? {};
+      const { locationId, title, description, displayOrder } = req.body ?? {};
 
       if (
         typeof locationId !== 'string' ||
@@ -72,6 +72,7 @@ router.post(
         _id: uuidv4(),
         locationId,
         title: title.trim(),
+        description: typeof description === 'string' ? description.trim() : '',
         displayOrder: displayOrder ?? 0,
       });
 
@@ -87,7 +88,7 @@ router.put(
   verifyToken,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { locationId, title, displayOrder } = req.body ?? {};
+      const { locationId, title, description, displayOrder } = req.body ?? {};
       const updates: Record<string, unknown> = {};
 
       if (locationId !== undefined) {
@@ -111,6 +112,11 @@ router.put(
           return;
         }
         updates.title = title.trim();
+      }
+
+      if (description !== undefined) {
+        updates.description =
+          typeof description === 'string' ? description.trim() : '';
       }
 
       if (displayOrder !== undefined) {

@@ -19,6 +19,11 @@ const sectionSchema = new Schema<ISection>(
       required: true,
       trim: true,
     },
+    description: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     displayOrder: {
       type: Number,
       default: 0,

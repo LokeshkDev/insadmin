@@ -11,7 +11,7 @@ import { Section } from '../db/models/Section';
 import { Translation } from '../db/models/Translation';
 import { getPackagesDir } from '../services/packageService';
 import { ensureVoiceClipsForScripts } from '../services/voiceSynthService';
-import { SyncCheckResponse } from '../types';
+import { SyncCheckResponse, IImageHighlightMark } from '../types';
 
 const router = Router();
 
@@ -126,6 +126,19 @@ router.get(
         highlightH:
           typeof img.highlightH === 'number' ? img.highlightH : null,
         highlightLabel: img.highlightLabel || '',
+        highlightMarks: Array.isArray(img.highlightMarks)
+          ? (img.highlightMarks as IImageHighlightMark[])
+          : typeof img.highlightX === 'number' && typeof img.highlightW === 'number'
+            ? [
+                {
+                  x: img.highlightX,
+                  y: img.highlightY ?? 0.35,
+                  w: img.highlightW,
+                  h: img.highlightH ?? 0.24,
+                  label: img.highlightLabel || '',
+                },
+              ]
+            : [],
         localPath: img.filename,
         downloadUrl: `/uploads/${encodeURIComponent(img.filename)}`,
       }));

@@ -183,6 +183,10 @@ export function applyContentJSON(
           _id: String(item._id),
           locationId: String(item.locationId),
           title: String(item.title),
+          description:
+            typeof item.description === 'string' && item.description.trim()
+              ? item.description.trim()
+              : undefined,
           displayOrder: Number(item.displayOrder ?? 1),
         },
         Realm.UpdateMode.Modified,
@@ -225,6 +229,26 @@ export function applyContentJSON(
 
     for (const img of payload.images) {
       const item = img as Record<string, unknown>;
+      let rawMarks: unknown = item.highlightMarks ?? item.highlightMarksJson;
+      if (typeof rawMarks === 'string' && rawMarks.trim()) {
+        try {
+          rawMarks = JSON.parse(rawMarks);
+        } catch {
+          rawMarks = null;
+        }
+      }
+      const validMarks = Array.isArray(rawMarks)
+        ? rawMarks.filter(
+            (m): m is Record<string, unknown> =>
+              Boolean(m) &&
+              typeof m === 'object' &&
+              typeof (m as Record<string, unknown>).x === 'number' &&
+              typeof (m as Record<string, unknown>).w === 'number' &&
+              ((m as Record<string, unknown>).w as number) > 0,
+          )
+        : [];
+      const firstMark = validMarks[0];
+
       realm.create(
         'ImageObj',
         {
@@ -270,16 +294,37 @@ export function applyContentJSON(
               ? item.autoCloseOnEnd
               : true,
           highlightX:
-            typeof item.highlightX === 'number' ? item.highlightX : undefined,
+            typeof firstMark?.x === 'number'
+              ? firstMark.x
+              : typeof item.highlightX === 'number'
+                ? item.highlightX
+                : undefined,
           highlightY:
-            typeof item.highlightY === 'number' ? item.highlightY : undefined,
+            typeof firstMark?.y === 'number'
+              ? firstMark.y
+              : typeof item.highlightY === 'number'
+                ? item.highlightY
+                : undefined,
           highlightW:
-            typeof item.highlightW === 'number' ? item.highlightW : undefined,
+            typeof firstMark?.w === 'number'
+              ? firstMark.w
+              : typeof item.highlightW === 'number'
+                ? item.highlightW
+                : undefined,
           highlightH:
-            typeof item.highlightH === 'number' ? item.highlightH : undefined,
-          highlightLabel: item.highlightLabel
-            ? String(item.highlightLabel)
-            : undefined,
+            typeof firstMark?.h === 'number'
+              ? firstMark.h
+              : typeof item.highlightH === 'number'
+                ? item.highlightH
+                : undefined,
+          highlightLabel:
+            typeof firstMark?.label === 'string' && firstMark.label.trim()
+              ? firstMark.label.trim()
+              : item.highlightLabel
+                ? String(item.highlightLabel)
+                : undefined,
+          highlightMarksJson:
+            validMarks.length > 0 ? JSON.stringify(validMarks) : undefined,
         },
         Realm.UpdateMode.Modified,
       );

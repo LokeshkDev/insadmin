@@ -244,6 +244,13 @@ interface SyncImageEntry {
   highlightW?: number | null;
   highlightH?: number | null;
   highlightLabel?: string;
+  highlightMarks?: Array<{
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    label?: string;
+  }>;
   updatedAt?: string;
 }
 

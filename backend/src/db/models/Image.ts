@@ -99,6 +99,19 @@ const imageSchema = new Schema<IImage>(
       default: '',
       trim: true,
     },
+    highlightMarks: {
+      type: [
+        {
+          _id: false,
+          x: { type: Number, required: true },
+          y: { type: Number, required: true },
+          w: { type: Number, required: true },
+          h: { type: Number, required: true },
+          label: { type: String, default: '', trim: true },
+        },
+      ],
+      default: [],
+    },
     mimeType: {
       type: String,
       default: 'image/jpeg',
