@@ -305,6 +305,7 @@ export interface StaggerRevealProps {
   duration?: number;
   distance?: number;
   scaleFrom?: number;
+  startOpacity?: number;
   reduceMotion?: boolean;
   triggerKey?: string | number | null;
   style?: StyleProp<ViewStyle>;
@@ -321,6 +322,7 @@ export const StaggerReveal: React.FC<StaggerRevealProps> = ({
   duration = 420,
   distance = 24,
   scaleFrom = 0.94,
+  startOpacity = 0,
   reduceMotion = false,
   triggerKey = 'mount',
   style,
@@ -353,7 +355,13 @@ export const StaggerReveal: React.FC<StaggerRevealProps> = ({
       style={[
         style,
         {
-          opacity: progress,
+          opacity:
+            startOpacity >= 1
+              ? 1
+              : progress.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [startOpacity, 1],
+                }),
           transform: [
             {
               translateY: progress.interpolate({

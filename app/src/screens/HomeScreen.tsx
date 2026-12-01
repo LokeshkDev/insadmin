@@ -11,7 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import {useFocusEffect} from '@react-navigation/native';
+import {useFocusEffect, useIsFocused} from '@react-navigation/native';
 import {StackScreenProps} from '@react-navigation/stack';
 import {VisitorStackParamList} from '../navigation/VisitorNavigator';
 import {openRealm} from '../services/db/realmConfig';
@@ -28,10 +28,8 @@ import {Location, Section, useContentStore} from '../store/contentStore';
 import {useSettingsStore} from '../store/settingsStore';
 import {
   AnimaxxingPressable,
-  MOTION_TOKENS,
   PingBeacon,
   SlowBumpCard,
-  StaggerReveal,
   useReduceMotion,
   useRiseIn,
   useSweepRule,
@@ -106,6 +104,8 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
   const [sectionCards, setSectionCards] = useState<SectionCardData[]>([]);
   const [allGroups, setAllGroups] = useState<LocationSectionGroup[]>([]);
   const [showAll, setShowAll] = useState(false);
+  const isFocused = useIsFocused();
+  const scrollRef = useRef<ScrollView>(null);
   const reduceMotion = useReduceMotion();
   const topBarStyle = useRiseIn({
     delay: 20,
@@ -116,12 +116,6 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
   const headerRuleStyle = useSweepRule({
     delay: 140,
     duration: 500,
-    reduceMotion,
-    triggerKey: selectedHomeLocId || 'none',
-  });
-  const stageEnterStyle = useRiseIn({
-    duration: MOTION_TOKENS.duration.page,
-    distance: MOTION_TOKENS.distance.component,
     reduceMotion,
     triggerKey: selectedHomeLocId || 'none',
   });
@@ -163,6 +157,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
     useCallback(() => {
       let active = true;
       setShowAll(false);
+      scrollRef.current?.scrollTo({y: 0, animated: false});
 
       const initHome = async () => {
         try {
@@ -178,7 +173,9 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
           const resolvedAssigned = allLocs.find(
             l => l._id === assignedLocation,
           );
-          const initialLocId = resolvedAssigned ? resolvedAssigned._id : null;
+          const initialLocId = resolvedAssigned
+            ? resolvedAssigned._id
+            : allLocs[0]?._id ?? null;
           setSelectedHomeLocId(initialLocId);
           loadSectionCardsForLocation(initialLocId);
           loadAllGroups(initialLocId);
@@ -268,7 +265,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
     250,
     Math.min(365, Math.floor((rowMaxWidth - spacing.lg * 2) / 3)),
   );
-  const cardHeight = Math.max(225, Math.min(305, Math.round(windowHeight * 0.36)));
+  const cardHeight = Math.max(255, Math.min(335, Math.round(windowHeight * 0.4)));
 
   const renderSectionCard = (
     card: SectionCardData,
@@ -277,18 +274,10 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
     isHereStation = false,
   ) => {
     const imagePath = card.imagePath;
-    const plateNo = String(idx + 1).padStart(2, '0');
     return (
-      <StaggerReveal
+      <View
         key={card.section._id}
-        index={idx}
-        baseDelay={110}
-        stepMs={80}
-        duration={440}
-        distance={26}
-        scaleFrom={0.93}
-        reduceMotion={reduceMotion}
-        triggerKey={`${locationId}_${showAll ? 'all' : 'cur'}`}>
+        style={{width: cardWidth, height: cardHeight}}>
         <AnimaxxingPressable
           onPress={() => handleSectionCardPress(card, locationId)}
           reduceMotion={reduceMotion}
@@ -296,7 +285,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
           accessibilityLabel={`Open section ${card.section.title}`}
           style={{width: cardWidth, height: cardHeight}}>
           <SlowBumpCard
-            active={isHereStation}
+            active={isFocused && isHereStation}
             delayMs={idx * 260}
             reduceMotion={reduceMotion}
             style={[
@@ -314,57 +303,31 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
               {imagePath ? (
                 <Image
                   source={{uri: normalizeImageUri(imagePath)}}
-                  style={styles.cardBgImage}
-                  resizeMode="cover"
+                  style={styles.cardFullImage}
+                  resizeMode="contain"
                 />
               ) : (
-                <View style={styles.cardFallbackSurface}>
-                  <Image
-                    source={SECTION_FALLBACK}
-                    style={styles.cardFallbackImage}
-                    resizeMode="cover"
-                  />
-                  <View style={styles.cardFallbackTint} />
-                </View>
+                <Image
+                  source={SECTION_FALLBACK}
+                  style={styles.cardFullImage}
+                  resizeMode="contain"
+                />
               )}
-              <View style={styles.plateBadge}>
-                <View style={styles.plateDot} />
-                <Text style={styles.plateBadgeText}>{plateNo}</Text>
-              </View>
-              {isHereStation ? (
-                <View style={styles.cardHereBadge}>
-                  <PingBeacon
-                    color="#F97316"
-                    size={7}
-                    reduceMotion={reduceMotion}
-                  />
-                  <Text style={styles.cardHereBadgeText}>YOU ARE HERE</Text>
-                </View>
-              ) : null}
             </View>
 
             <View style={styles.cardHairline} />
 
-            <View style={styles.cardEditorialBody}>
-              <View style={styles.cardTopMetaRow}>
-                <Text style={styles.cardMetaMono}>
-                  ARCHIVE {plateNo} · {card.infoPointCount}{' '}
-                  {card.infoPointCount === 1 ? 'TOPIC' : 'TOPICS'}
-                </Text>
-              </View>
+            <View style={styles.cardBottomBox}>
               <Text style={styles.cardTitle} numberOfLines={2}>
                 {card.section.title}
               </Text>
-              <View style={styles.cardFooterRow}>
-                <Text style={styles.cardExploreText}>EXPLORE EXHIBIT</Text>
-                <View style={styles.playAffordance}>
-                  <Text style={styles.playAffordanceIcon}>→</Text>
-                </View>
+              <View style={styles.cardActionButton}>
+                <Text style={styles.cardActionButtonText}>OPEN SECTION →</Text>
               </View>
             </View>
           </SlowBumpCard>
         </AnimaxxingPressable>
-      </StaggerReveal>
+      </View>
     );
   };
 
@@ -434,9 +397,10 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
       </Animated.View>
 
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={styles.scrollBody}
         showsVerticalScrollIndicator={false}>
-        <Animated.View style={[styles.sectionsStage, stageEnterStyle]}>
+        <View style={styles.sectionsStage}>
           {!resolvedConfiguredLoc && !selectedHomeLocId ? (
             <View style={styles.emptyStationCard}>
               <Text style={styles.emptyStationTitle}>
@@ -487,16 +451,9 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
                 )}
 
                 {allGroups.length > 0 ? (
-                  <StaggerReveal
+                  <View
                     key="all_stations_card"
-                    index={sectionCards.length}
-                    baseDelay={110}
-                    stepMs={80}
-                    duration={440}
-                    distance={26}
-                    scaleFrom={0.93}
-                    reduceMotion={reduceMotion}
-                    triggerKey={`${selectedHomeLocId}_${showAll ? 'all' : 'cur'}`}>
+                    style={{width: cardWidth, height: cardHeight}}>
                     <AnimaxxingPressable
                       onPress={() => setShowAll(prev => !prev)}
                       reduceMotion={reduceMotion}
@@ -520,41 +477,27 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
                       <View style={styles.cardMediaBox}>
                         <Image
                           source={SECTION_FALLBACK}
-                          style={styles.cardFallbackImage}
-                          resizeMode="cover"
+                          style={styles.cardFullImage}
+                          resizeMode="contain"
                         />
-                        <View style={styles.allCardOverlayTint} />
-                        <View style={styles.plateBadge}>
-                          <View style={styles.plateDot} />
-                          <Text style={styles.plateBadgeText}>
-                            {showAll ? 'CUR' : 'ALL'}
-                          </Text>
-                        </View>
                       </View>
                       <View style={styles.cardHairline} />
-                      <View style={styles.cardEditorialBody}>
-                        <View style={styles.cardTopMetaRow}>
-                          <Text style={styles.cardMetaMono}>
-                            FULL AIRCRAFT · {allGroups.length}{' '}
-                            {allGroups.length === 1 ? 'STATION' : 'STATIONS'}
-                          </Text>
-                        </View>
+                      <View style={styles.cardBottomBox}>
                         <Text style={styles.cardTitle} numberOfLines={2}>
-                          {showAll ? 'Current Station Only' : 'All Stations & Exhibits'}
+                          {showAll ? 'Default Station' : 'All Locations'}
                         </Text>
-                        <View style={styles.cardFooterRow}>
-                          <Text style={styles.cardExploreText}>
-                            {showAll ? 'CURRENT ONLY' : 'ALL'}
+                        <View
+                          style={[
+                            styles.cardActionButton,
+                            styles.allActionButton,
+                          ]}>
+                          <Text style={styles.cardActionButtonText}>
+                            {showAll ? 'DEFAULT STATION ↑' : 'ALL →'}
                           </Text>
-                          <View style={styles.playAffordance}>
-                            <Text style={styles.playAffordanceIcon}>
-                              {showAll ? '↑' : '→'}
-                            </Text>
-                          </View>
                         </View>
                       </View>
                     </AnimaxxingPressable>
-                  </StaggerReveal>
+                  </View>
                 ) : null}
               </View>
 
@@ -579,7 +522,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
               ) : null}
             </>
           )}
-        </Animated.View>
+        </View>
       </ScrollView>
     </ImageBackground>
   );
@@ -742,10 +685,6 @@ const styles = StyleSheet.create({
   allCardStripe: {
     backgroundColor: '#B45309',
   },
-  allCardOverlayTint: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(11, 31, 58, 0.36)',
-  },
   sectionCard: {
     borderRadius: 6,
     overflow: 'hidden',
@@ -772,146 +711,62 @@ const styles = StyleSheet.create({
     backgroundColor: '#F97316',
     height: 4,
   },
-  cardHereBadge: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(255, 247, 237, 0.94)',
-    borderColor: '#F97316',
-    borderWidth: 1,
-    borderRadius: 3,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  cardHereBadgeText: {
-    color: '#9A3412',
-    fontFamily: typography.fontMono,
-    fontSize: 9,
-    fontWeight: typography.fontWeightBold,
-    letterSpacing: 0.9,
-  },
   cardAccentStripe: {
     height: 3,
     width: '100%',
     backgroundColor: '#0B3D91',
   },
   cardMediaBox: {
-    flex: 1.25,
+    flex: 1,
     position: 'relative',
-    backgroundColor: '#0F1E36',
-    overflow: 'hidden',
-  },
-  cardBgImage: {
-    ...StyleSheet.absoluteFillObject,
-    width: '100%',
-    height: '100%',
-  },
-  cardFallbackSurface: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#132744',
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
+    padding: 6,
     overflow: 'hidden',
   },
-  cardFallbackImage: {
-    ...StyleSheet.absoluteFillObject,
+  cardFullImage: {
     width: '100%',
     height: '100%',
-    opacity: 0.72,
-  },
-  cardFallbackTint: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(7, 17, 34, 0.25)',
-  },
-  plateBadge: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(11, 31, 58, 0.86)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
-    borderRadius: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-  },
-  plateDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: '#F59E0B',
-  },
-  plateBadgeText: {
-    color: '#FFFFFF',
-    fontFamily: typography.fontMono,
-    fontSize: 10,
-    fontWeight: typography.fontWeightBold,
-    letterSpacing: 1.0,
   },
   cardHairline: {
     height: 1,
     backgroundColor: 'rgba(11, 31, 58, 0.14)',
   },
-  cardEditorialBody: {
-    flex: 1,
-    paddingHorizontal: spacing.sm + 4,
-    paddingVertical: 9,
-    justifyContent: 'space-between',
-    backgroundColor: 'rgba(255, 255, 255, 0.96)',
-  },
-  cardTopMetaRow: {
-    flexDirection: 'row',
+  cardBottomBox: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 12,
+    gap: 10,
     alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  cardMetaMono: {
-    color: '#B45309',
-    fontFamily: typography.fontMono,
-    fontSize: 10,
-    fontWeight: typography.fontWeightBold,
-    letterSpacing: 1.0,
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
   },
   cardTitle: {
     color: '#0B1F3A',
     fontFamily: typography.fontSerif,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: typography.fontWeightBold,
-    lineHeight: 20,
+    lineHeight: 22,
+    textAlign: 'center',
   },
-  cardFooterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 4,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(11, 31, 58, 0.08)',
-  },
-  cardExploreText: {
-    color: '#475569',
-    fontFamily: typography.fontMono,
-    fontSize: 10,
-    fontWeight: typography.fontWeightBold,
-    letterSpacing: 1.0,
-  },
-  playAffordance: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(11, 61, 145, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(11, 61, 145, 0.25)',
+  cardActionButton: {
+    width: '100%',
+    backgroundColor: '#0B3D91',
+    borderRadius: 4,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playAffordanceIcon: {
-    color: '#0B3D91',
+  allActionButton: {
+    backgroundColor: '#B45309',
+  },
+  cardActionButtonText: {
+    color: '#FFFFFF',
+    fontFamily: typography.fontMono,
     fontSize: 12,
     fontWeight: typography.fontWeightBold,
+    letterSpacing: 1.1,
   },
   allGroupsWrap: {
     marginTop: spacing.lg,
