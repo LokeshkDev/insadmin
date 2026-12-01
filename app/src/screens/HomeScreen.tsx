@@ -30,6 +30,7 @@ import {
   AnimaxxingPressable,
   MOTION_TOKENS,
   PingBeacon,
+  SlowBumpCard,
   StaggerReveal,
   useReduceMotion,
   useRiseIn,
@@ -273,6 +274,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
     card: SectionCardData,
     locationId: string,
     idx: number,
+    isHereStation = false,
   ) => {
     const imagePath = card.imagePath;
     const plateNo = String(idx + 1).padStart(2, '0');
@@ -292,50 +294,75 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
           reduceMotion={reduceMotion}
           accessibilityRole="button"
           accessibilityLabel={`Open section ${card.section.title}`}
-          style={[styles.sectionCard, {width: cardWidth, height: cardHeight}]}>
-          <View style={styles.cardAccentStripe} />
-          <View style={styles.cardMediaBox}>
-            {imagePath ? (
-              <Image
-                source={{uri: normalizeImageUri(imagePath)}}
-                style={styles.cardBgImage}
-                resizeMode="cover"
-              />
-            ) : (
-              <View style={styles.cardFallbackSurface}>
+          style={{width: cardWidth, height: cardHeight}}>
+          <SlowBumpCard
+            active={isHereStation}
+            delayMs={idx * 260}
+            reduceMotion={reduceMotion}
+            style={[
+              styles.sectionCard,
+              isHereStation && styles.hereSectionCard,
+              {width: cardWidth, height: cardHeight},
+            ]}>
+            <View
+              style={[
+                styles.cardAccentStripe,
+                isHereStation && styles.hereCardStripe,
+              ]}
+            />
+            <View style={styles.cardMediaBox}>
+              {imagePath ? (
                 <Image
-                  source={SECTION_FALLBACK}
-                  style={styles.cardFallbackImage}
+                  source={{uri: normalizeImageUri(imagePath)}}
+                  style={styles.cardBgImage}
                   resizeMode="cover"
                 />
-                <View style={styles.cardFallbackTint} />
+              ) : (
+                <View style={styles.cardFallbackSurface}>
+                  <Image
+                    source={SECTION_FALLBACK}
+                    style={styles.cardFallbackImage}
+                    resizeMode="cover"
+                  />
+                  <View style={styles.cardFallbackTint} />
+                </View>
+              )}
+              <View style={styles.plateBadge}>
+                <View style={styles.plateDot} />
+                <Text style={styles.plateBadgeText}>{plateNo}</Text>
               </View>
-            )}
-            <View style={styles.plateBadge}>
-              <View style={styles.plateDot} />
-              <Text style={styles.plateBadgeText}>{plateNo}</Text>
+              {isHereStation ? (
+                <View style={styles.cardHereBadge}>
+                  <PingBeacon
+                    color="#F97316"
+                    size={7}
+                    reduceMotion={reduceMotion}
+                  />
+                  <Text style={styles.cardHereBadgeText}>YOU ARE HERE</Text>
+                </View>
+              ) : null}
             </View>
-          </View>
 
-          <View style={styles.cardHairline} />
+            <View style={styles.cardHairline} />
 
-          <View style={styles.cardEditorialBody}>
-            <View style={styles.cardTopMetaRow}>
-              <Text style={styles.cardMetaMono}>
-                ARCHIVE {plateNo} · {card.infoPointCount}{' '}
-                {card.infoPointCount === 1 ? 'TOPIC' : 'TOPICS'}
+            <View style={styles.cardEditorialBody}>
+              <View style={styles.cardTopMetaRow}>
+                <Text style={styles.cardMetaMono}>
+                  ARCHIVE {plateNo} · {card.infoPointCount}{' '}
+                  {card.infoPointCount === 1 ? 'TOPIC' : 'TOPICS'}
+                </Text>
+              </View>
+              <Text style={styles.cardTitle} numberOfLines={2}>
+                {card.section.title}
               </Text>
-            </View>
-            <Text style={styles.cardTitle} numberOfLines={2}>
-              {card.section.title}
-            </Text>
-            <View style={styles.cardFooterRow}>
-              <Text style={styles.cardExploreText}>EXPLORE EXHIBIT</Text>
-              <View style={styles.playAffordance}>
-                <Text style={styles.playAffordanceIcon}>→</Text>
+              <View style={styles.cardFooterRow}>
+                <Text style={styles.cardExploreText}>EXPLORE EXHIBIT</Text>
+                <View style={styles.playAffordance}>
+                  <Text style={styles.playAffordanceIcon}>→</Text>
+                </View>
               </View>
             </View>
-          </View>
+          </SlowBumpCard>
         </AnimaxxingPressable>
       </StaggerReveal>
     );
@@ -448,7 +475,15 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
 
               <View style={styles.cardsRow}>
                 {sectionCards.map((card, idx) =>
-                  renderSectionCard(card, selectedHomeLocId as string, idx),
+                  renderSectionCard(
+                    card,
+                    selectedHomeLocId as string,
+                    idx,
+                    Boolean(
+                      resolvedConfiguredLoc &&
+                        selectedHomeLocId === resolvedConfiguredLoc._id,
+                    ),
+                  ),
                 )}
 
                 {allGroups.length > 0 ? (
@@ -723,6 +758,40 @@ const styles = StyleSheet.create({
     shadowOffset: {width: 0, height: 6},
     shadowOpacity: 0.1,
     shadowRadius: 12,
+  },
+  hereSectionCard: {
+    borderWidth: 2,
+    borderColor: '#F97316',
+    elevation: 7,
+    shadowColor: '#F97316',
+    shadowOffset: {width: 0, height: 6},
+    shadowOpacity: 0.22,
+    shadowRadius: 14,
+  },
+  hereCardStripe: {
+    backgroundColor: '#F97316',
+    height: 4,
+  },
+  cardHereBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255, 247, 237, 0.94)',
+    borderColor: '#F97316',
+    borderWidth: 1,
+    borderRadius: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  cardHereBadgeText: {
+    color: '#9A3412',
+    fontFamily: typography.fontMono,
+    fontSize: 9,
+    fontWeight: typography.fontWeightBold,
+    letterSpacing: 0.9,
   },
   cardAccentStripe: {
     height: 3,

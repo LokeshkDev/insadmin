@@ -657,3 +657,83 @@ const beaconStyles = StyleSheet.create({
     zIndex: 1,
   },
 });
+
+export interface SlowBumpCardProps {
+  children: React.ReactNode;
+  active?: boolean;
+  delayMs?: number;
+  reduceMotion?: boolean;
+  style?: StyleProp<ViewStyle>;
+}
+
+/**
+ * Gentle slow breathing/bumping scale loop (~2.4s cycle) to highlight
+ * active "You Are Here" station exhibit cards without distraction.
+ */
+export const SlowBumpCard: React.FC<SlowBumpCardProps> = ({
+  children,
+  active = true,
+  delayMs = 0,
+  reduceMotion = false,
+  style,
+}) => {
+  const bump = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    bump.stopAnimation();
+    if (!active || reduceMotion) {
+      bump.setValue(0);
+      return;
+    }
+
+    const loop = Animated.loop(
+      Animated.sequence([
+        ...(delayMs > 0 ? [Animated.delay(delayMs)] : []),
+        Animated.timing(bump, {
+          toValue: 1,
+          duration: 1200,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(bump, {
+          toValue: 0,
+          duration: 1200,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ]),
+    );
+    loop.start();
+
+    return () => {
+      loop.stop();
+    };
+  }, [active, bump, delayMs, reduceMotion]);
+
+  return (
+    <Animated.View
+      style={[
+        style,
+        active && !reduceMotion
+          ? {
+              transform: [
+                {
+                  scale: bump.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [1, 1.032],
+                  }),
+                },
+                {
+                  translateY: bump.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0, -3],
+                  }),
+                },
+              ],
+            }
+          : undefined,
+      ]}>
+      {children}
+    </Animated.View>
+  );
+};
