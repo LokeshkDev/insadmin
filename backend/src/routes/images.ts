@@ -3,6 +3,7 @@ import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
 import { Image } from '../db/models/Image';
 import { InfoPoint } from '../db/models/InfoPoint';
+import { Section } from '../db/models/Section';
 import { verifyToken } from '../middleware/auth';
 import { upload } from '../middleware/upload';
 
@@ -18,6 +19,177 @@ async function unlinkIfExists(filepath: string): Promise<void> {
     }
   }
 }
+
+router.get(
+  '/all',
+  async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const [images, sections] = await Promise.all([
+        Image.find().sort({ createdAt: -1 }).lean(),
+        Section.find({ 'coverImage.filename': { $exists: true, $ne: null } }).lean(),
+      ]);
+
+      const seen = new Set<string>();
+      const library: Array<{
+        _id: string;
+        filename: string;
+        caption: string;
+        sourceType: 'image' | 'section';
+        highlightX?: number | null;
+        highlightY?: number | null;
+        highlightW?: number | null;
+        highlightH?: number | null;
+        highlightLabel?: string;
+      }> = [];
+
+      for (const img of images) {
+        if (!img.filename || seen.has(img.filename)) {
+          continue;
+        }
+        seen.add(img.filename);
+        library.push({
+          _id: img._id,
+          filename: img.filename,
+          caption: img.caption || img.originalName || 'Exhibit Image',
+          sourceType: 'image',
+          highlightX: img.highlightX ?? null,
+          highlightY: img.highlightY ?? null,
+          highlightW: img.highlightW ?? null,
+          highlightH: img.highlightH ?? null,
+          highlightLabel: img.highlightLabel || '',
+        });
+      }
+
+      for (const sec of sections) {
+        const fname = sec.coverImage?.filename;
+        if (!fname || seen.has(fname)) {
+          continue;
+        }
+        seen.add(fname);
+        library.push({
+          _id: sec._id,
+          filename: fname,
+          caption: `${sec.title} (Section Cover)`,
+          sourceType: 'section',
+        });
+      }
+
+      res.json(library);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.post(
+  '/attach-existing',
+  verifyToken,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const {
+        infoPointId,
+        sourceImageId,
+        sourceFilename,
+        caption,
+        linkedSentenceIndex,
+        linkedEndSentenceIndex,
+        autoCloseOnEnd,
+      } = req.body ?? {};
+
+      const cleanInfoPointId =
+        typeof infoPointId === 'string' ? infoPointId.trim() : '';
+      if (!cleanInfoPointId) {
+        res.status(400).json({ error: 'infoPointId is required' });
+        return;
+      }
+
+      const infoPointExists = await InfoPoint.exists({ _id: cleanInfoPointId });
+      if (!infoPointExists) {
+        res.status(404).json({ error: 'InfoPoint not found' });
+        return;
+      }
+
+      const fname = typeof sourceFilename === 'string' ? sourceFilename.trim() : '';
+      const srcImg = sourceImageId
+        ? await Image.findById(sourceImageId).select('+data +mimeType').lean()
+        : fname
+          ? await Image.findOne({ filename: fname }).select('+data +mimeType').lean()
+          : null;
+
+      let filename = srcImg?.filename || fname;
+      let originalName = srcImg?.originalName || fname;
+      let localPath = srcImg?.localPath || '';
+      let mimeType = srcImg?.mimeType || 'image/jpeg';
+      let dataBuf = srcImg?.data;
+
+      if (!srcImg && fname) {
+        const secDoc = await Section.findOne({ 'coverImage.filename': fname })
+          .select('+coverImage.data +coverImage.mimeType')
+          .lean();
+        if (secDoc?.coverImage?.filename) {
+          filename = secDoc.coverImage.filename;
+          originalName = secDoc.coverImage.filename;
+          localPath = secDoc.coverImage.localPath;
+          mimeType = secDoc.coverImage.mimeType || 'image/jpeg';
+          dataBuf = secDoc.coverImage.data;
+        }
+      }
+
+      if (!filename || !localPath) {
+        res.status(404).json({ error: 'Source existing image not found' });
+        return;
+      }
+
+      const parsedStart =
+        typeof linkedSentenceIndex === 'number' && linkedSentenceIndex > 0
+          ? Math.round(linkedSentenceIndex)
+          : linkedSentenceIndex && Number.isFinite(Number(linkedSentenceIndex)) && Number(linkedSentenceIndex) > 0
+            ? Math.round(Number(linkedSentenceIndex))
+            : null;
+      const parsedEnd =
+        parsedStart &&
+        linkedEndSentenceIndex &&
+        Number.isFinite(Number(linkedEndSentenceIndex)) &&
+        Number(linkedEndSentenceIndex) >= parsedStart
+          ? Math.round(Number(linkedEndSentenceIndex))
+          : null;
+      const parsedAutoClose =
+        autoCloseOnEnd === undefined || autoCloseOnEnd === null
+          ? true
+          : !(autoCloseOnEnd === false || autoCloseOnEnd === 'false' || autoCloseOnEnd === '0');
+
+      const existingCount = await Image.countDocuments({ infoPointId: cleanInfoPointId });
+      const created = await Image.create({
+        _id: uuidv4(),
+        infoPointId: cleanInfoPointId,
+        filename,
+        originalName,
+        localPath,
+        caption:
+          typeof caption === 'string' && caption.trim()
+            ? caption.trim()
+            : srcImg?.caption || originalName || 'Exhibit Image',
+        displayOrder: existingCount + 1,
+        linkedSentenceIndex: parsedStart,
+        linkedEndSentenceIndex: parsedEnd,
+        autoCloseOnEnd: parsedAutoClose,
+        highlightX: srcImg?.highlightX ?? null,
+        highlightY: srcImg?.highlightY ?? null,
+        highlightW: srcImg?.highlightW ?? null,
+        highlightH: srcImg?.highlightH ?? null,
+        highlightLabel: srcImg?.highlightLabel || '',
+        mimeType,
+        data: dataBuf,
+      });
+
+      const responseDoc = created.toObject();
+      delete responseDoc.data;
+      res.status(201).json(responseDoc);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 router.get(
   '/info-point/:infoPointId',

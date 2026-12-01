@@ -231,6 +231,67 @@ router.post(
   }
 );
 
+router.post(
+  '/:id/image-from-existing',
+  verifyToken,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const section = await Section.findById(req.params.id);
+      if (!section) {
+        res.status(404).json({ error: 'Section not found' });
+        return;
+      }
+
+      const { sourceImageId, sourceFilename } = req.body ?? {};
+      const fname = typeof sourceFilename === 'string' ? sourceFilename.trim() : '';
+      const srcImg = sourceImageId
+        ? await Image.findById(sourceImageId).select('+data +mimeType').lean()
+        : fname
+          ? await Image.findOne({ filename: fname }).select('+data +mimeType').lean()
+          : null;
+
+      let filename = srcImg?.filename || fname;
+      let localPath = srcImg?.localPath || '';
+      let mimeType = srcImg?.mimeType || 'image/jpeg';
+      let dataBuf = srcImg?.data;
+
+      if (!srcImg && fname) {
+        const srcSec = await Section.findOne({ 'coverImage.filename': fname })
+          .select('+coverImage.data +coverImage.mimeType')
+          .lean();
+        if (srcSec?.coverImage?.filename) {
+          filename = srcSec.coverImage.filename;
+          localPath = srcSec.coverImage.localPath;
+          mimeType = srcSec.coverImage.mimeType || 'image/jpeg';
+          dataBuf = srcSec.coverImage.data;
+        }
+      }
+
+      if (!filename || !localPath) {
+        res.status(404).json({ error: 'Selected existing image not found' });
+        return;
+      }
+
+      section.coverImage = {
+        filename,
+        localPath,
+        mimeType,
+        data: dataBuf as Buffer,
+        updatedAt: new Date(),
+      };
+      await section.save();
+
+      const responseDoc = section.toObject();
+      if (responseDoc.coverImage) {
+        delete responseDoc.coverImage.data;
+      }
+      res.json(responseDoc);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 router.delete(
   '/:id/image',
   verifyToken,

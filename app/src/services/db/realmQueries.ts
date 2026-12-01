@@ -462,6 +462,63 @@ export function deleteImage(imageId: string): void {
   });
 }
 
+export interface LibraryImageEntry {
+  _id: string;
+  localPath: string;
+  caption?: string;
+  highlightX?: number;
+  highlightY?: number;
+  highlightW?: number;
+  highlightH?: number;
+  highlightLabel?: string;
+}
+
+export function getAllLibraryImages(): LibraryImageEntry[] {
+  const realm = getRealm();
+  const seen = new Set<string>();
+  const result: LibraryImageEntry[] = [];
+
+  const imgRows = realm.objects('ImageObj');
+  for (const item of imgRows) {
+    const lp = String(item.localPath || '');
+    if (!lp || seen.has(lp)) {
+      continue;
+    }
+    seen.add(lp);
+    result.push({
+      _id: String(item._id),
+      localPath: lp,
+      caption: item.caption ? String(item.caption) : undefined,
+      highlightX:
+        typeof item.highlightX === 'number' ? Number(item.highlightX) : undefined,
+      highlightY:
+        typeof item.highlightY === 'number' ? Number(item.highlightY) : undefined,
+      highlightW:
+        typeof item.highlightW === 'number' ? Number(item.highlightW) : undefined,
+      highlightH:
+        typeof item.highlightH === 'number' ? Number(item.highlightH) : undefined,
+      highlightLabel: item.highlightLabel ? String(item.highlightLabel) : undefined,
+    });
+  }
+
+  const secRows = realm.objects('SectionImageObj');
+  for (const row of secRows) {
+    const lp = String(row.localPath || '');
+    if (!lp || seen.has(lp)) {
+      continue;
+    }
+    seen.add(lp);
+    const sec = realm.objectForPrimaryKey('SectionObj', String(row.sectionId));
+    result.push({
+      _id: String(row._id),
+      localPath: lp,
+      caption: sec ? `${String(sec.title)} (Section)` : 'Section Image',
+    });
+  }
+
+  return result;
+}
+
 export function getGuidanceSteps(locationId: string): GuidanceStep[] {
   const realm = getRealm();
   const rows = realm

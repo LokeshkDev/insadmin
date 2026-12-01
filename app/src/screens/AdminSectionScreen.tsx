@@ -17,9 +17,11 @@ import {launchImageLibrary} from 'react-native-image-picker';
 import RNFS from 'react-native-fs';
 import {AdminStackParamList} from '../navigation/AdminNavigator';
 import {
+  LibraryImageEntry,
   deleteInfoPoint,
   deleteSection,
   deleteSectionImage,
+  getAllLibraryImages,
   getAllSectionImages,
   getImages,
   getInfoPoints,
@@ -113,6 +115,19 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   );
   const [markerEndInput, setMarkerEndInput] = useState('');
   const [markerAutoClose, setMarkerAutoClose] = useState(true);
+
+  // Existing images picker state
+  const [existingImgModalOpen, setExistingImgModalOpen] = useState(false);
+  const [existingImgMode, setExistingImgMode] = useState<
+    'sectionModal' | 'directSection' | 'infoPoint' | null
+  >(null);
+  const [existingImgTargetSectionId, setExistingImgTargetSectionId] = useState<
+    string | null
+  >(null);
+  const [existingImgLibrary, setExistingImgLibrary] = useState<
+    LibraryImageEntry[]
+  >([]);
+  const [existingImgQuery, setExistingImgQuery] = useState('');
 
   const refreshData = useCallback(() => {
     setAllLocations(getLocations());
@@ -424,6 +439,133 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     }
   };
 
+  const openExistingImgPicker = (
+    mode: 'sectionModal' | 'directSection' | 'infoPoint',
+    directSectionId?: string,
+  ) => {
+    if (mode === 'infoPoint') {
+      const ipId = ensureInfoPointDraftSaved();
+      if (!ipId) {
+        return;
+      }
+    }
+    setExistingImgLibrary(getAllLibraryImages());
+    setExistingImgQuery('');
+    setExistingImgMode(mode);
+    setExistingImgTargetSectionId(directSectionId ?? null);
+    setExistingImgModalOpen(true);
+  };
+
+  const handleSelectLibraryImage = (entry: LibraryImageEntry) => {
+    if (existingImgMode === 'sectionModal') {
+      setSectionModalImagePath(entry.localPath);
+      setSectionModalRemoveImg(false);
+      setExistingImgModalOpen(false);
+      return;
+    }
+    if (existingImgMode === 'directSection' && existingImgTargetSectionId) {
+      upsertSectionImage(existingImgTargetSectionId, entry.localPath);
+      bumpContentRevision();
+      refreshData();
+      setExistingImgModalOpen(false);
+      return;
+    }
+    if (existingImgMode === 'infoPoint' && activeSentenceNum !== null) {
+      const ipId = ensureInfoPointDraftSaved();
+      if (!ipId) {
+        return;
+      }
+      const parsedEnd = parseInt(markerEndInput, 10);
+      const endIdx =
+        !Number.isNaN(parsedEnd) && parsedEnd >= activeSentenceNum
+          ? parsedEnd
+          : activeSentenceNum;
+      upsertImage({
+        infoPointId: ipId,
+        localPath: entry.localPath,
+        caption: entry.caption || 'Museum Exhibit Image',
+        linkedSentenceIndex: activeSentenceNum,
+        linkedEndSentenceIndex: endIdx,
+        autoCloseOnEnd: markerAutoClose,
+        highlightX: entry.highlightX,
+        highlightY: entry.highlightY,
+        highlightW: entry.highlightW,
+        highlightH: entry.highlightH,
+        highlightLabel: entry.highlightLabel,
+      });
+      bumpContentRevision();
+      setIpImages(getImages(ipId));
+      setExistingImgModalOpen(false);
+    }
+  };
+
+  const renderExistingImagesOverlay = () => {
+    const q = existingImgQuery.trim().toLowerCase();
+    const filtered = existingImgLibrary.filter(item => {
+      if (!q) {
+        return true;
+      }
+      return (
+        (item.caption || '').toLowerCase().includes(q) ||
+        item.localPath.toLowerCase().includes(q)
+      );
+    });
+    return (
+      <View style={styles.existingOverlayBackdrop}>
+        <View style={styles.existingModalCard}>
+          <View style={styles.existingHeaderRow}>
+            <Text style={styles.modalTitle}>
+              {existingImgMode === 'infoPoint' && activeSentenceNum !== null
+                ? `Select Existing Image (Sentence #${activeSentenceNum})`
+                : 'Select Existing Image'}
+            </Text>
+            <TouchableOpacity
+              style={styles.cancelBtn}
+              onPress={() => setExistingImgModalOpen(false)}>
+              <Text style={styles.cancelBtnText}>Close</Text>
+            </TouchableOpacity>
+          </View>
+          <TextInput
+            value={existingImgQuery}
+            onChangeText={setExistingImgQuery}
+            style={styles.input}
+            placeholder="Search uploaded images..."
+            placeholderTextColor={colors.textMuted}
+          />
+          <ScrollView contentContainerStyle={styles.existingGrid}>
+            {filtered.length === 0 ? (
+              <Text style={styles.mutedHint}>
+                No uploaded images found yet. Upload an image first.
+              </Text>
+            ) : (
+              filtered.map(item => (
+                <TouchableOpacity
+                  key={item._id}
+                  style={styles.existingGridCard}
+                  onPress={() => handleSelectLibraryImage(item)}>
+                  <Image
+                    source={{uri: normalizeImageUri(item.localPath)}}
+                    style={styles.existingGridThumb}
+                    resizeMode="cover"
+                  />
+                  <Text style={styles.existingGridCaption} numberOfLines={1}>
+                    {item.caption || 'Exhibit Image'}
+                  </Text>
+                  <Text style={styles.existingGridMeta}>
+                    {item._id.startsWith('section_')
+                      ? 'Section Cover'
+                      : 'Exhibit Photo'}
+                    {typeof item.highlightX === 'number' ? ' · Marked' : ''}
+                  </Text>
+                </TouchableOpacity>
+              ))
+            )}
+          </ScrollView>
+        </View>
+      </View>
+    );
+  };
+
   const saveInfoPoint = () => {
     if (!ipTitleInput.trim() || !ipBodyInput.trim()) {
       return;
@@ -549,6 +691,11 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                         : 'Set Image'}
                   </Text>
                 </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.smallBtn, styles.existingPickBtn]}
+                  onPress={() => openExistingImgPicker('directSection', item._id)}>
+                  <Text style={styles.existingPickBtnText}>Existing Images</Text>
+                </TouchableOpacity>
                 {sectionImages[item._id] ? (
                   <TouchableOpacity
                     style={[styles.smallBtn, styles.deleteBtn]}
@@ -658,6 +805,11 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                   {sectionModalImagePath ? 'Change Image' : 'Upload Image'}
                 </Text>
               </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.smallBtn, styles.existingPickBtn]}
+                onPress={() => openExistingImgPicker('sectionModal')}>
+                <Text style={styles.existingPickBtnText}>Existing Images</Text>
+              </TouchableOpacity>
               {sectionModalImagePath ? (
                 <TouchableOpacity
                   style={[styles.smallBtn, styles.deleteBtn]}
@@ -680,6 +832,9 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
               </TouchableOpacity>
             </View>
           </View>
+          {existingImgModalOpen && existingImgMode === 'sectionModal'
+            ? renderExistingImagesOverlay()
+            : null}
         </View>
       </Modal>
 
@@ -847,6 +1002,13 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                                   + Upload
                                 </Text>
                               </TouchableOpacity>
+                              <TouchableOpacity
+                                style={[styles.smallBtn, styles.existingPickBtn]}
+                                onPress={() => openExistingImgPicker('infoPoint')}>
+                                <Text style={styles.existingPickBtnText}>
+                                  Existing Images
+                                </Text>
+                              </TouchableOpacity>
                             </View>
                             {ipImages.length > 0 ? (
                               <ScrollView
@@ -911,7 +1073,19 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
               </View>
             </View>
           </ScrollView>
+          {existingImgModalOpen && existingImgMode === 'infoPoint'
+            ? renderExistingImagesOverlay()
+            : null}
         </View>
+      </Modal>
+
+      <Modal
+        visible={existingImgModalOpen && existingImgMode === 'directSection'}
+        transparent={true}
+        animationType="fade"
+        supportedOrientations={['landscape']}
+        onRequestClose={() => setExistingImgModalOpen(false)}>
+        {renderExistingImagesOverlay()}
       </Modal>
     </View>
   );
@@ -1269,6 +1443,70 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 12,
     marginTop: 6,
+  },
+  existingPickBtn: {
+    borderColor: colors.highlight,
+    backgroundColor: 'rgba(217,119,6,0.14)',
+  },
+  existingPickBtnText: {
+    color: colors.highlight,
+    fontSize: typography.caption,
+    fontWeight: typography.fontWeightBold,
+  },
+  existingOverlayBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(11, 31, 58, 0.68)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: spacing.lg,
+    zIndex: 999,
+  },
+  existingModalCard: {
+    width: '86%',
+    maxWidth: 740,
+    maxHeight: '86%',
+    backgroundColor: colors.surface,
+    borderColor: colors.accent,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  existingHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  existingGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    paddingVertical: 6,
+  },
+  existingGridCard: {
+    width: 146,
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1.5,
+    borderRadius: 10,
+    padding: 6,
+    gap: 4,
+  },
+  existingGridThumb: {
+    width: '100%',
+    height: 86,
+    borderRadius: 6,
+    backgroundColor: colors.surface,
+  },
+  existingGridCaption: {
+    color: colors.text,
+    fontSize: typography.caption,
+    fontWeight: typography.fontWeightBold,
+  },
+  existingGridMeta: {
+    color: colors.accent,
+    fontSize: 10,
   },
 });
 

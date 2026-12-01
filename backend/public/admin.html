@@ -464,11 +464,12 @@
         <label>Display Order</label>
         <input id="secOrderInput" type="number" min="1" value="1" />
         <label>Section Card Image (shown on Homepage Section Card)</label>
-        <div class="row" style="justify-content:flex-start;align-items:center;gap:12px">
+        <div class="row" style="justify-content:flex-start;align-items:center;gap:10px;flex-wrap:wrap">
           <img id="secCoverPreview" src="" alt="" style="width:92px;height:60px;object-fit:cover;border-radius:6px;border:1px solid var(--border);display:none" />
-          <div style="flex:1;min-width:200px">
+          <div style="flex:1;min-width:190px">
             <input id="secImageInput" type="file" accept="image/*" onchange="previewSectionModalImage()" />
           </div>
+          <button type="button" class="btn btn-amber" onclick="openExistingImagesModal('sectionModal')">🖼 Existing Images</button>
           <button type="button" id="secRemoveImgBtn" class="btn btn-red hidden" onclick="markRemoveSectionImage()">Remove</button>
         </div>
       </div>
@@ -525,10 +526,11 @@
               </div>
             </div>
             <div id="ipMarkerImageGrid" class="mini-img-grid"></div>
-            <div id="ipQuickUploadRow" class="row" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border)">
-              <input id="ipQuickImgFile" type="file" accept="image/*" style="flex:1;min-width:180px" />
-              <input id="ipQuickImgCaption" placeholder="Caption (optional)" style="flex:1;min-width:140px" />
+            <div id="ipQuickUploadRow" class="row" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border);flex-wrap:wrap">
+              <input id="ipQuickImgFile" type="file" accept="image/*" style="flex:1;min-width:170px" />
+              <input id="ipQuickImgCaption" placeholder="Caption (optional)" style="flex:1;min-width:130px" />
               <button type="button" class="btn" onclick="quickUploadAndLinkImage()">+ Upload &amp; Link</button>
+              <button type="button" class="btn btn-amber" onclick="openExistingImagesModal('infoPoint')">🖼 Existing Images</button>
             </div>
           </div>
         </div>
@@ -589,6 +591,24 @@
       <div class="modal-footer">
         <button class="btn btn-ghost" onclick="closeModal('captionModal')">Cancel</button>
         <button class="btn btn-green" onclick="submitCaptionModal()">Save Details</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- THEMED MODAL: PICK EXISTING UPLOADED IMAGE -->
+  <div id="existingImagesModal" class="modal-backdrop hidden" style="z-index:1200">
+    <div class="modal-panel" style="max-width:760px">
+      <div class="modal-header">
+        <h3 class="modal-title" id="existingImagesModalTitle">Select Existing Uploaded Image</h3>
+        <button class="btn btn-ghost" onclick="closeModal('existingImagesModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <input id="existingImgSearchInput" placeholder="Search by caption or filename..." oninput="renderExistingImagesGrid()" />
+        <p class="muted" id="existingImagesCountHint" style="margin:8px 0 4px"></p>
+        <div id="existingImgGrid" class="mini-img-grid" style="grid-template-columns:repeat(auto-fill, minmax(145px, 1fr));max-height:52vh;overflow-y:auto;padding-right:4px"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal('existingImagesModal')">Close</button>
       </div>
     </div>
   </div>
@@ -707,6 +727,10 @@
     // Modal context
     let editingSectionId = null;
     let removeSectionCoverFlag = false;
+    let selectedExistingSectionImg = null;
+    let existingImagesLibraryCache = [];
+    let existingImagePickerMode = null; // 'sectionModal' | 'directSection' | 'infoPoint'
+    let existingImageTargetSectionId = null;
     let editingIpId = null;
     let editingIpSectionId = null;
     let ipModalImagesCache = [];
@@ -1113,6 +1137,7 @@
             <div class="row">
               <button class="btn btn-ghost" onclick="openSectionModal('${sec._id}')">Edit</button>
               <button class="btn btn-ghost" onclick="triggerDirectSectionUpload('${sec._id}')">📷 Upload Image</button>
+              <button class="btn btn-amber" onclick="openExistingImagesModal('directSection', '${sec._id}')">🖼 Existing</button>
               <button class="btn btn-red" onclick="deleteSection('${sec._id}')">Delete</button>
               <button class="btn" onclick="openInfoPointModal('${sec._id}')">+ Info Point</button>
             </div>
@@ -1179,6 +1204,7 @@
       const remBtn = document.getElementById('secRemoveImgBtn');
       if (fileEl.files && fileEl.files[0]) {
         removeSectionCoverFlag = false;
+        selectedExistingSectionImg = null;
         prevEl.src = URL.createObjectURL(fileEl.files[0]);
         prevEl.style.display = 'block';
         remBtn.classList.remove('hidden');
@@ -1187,6 +1213,7 @@
 
     function markRemoveSectionImage() {
       removeSectionCoverFlag = true;
+      selectedExistingSectionImg = null;
       document.getElementById('secImageInput').value = '';
       const prevEl = document.getElementById('secCoverPreview');
       prevEl.src = '';
@@ -1197,6 +1224,7 @@
     function openSectionModal(secId = null) {
       editingSectionId = secId;
       removeSectionCoverFlag = false;
+      selectedExistingSectionImg = null;
       const existing = secId ? sectionsCache.find(s => s._id === secId) : null;
       document.getElementById('sectionModalTitle').textContent = existing ? 'Edit Section' : 'Add Section';
       document.getElementById('secTitleInput').value = existing ? existing.title : '';
@@ -1245,6 +1273,15 @@
             method: 'POST',
             headers: { Authorization: 'Bearer ' + token },
             body: fd
+          });
+        } else if (secId && selectedExistingSectionImg) {
+          await api('/api/sections/' + secId + '/image-from-existing', {
+            method: 'POST',
+            headers: headers(),
+            body: JSON.stringify({
+              sourceImageId: selectedExistingSectionImg._id,
+              sourceFilename: selectedExistingSectionImg.filename
+            })
           });
         } else if (secId && removeSectionCoverFlag) {
           await api('/api/sections/' + secId + '/image', {
@@ -1451,6 +1488,113 @@
         renderIpSentenceMarker();
         notice(`Image uploaded and linked to Sentence #${activeMarkerSentence}!`);
       } catch (e) { notice(e.message, false); }
+    }
+
+    async function openExistingImagesModal(mode, sectionId = null) {
+      existingImagePickerMode = mode;
+      existingImageTargetSectionId = sectionId;
+      if (mode === 'infoPoint' && !activeMarkerSentence) {
+        notice('Select a sentence marker first.', false);
+        return;
+      }
+      if (mode === 'infoPoint') {
+        const ipId = await ensureInfoPointSavedForMarker();
+        if (!ipId) return;
+      }
+      document.getElementById('existingImgSearchInput').value = '';
+      document.getElementById('existingImagesModalTitle').textContent =
+        mode === 'infoPoint'
+          ? `Select Existing Image for Sentence #${activeMarkerSentence}`
+          : 'Select Existing Image for Section Cover';
+      const grid = document.getElementById('existingImgGrid');
+      grid.innerHTML = '<p class="muted" style="grid-column:1/-1">Loading uploaded images...</p>';
+      openModal('existingImagesModal');
+      try {
+        existingImagesLibraryCache = await api('/api/images/all');
+        renderExistingImagesGrid();
+      } catch (e) {
+        grid.innerHTML = `<p class="muted" style="grid-column:1/-1;color:var(--red)">Failed to load images: ${e.message}</p>`;
+      }
+    }
+
+    function renderExistingImagesGrid() {
+      const grid = document.getElementById('existingImgGrid');
+      const hint = document.getElementById('existingImagesCountHint');
+      const q = (document.getElementById('existingImgSearchInput')?.value || '').trim().toLowerCase();
+      if (!grid) return;
+      const items = existingImagesLibraryCache.filter(item => {
+        if (!q) return true;
+        return (item.caption || '').toLowerCase().includes(q) || (item.filename || '').toLowerCase().includes(q);
+      });
+      if (hint) hint.textContent = `${items.length} existing image${items.length === 1 ? '' : 's'} available — click any image to add it.`;
+      grid.innerHTML = '';
+      if (items.length === 0) {
+        grid.innerHTML = '<p class="muted" style="grid-column:1/-1;margin:8px 0">No uploaded images found yet. Upload an image first.</p>';
+        return;
+      }
+      items.forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'mini-img-pick';
+        const badge = item.sourceType === 'section' ? 'Section Cover' : 'Exhibit Photo';
+        const hlTag = typeof item.highlightX === 'number' ? ' · ✦ Marked' : '';
+        card.innerHTML = `
+          <img src="${apiBase}/uploads/${encodeURIComponent(item.filename)}" alt="${item.caption || ''}" style="height:92px" />
+          <div style="font-size:12px;margin-top:6px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.caption || item.filename}</div>
+          <div style="font-size:10px;color:var(--accent);margin-top:2px">${badge}${hlTag}</div>
+        `;
+        card.onclick = () => selectExistingImageItem(item);
+        grid.appendChild(card);
+      });
+    }
+
+    async function selectExistingImageItem(item) {
+      try {
+        if (existingImagePickerMode === 'sectionModal') {
+          selectedExistingSectionImg = { _id: item._id, filename: item.filename };
+          removeSectionCoverFlag = false;
+          document.getElementById('secImageInput').value = '';
+          const prevEl = document.getElementById('secCoverPreview');
+          prevEl.src = `${apiBase}/uploads/${encodeURIComponent(item.filename)}`;
+          prevEl.style.display = 'block';
+          document.getElementById('secRemoveImgBtn').classList.remove('hidden');
+          closeModal('existingImagesModal');
+          notice(`Selected "${item.caption || item.filename}". Click Save Section to apply.`);
+        } else if (existingImagePickerMode === 'directSection' && existingImageTargetSectionId) {
+          await api('/api/sections/' + existingImageTargetSectionId + '/image-from-existing', {
+            method: 'POST',
+            headers: headers(),
+            body: JSON.stringify({ sourceImageId: item._id, sourceFilename: item.filename })
+          });
+          closeModal('existingImagesModal');
+          notice('Section cover set from existing image! Click "Publish Update" to sync tablets.');
+          await loadSections();
+        } else if (existingImagePickerMode === 'infoPoint' && editingIpId && activeMarkerSentence) {
+          const endVal = parseInt(document.getElementById('ipMarkerEndSelect').value, 10) || activeMarkerSentence;
+          const manualClose = document.getElementById('ipMarkerManualCloseCheck').checked;
+          const cap = document.getElementById('ipQuickImgCaption').value.trim();
+          await api('/api/images/attach-existing', {
+            method: 'POST',
+            headers: headers(),
+            body: JSON.stringify({
+              infoPointId: editingIpId,
+              sourceImageId: item._id,
+              sourceFilename: item.filename,
+              caption: cap || item.caption || 'Exhibit Photo',
+              linkedSentenceIndex: activeMarkerSentence,
+              linkedEndSentenceIndex: endVal,
+              autoCloseOnEnd: !manualClose
+            })
+          });
+          document.getElementById('ipQuickImgCaption').value = '';
+          closeModal('existingImagesModal');
+          ipModalImagesCache = await api('/api/images/info-point/' + editingIpId);
+          renderIpMarkerImages();
+          renderIpSentenceMarker();
+          notice(`Added existing image to Sentence #${activeMarkerSentence}!`);
+        }
+      } catch (e) {
+        notice(e.message, false);
+      }
     }
 
     async function submitInfoPointModal() {
