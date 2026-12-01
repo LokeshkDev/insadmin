@@ -407,7 +407,7 @@ function estimateChunkDurationMs(text: string): number {
   const store = useTtsStore.getState();
   const rateScale = Math.max(0.55, Math.min(1.6, (store.speechRate || 0.45) * 2.0));
   const cleanLen = Math.max(8, text.trim().length);
-  return Math.max(1200, Math.round((cleanLen * 72) / rateScale));
+  return Math.max(950, Math.round((cleanLen * 54) / rateScale));
 }
 
 function startChunkProgressTicker(gen: number, durationOverrideMs = 0) {
@@ -774,12 +774,22 @@ const handleOfflineAudioStart = (event?: Record<string, unknown>) => {
       ? event.durationMs
       : 0;
   const store = useTtsStore.getState();
-  if (durationMs > 0) {
+  if (durationMs > 0 && store.chunkDurationMs <= 0) {
     store.setChunkDurationMs(durationMs);
     chunkEstimatedDurationMs = durationMs;
   }
   store.setStatus('playing');
-  startChunkProgressTicker(playbackGeneration, durationMs);
+  startChunkProgressTicker(playbackGeneration, chunkEstimatedDurationMs);
+};
+
+const handleOfflineAudioProgress = (event?: Record<string, unknown>) => {
+  if (activePlaybackMode !== 'offline_mp3') {
+    return;
+  }
+  const progress = typeof event?.progress === 'number' ? event.progress : -1;
+  if (progress >= 0) {
+    useTtsStore.getState().setChunkProgress(progress);
+  }
 };
 
 const handleTtsFinish = () => {
@@ -993,6 +1003,7 @@ function attachPlaybackListeners(): void {
     const emitter = new NativeEventEmitter(NativeModules.OfflineAudioPlayer);
     offlineAudioSubs = [
       emitter.addListener('offline-audio-start', handleOfflineAudioStart),
+      emitter.addListener('offline-audio-progress', handleOfflineAudioProgress),
       emitter.addListener('offline-audio-finish', handleOfflineAudioFinish),
       emitter.addListener('offline-audio-error', handleOfflineAudioError),
     ];

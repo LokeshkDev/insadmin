@@ -45,7 +45,6 @@ import {useSettingsStore} from '../store/settingsStore';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
 import {spacing} from '../theme/spacing';
-import {splitSentences} from '../utils/sentenceSplitter';
 
 type Props = StackScreenProps<AdminStackParamList, 'AdminSection'>;
 
@@ -110,10 +109,6 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   const [ipTtsInput, setIpTtsInput] = useState('');
   const [ipOrderInput, setIpOrderInput] = useState('1');
   const [ipImages, setIpImages] = useState<ImageItem[]>([]);
-  const [activeSentenceNum, setActiveSentenceNum] = useState<number | null>(
-    null,
-  );
-  const [markerEndInput, setMarkerEndInput] = useState('');
   const [markerPhraseInput, setMarkerPhraseInput] = useState('');
   const [markerAutoClose, setMarkerAutoClose] = useState(true);
 
@@ -329,7 +324,8 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     setIpTtsInput('');
     setIpOrderInput(String(count + 1));
     setIpImages([]);
-    setActiveSentenceNum(null);
+    setMarkerPhraseInput('');
+    setMarkerAutoClose(true);
     setIpModalOpen(true);
   };
 
@@ -340,8 +336,10 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     setIpBodyInput(ip.body);
     setIpTtsInput(ip.ttsText);
     setIpOrderInput(String(ip.displayOrder));
-    setIpImages(getImages(ip._id));
-    setActiveSentenceNum(null);
+    const loadedImgs = getImages(ip._id);
+    setIpImages(loadedImgs);
+    setMarkerPhraseInput(loadedImgs[0]?.linkedPhrase || '');
+    setMarkerAutoClose(loadedImgs[0] ? loadedImgs[0].autoCloseOnEnd !== false : true);
     setIpModalOpen(true);
   };
 
@@ -368,21 +366,16 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     return saved._id;
   };
 
-  const linkImageAtSentence = (img: ImageItem, sentenceNum: number) => {
-    const parsedEnd = parseInt(markerEndInput, 10);
-    const endIdx =
-      !Number.isNaN(parsedEnd) && parsedEnd >= sentenceNum
-        ? parsedEnd
-        : sentenceNum;
+  const linkImageAtPhrase = (img: ImageItem) => {
     upsertImage({
       _id: img._id,
       infoPointId: img.infoPointId,
       localPath: img.localPath,
       caption: img.caption,
       displayOrder: img.displayOrder,
-      linkedSentenceIndex: sentenceNum,
-      linkedEndSentenceIndex: endIdx,
-      linkedPhrase: markerPhraseInput.trim() || img.linkedPhrase,
+      linkedSentenceIndex: null,
+      linkedEndSentenceIndex: null,
+      linkedPhrase: markerPhraseInput.trim() || img.linkedPhrase || null,
       linkedPhraseEndMode: markerAutoClose ? 'sentence' : 'manual',
       autoCloseOnEnd: markerAutoClose,
       highlightX: img.highlightX,
@@ -395,7 +388,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     setIpImages(getImages(img.infoPointId));
   };
 
-  const uploadAndLinkSentenceImage = async (sentenceNum: number) => {
+  const uploadAndLinkPhraseImage = async () => {
     const ipId = ensureInfoPointDraftSaved();
     if (!ipId) {
       return;
@@ -420,17 +413,12 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
       const ext = asset.fileName?.split('.').pop() || 'jpg';
       const destPath = `${mediaDir}/exhibit_${Date.now()}.${ext}`;
       await RNFS.copyFile(sourcePath, destPath);
-      const parsedEnd = parseInt(markerEndInput, 10);
-      const endIdx =
-        !Number.isNaN(parsedEnd) && parsedEnd >= sentenceNum
-          ? parsedEnd
-          : sentenceNum;
       upsertImage({
         infoPointId: ipId,
         localPath: destPath,
         caption: asset.fileName || 'Museum Exhibit Image',
-        linkedSentenceIndex: sentenceNum,
-        linkedEndSentenceIndex: endIdx,
+        linkedSentenceIndex: null,
+        linkedEndSentenceIndex: null,
         linkedPhrase: markerPhraseInput.trim() || undefined,
         linkedPhraseEndMode: markerAutoClose ? 'sentence' : 'manual',
         autoCloseOnEnd: markerAutoClose,
@@ -475,22 +463,17 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
       setExistingImgModalOpen(false);
       return;
     }
-    if (existingImgMode === 'infoPoint' && activeSentenceNum !== null) {
+    if (existingImgMode === 'infoPoint') {
       const ipId = ensureInfoPointDraftSaved();
       if (!ipId) {
         return;
       }
-      const parsedEnd = parseInt(markerEndInput, 10);
-      const endIdx =
-        !Number.isNaN(parsedEnd) && parsedEnd >= activeSentenceNum
-          ? parsedEnd
-          : activeSentenceNum;
       upsertImage({
         infoPointId: ipId,
         localPath: entry.localPath,
         caption: entry.caption || 'Museum Exhibit Image',
-        linkedSentenceIndex: activeSentenceNum,
-        linkedEndSentenceIndex: endIdx,
+        linkedSentenceIndex: null,
+        linkedEndSentenceIndex: null,
         linkedPhrase: markerPhraseInput.trim() || undefined,
         linkedPhraseEndMode: markerAutoClose ? 'sentence' : 'manual',
         autoCloseOnEnd: markerAutoClose,
@@ -522,8 +505,8 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
         <View style={styles.existingModalCard}>
           <View style={styles.existingHeaderRow}>
             <Text style={styles.modalTitle}>
-              {existingImgMode === 'infoPoint' && activeSentenceNum !== null
-                ? `Select Existing Image (Sentence #${activeSentenceNum})`
+              {existingImgMode === 'infoPoint' && markerPhraseInput.trim()
+                ? `Select Image for "${markerPhraseInput.trim().slice(0, 28)}"`
                 : 'Select Existing Image'}
             </Text>
             <TouchableOpacity
@@ -868,10 +851,21 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                 placeholderTextColor={colors.textMuted}
               />
 
-              <Text style={styles.fieldLabel}>Body Text</Text>
+              <Text style={styles.fieldLabel}>
+                Body Text (Highlight any words to set Popup Image Trigger)
+              </Text>
               <TextInput
                 value={ipBodyInput}
                 onChangeText={setIpBodyInput}
+                onSelectionChange={e => {
+                  const {start, end} = e.nativeEvent.selection;
+                  if (end > start) {
+                    const picked = ipBodyInput.slice(start, end).replace(/\s+/g, ' ').trim();
+                    if (picked.length >= 2) {
+                      setMarkerPhraseInput(picked);
+                    }
+                  }
+                }}
                 style={[styles.input, styles.textArea]}
                 multiline={true}
                 placeholder="Detailed museum exhibit information..."
@@ -884,6 +878,15 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
               <TextInput
                 value={ipTtsInput}
                 onChangeText={setIpTtsInput}
+                onSelectionChange={e => {
+                  const {start, end} = e.nativeEvent.selection;
+                  if (end > start) {
+                    const picked = ipTtsInput.slice(start, end).replace(/\s+/g, ' ').trim();
+                    if (picked.length >= 2) {
+                      setMarkerPhraseInput(picked);
+                    }
+                  }
+                }}
                 style={[styles.input, styles.textArea]}
                 multiline={true}
                 placeholder="e.g. Look at the HUD. [pause:2s] Now observe the throttle quadrant."
@@ -923,154 +926,89 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
 
               <View style={styles.markerSection}>
                 <Text style={styles.fieldLabel}>
-                  Mark Text Sentence to Show Popup Image
+                  Link Highlighted Text to Popup Image
                 </Text>
-                {splitSentences(ipTtsInput.trim() || ipBodyInput.trim()).map(
-                  (sentenceText, idx) => {
-                    const num = idx + 1;
-                    const linked = ipImages.filter(
-                      im => im.linkedSentenceIndex === num,
-                    );
-                    const isOpen = activeSentenceNum === num;
-                    return (
-                      <View key={num} style={styles.markerRow}>
-                        <View style={styles.markerTopRow}>
-                          <Text style={styles.markerSentenceTxt} numberOfLines={2}>
-                            #{num}: {sentenceText}
+                <View style={styles.markerPickerCard}>
+                  <TextInput
+                    value={markerPhraseInput}
+                    onChangeText={setMarkerPhraseInput}
+                    style={[styles.input, {marginBottom: 8, paddingVertical: 8}]}
+                    placeholder="Select words above OR type phrase (e.g. the low-pressure fuel system)"
+                    placeholderTextColor={colors.textMuted}
+                  />
+                  <View style={styles.markerRuleRow}>
+                    <TouchableOpacity
+                      style={[
+                        styles.smallBtn,
+                        !markerAutoClose && {
+                          borderColor: colors.highlight,
+                          backgroundColor: 'rgba(217,119,6,0.16)',
+                        },
+                      ]}
+                      onPress={() => setMarkerAutoClose(prev => !prev)}>
+                      <Text style={styles.smallBtnText}>
+                        {markerAutoClose ? 'Auto-close: ON' : 'Manual close'}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.saveBtn}
+                      onPress={uploadAndLinkPhraseImage}>
+                      <Text style={styles.saveBtnText}>+ Upload</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.smallBtn, styles.existingPickBtn]}
+                      onPress={() => openExistingImgPicker('infoPoint')}>
+                      <Text style={styles.existingPickBtnText}>
+                        Existing Images
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                  {ipImages.length > 0 ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={{gap: 8, paddingTop: 8}}>
+                      {ipImages.map(img => (
+                        <TouchableOpacity
+                          key={img._id}
+                          onPress={() => linkImageAtPhrase(img)}
+                          style={[
+                            styles.miniPickThumb,
+                            Boolean(img.linkedPhrase) &&
+                              styles.miniPickThumbActive,
+                          ]}>
+                          <Image
+                            source={{
+                              uri: normalizeImageUri(img.localPath),
+                            }}
+                            style={{
+                              width: 78,
+                              height: 52,
+                              borderRadius: 4,
+                            }}
+                            resizeMode="cover"
+                          />
+                          <Text
+                            style={{fontSize: 10, color: colors.text}}
+                            numberOfLines={1}>
+                            {img.caption || 'Photo'}
                           </Text>
-                          <TouchableOpacity
-                            style={styles.smallBtn}
-                            onPress={() => {
-                              if (isOpen) {
-                                setActiveSentenceNum(null);
-                                return;
-                              }
-                              const id = ensureInfoPointDraftSaved();
-                              if (!id) {
-                                return;
-                              }
-                              setIpImages(getImages(id));
-                              setActiveSentenceNum(num);
-                              setMarkerPhraseInput(
-                                linked[0]?.linkedPhrase || '',
-                              );
-                              setMarkerEndInput(
-                                String(
-                                  linked[0]?.linkedEndSentenceIndex || num,
-                                ),
-                              );
-                              setMarkerAutoClose(
-                                linked[0]
-                                  ? linked[0].autoCloseOnEnd !== false
-                                  : true,
-                              );
-                            }}>
-                            <Text style={styles.smallBtnText}>
-                              {isOpen ? 'Done' : 'Mark Start'}
+                          {img.linkedPhrase ? (
+                            <Text
+                              style={{fontSize: 9, color: colors.highlight}}
+                              numberOfLines={1}>
+                              "{img.linkedPhrase}"
                             </Text>
-                          </TouchableOpacity>
-                        </View>
-                        {linked.length > 0 ? (
-                          <Text style={styles.markerLinkedMeta}>
-                            🖼 Linked: {linked.map(im => im.caption || 'Photo').join(', ')}{' '}
-                            ({linked[0].autoCloseOnEnd === false
-                              ? 'Optional manual close'
-                              : `Closes after #${linked[0].linkedEndSentenceIndex || num}`})
-                          </Text>
-                        ) : null}
-                        {isOpen ? (
-                          <View style={styles.markerPickerCard}>
-                            <TextInput
-                              value={markerPhraseInput}
-                              onChangeText={setMarkerPhraseInput}
-                              style={[styles.input, {marginBottom: 8, paddingVertical: 6}]}
-                              placeholder="Exact words in this sentence (optional, e.g. the low-pressure fuel system)"
-                              placeholderTextColor={colors.textMuted}
-                            />
-                            <View style={styles.markerRuleRow}>
-                              <Text style={styles.smallBtnText}>End #:</Text>
-                              <TextInput
-                                value={markerEndInput}
-                                onChangeText={setMarkerEndInput}
-                                keyboardType="numeric"
-                                style={[styles.input, {width: 64, paddingVertical: 5}]}
-                              />
-                              <TouchableOpacity
-                                style={[
-                                  styles.smallBtn,
-                                  !markerAutoClose && {
-                                    borderColor: colors.highlight,
-                                    backgroundColor: 'rgba(217,119,6,0.16)',
-                                  },
-                                ]}
-                                onPress={() =>
-                                  setMarkerAutoClose(prev => !prev)
-                                }>
-                                <Text style={styles.smallBtnText}>
-                                  {markerAutoClose
-                                    ? 'Auto-close: ON'
-                                    : 'Manual close'}
-                                </Text>
-                              </TouchableOpacity>
-                              <TouchableOpacity
-                                style={styles.saveBtn}
-                                onPress={() => uploadAndLinkSentenceImage(num)}>
-                                <Text style={styles.saveBtnText}>
-                                  + Upload
-                                </Text>
-                              </TouchableOpacity>
-                              <TouchableOpacity
-                                style={[styles.smallBtn, styles.existingPickBtn]}
-                                onPress={() => openExistingImgPicker('infoPoint')}>
-                                <Text style={styles.existingPickBtnText}>
-                                  Existing Images
-                                </Text>
-                              </TouchableOpacity>
-                            </View>
-                            {ipImages.length > 0 ? (
-                              <ScrollView
-                                horizontal
-                                showsHorizontalScrollIndicator={false}
-                                contentContainerStyle={{gap: 8, paddingTop: 8}}>
-                                {ipImages.map(img => (
-                                  <TouchableOpacity
-                                    key={img._id}
-                                    onPress={() => linkImageAtSentence(img, num)}
-                                    style={[
-                                      styles.miniPickThumb,
-                                      img.linkedSentenceIndex === num &&
-                                        styles.miniPickThumbActive,
-                                    ]}>
-                                    <Image
-                                      source={{
-                                        uri: normalizeImageUri(img.localPath),
-                                      }}
-                                      style={{
-                                        width: 78,
-                                        height: 52,
-                                        borderRadius: 4,
-                                      }}
-                                      resizeMode="cover"
-                                    />
-                                    <Text
-                                      style={{fontSize: 10, color: colors.text}}
-                                      numberOfLines={1}>
-                                      {img.caption || 'Photo'}
-                                    </Text>
-                                  </TouchableOpacity>
-                                ))}
-                              </ScrollView>
-                            ) : (
-                              <Text style={styles.mutedHint}>
-                                No images on this point yet — tap "+ Upload".
-                              </Text>
-                            )}
-                          </View>
-                        ) : null}
-                      </View>
-                    );
-                  },
-                )}
+                          ) : null}
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                  ) : (
+                    <Text style={styles.mutedHint}>
+                      No images linked yet — highlight text above and tap "+ Upload" or "Existing Images".
+                    </Text>
+                  )}
+                </View>
               </View>
 
               <View style={styles.modalActions}>

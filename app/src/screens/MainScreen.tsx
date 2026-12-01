@@ -70,7 +70,6 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   );
 
   const ttsStatus = useTtsStore(state => state.status);
-  const currentSentenceIndex = useTtsStore(state => state.currentSentenceIndex);
   const currentChunkText = useTtsStore(state => state.currentChunkText);
   const chunkProgress = useTtsStore(state => state.chunkProgress);
   const currentTtsInfoPointId = useTtsStore(
@@ -339,6 +338,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     return (raw || '')
       .toLowerCase()
       .replace(/\[pause:[^\]]+\]/gi, ' ')
+      .replace(/[–—]/g, '-')
+      .replace(/[’‘]/g, "'")
+      .replace(/[“”]/g, '"')
+      .replace(/[^a-z0-9\s'-]/gi, ' ')
       .replace(/\s+/g, ' ')
       .trim();
   }, []);
@@ -346,60 +349,49 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const isImageActiveAtMoment = useCallback(
     (
       img: ImageItem,
-      sentenceIdx: number,
       chunkText: string,
       progress: number,
-      allScriptText: string,
     ): boolean => {
       const phrase = normalizePhrase(img.linkedPhrase);
       const normChunk = normalizePhrase(chunkText);
-      const endMode = img.linkedPhraseEndMode || 'sentence';
-
-      if (phrase.length > 0) {
-        if (normChunk.length > 0) {
-          const matchIdx = normChunk.indexOf(phrase);
-          if (matchIdx >= 0) {
-            const startRatio = Math.max(0, matchIdx / normChunk.length - 0.03);
-            const endRatio = Math.min(
-              1,
-              (matchIdx + phrase.length) / normChunk.length + 0.06,
-            );
-            if (endMode === 'phrase') {
-              return progress >= startRatio && progress <= endRatio;
-            }
-            return progress >= startRatio;
-          }
-        }
-
-        // If phrase exists in a DIFFERENT sentence of the spoken script, wait for that sentence
-        const normFull = normalizePhrase(allScriptText);
-        if (normFull.includes(phrase)) {
-          if (
-            typeof img.linkedSentenceIndex === 'number' &&
-            typeof img.linkedEndSentenceIndex === 'number' &&
-            img.linkedEndSentenceIndex > img.linkedSentenceIndex &&
-            sentenceIdx > img.linkedSentenceIndex &&
-            sentenceIdx <= img.linkedEndSentenceIndex
-          ) {
-            return true;
-          }
-          return false;
-        }
-      }
-
-      if (
-        typeof img.linkedSentenceIndex !== 'number' ||
-        img.linkedSentenceIndex <= 0
-      ) {
+      if (!phrase || !normChunk) {
         return false;
       }
-      const start = img.linkedSentenceIndex;
-      const end =
-        typeof img.linkedEndSentenceIndex === 'number' &&
-        img.linkedEndSentenceIndex >= start
-          ? img.linkedEndSentenceIndex
-          : start;
-      return sentenceIdx >= start && sentenceIdx <= end;
+
+      let matchIdx = normChunk.indexOf(phrase);
+      let matchLen = phrase.length;
+
+      // Fallback when pause/punctuation split long highlighted spans inside this chunk
+      if (matchIdx < 0) {
+        const words = phrase.split(' ').filter(Boolean);
+        if (words.length >= 3) {
+          const head3 = words.slice(0, 3).join(' ');
+          const tail3 = words.slice(-3).join(' ');
+          const headPos = normChunk.indexOf(head3);
+          const tailPos = normChunk.indexOf(tail3);
+          if (headPos >= 0) {
+            matchIdx = headPos;
+            matchLen = tailPos >= headPos ? tailPos + tail3.length - headPos : normChunk.length - headPos;
+          } else if (tailPos >= 0) {
+            matchIdx = tailPos;
+            matchLen = tail3.length;
+          }
+        }
+      }
+
+      if (matchIdx < 0) {
+        return false;
+      }
+
+      const startRatio = Math.max(0, matchIdx / normChunk.length - 0.08);
+      if (img.autoCloseOnEnd === false || img.linkedPhraseEndMode === 'manual') {
+        return progress >= startRatio;
+      }
+      if (img.linkedPhraseEndMode === 'phrase') {
+        const endRatio = Math.min(1, (matchIdx + matchLen) / normChunk.length + 0.14);
+        return progress >= startRatio && progress <= endRatio;
+      }
+      return progress >= startRatio;
     },
     [normalizePhrase],
   );
@@ -425,25 +417,16 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     }
 
     const pointImages = imagesByInfoPoint[activeTtsPointId] ?? [];
-    const hasLinks = pointImages.some(
-      img =>
-        (img.linkedPhrase && img.linkedPhrase.trim().length > 0) ||
-        (typeof img.linkedSentenceIndex === 'number' && img.linkedSentenceIndex > 0),
+    const hasPhraseLinks = pointImages.some(
+      img => img.linkedPhrase && img.linkedPhrase.trim().length > 0,
     );
-    if (!hasLinks) {
+    if (!hasPhraseLinks) {
       return;
     }
 
     const pt = infoPoints.find(ip => ip._id === activeTtsPointId) || null;
-    const fullScript = pt ? pt.ttsText || pt.body || '' : '';
     const matchingImages = pointImages.filter(img =>
-      isImageActiveAtMoment(
-        img,
-        currentSentenceIndex,
-        currentChunkText,
-        chunkProgress,
-        fullScript,
-      ),
+      isImageActiveAtMoment(img, currentChunkText, chunkProgress),
     );
 
     if (matchingImages.length > 0) {
@@ -475,7 +458,6 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       autoLinkedImageOpenRef.current = false;
     }
   }, [
-    currentSentenceIndex,
     currentChunkText,
     chunkProgress,
     ttsStatus,
@@ -512,35 +494,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     setSelectedInfoPoint(infoPoint._id);
     setCurrentInfoPointId(infoPoint._id);
 
-    const pointImages = imagesByInfoPoint[infoPoint._id] ?? [];
-    const firstSentenceMatch = pointImages.filter(img => {
-      if (img.linkedPhrase && img.linkedPhrase.trim().length > 0) {
-        return false;
-      }
-      return (
-        typeof img.linkedSentenceIndex === 'number' &&
-        img.linkedSentenceIndex === 1
-      );
-    });
-
-    // Only auto-open immediately if an un-phrased Sentence 1 link is set; phrase links wait until the spoken phrase arrives
-    if (firstSentenceMatch.length > 0) {
-      activeAutoTriggerKeyRef.current = firstSentenceMatch.map(m => m._id).join('|');
-      autoPopupHoldOpenRef.current = firstSentenceMatch.some(
-        im => im.autoCloseOnEnd === false || im.linkedPhraseEndMode === 'manual',
-      );
-      setViewerImages(firstSentenceMatch);
-      setViewerIndex(0);
-      setViewerTitle(buildBreadcrumb(infoPoint));
-      setViewerStationLabel(
-        locations.find(l => l._id === selectedLocationId)?.title || selectedLocationId,
-      );
-      setViewerOrigin(getStationOriginPoint(selectedLocationId));
-      setViewerAutoOpenedByTts(true);
-      autoLinkedImageOpenRef.current = true;
-      setViewerVisible(true);
-    } else if (autoOpenedByTtsRef.current) {
-      activeAutoTriggerKeyRef.current = '';
+    if (autoOpenedByTtsRef.current) {
       setViewerVisible(false);
       setViewerAutoOpenedByTts(false);
       autoLinkedImageOpenRef.current = false;

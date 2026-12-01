@@ -2,6 +2,8 @@ package com.navyaircraftmuseum
 
 import android.media.MediaPlayer
 import android.media.PlaybackParams
+import android.os.Handler
+import android.os.Looper
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -18,8 +20,51 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
   private var pendingPause: Boolean = false
   private var isPrepared: Boolean = false
   private var targetSpeed: Float = 1.0f
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private var progressRunnable: Runnable? = null
 
   override fun getName(): String = "OfflineAudioPlayer"
+
+  private fun stopProgressLoopLocked() {
+    progressRunnable?.let { mainHandler.removeCallbacks(it) }
+    progressRunnable = null
+  }
+
+  private fun startProgressLoopLocked(gen: Long) {
+    stopProgressLoopLocked()
+    val runnable = object : Runnable {
+      override fun run() {
+        var nextDelay = false
+        synchronized(lock) {
+          val mp = mediaPlayer
+          if (gen == currentGeneration && mp != null && isPrepared && !pendingPause) {
+            try {
+              if (mp.isPlaying) {
+                val pos = mp.currentPosition
+                val dur = mp.duration
+                if (dur > 0) {
+                  val ratio = (pos.toDouble() / dur.toDouble()).coerceIn(0.0, 1.0)
+                  val map = Arguments.createMap().apply {
+                    putInt("positionMs", pos)
+                    putInt("durationMs", dur)
+                    putDouble("progress", ratio)
+                  }
+                  emitEvent("offline-audio-progress", map)
+                }
+                nextDelay = true
+              }
+            } catch (_: Exception) {
+            }
+          }
+        }
+        if (nextDelay) {
+          mainHandler.postDelayed(this, 80L)
+        }
+      }
+    }
+    progressRunnable = runnable
+    mainHandler.postDelayed(runnable, 80L)
+  }
 
   private fun emitEvent(eventName: String, params: com.facebook.react.bridge.WritableMap? = null) {
     try {
@@ -33,6 +78,7 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
   }
 
   private fun releasePlayerLocked() {
+    stopProgressLoopLocked()
     isPrepared = false
     pendingPause = false
     val player = mediaPlayer
@@ -113,6 +159,7 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
                 putInt("durationMs", adjustedDurationMs)
               }
               emitEvent("offline-audio-start", startMap)
+              startProgressLoopLocked(gen)
             }
           }
         }
@@ -190,6 +237,7 @@ class OfflineAudioModule(reactContext: ReactApplicationContext) :
             putInt("durationMs", remainingMs)
           }
           emitEvent("offline-audio-start", startMap)
+          startProgressLoopLocked(currentGeneration)
           promise.resolve(true)
         } else if (player != null && !isPrepared) {
           promise.resolve(true)

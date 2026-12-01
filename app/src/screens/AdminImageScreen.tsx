@@ -28,7 +28,6 @@ import {ImageItem, InfoPoint, useContentStore} from '../store/contentStore';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
 import {spacing} from '../theme/spacing';
-import {splitSentences} from '../utils/sentenceSplitter';
 
 type Props = StackScreenProps<AdminStackParamList, 'AdminImages'>;
 
@@ -56,8 +55,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
   const [captionModalOpen, setCaptionModalOpen] = useState(false);
   const [editingImage, setEditingImage] = useState<ImageItem | null>(null);
   const [captionInput, setCaptionInput] = useState('');
-  const [linkedSentenceInput, setLinkedSentenceInput] = useState('');
-  const [linkedEndSentenceInput, setLinkedEndSentenceInput] = useState('');
+  const [linkedPhraseInput, setLinkedPhraseInput] = useState('');
   const [autoCloseInput, setAutoCloseInput] = useState(true);
   const [highlightBox, setHighlightBox] = useState<{
     x: number;
@@ -132,8 +130,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
 
       setEditingImage(created);
       setCaptionInput(created.caption || '');
-      setLinkedSentenceInput('');
-      setLinkedEndSentenceInput('');
+      setLinkedPhraseInput('');
       setAutoCloseInput(true);
       setHighlightBox(null);
       setHighlightLabelInput('');
@@ -150,12 +147,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
   const openCaptionEditor = (img: ImageItem) => {
     setEditingImage(img);
     setCaptionInput(img.caption || '');
-    setLinkedSentenceInput(
-      img.linkedSentenceIndex ? String(img.linkedSentenceIndex) : '',
-    );
-    setLinkedEndSentenceInput(
-      img.linkedEndSentenceIndex ? String(img.linkedEndSentenceIndex) : '',
-    );
+    setLinkedPhraseInput(img.linkedPhrase || '');
     setAutoCloseInput(img.autoCloseOnEnd !== false);
     setHighlightBox(
       typeof img.highlightX === 'number' && typeof img.highlightW === 'number'
@@ -175,18 +167,6 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
     if (!editingImage) {
       return;
     }
-    const parsedSentence = parseInt(linkedSentenceInput.trim(), 10);
-    const linkedIdx =
-      !Number.isNaN(parsedSentence) && parsedSentence > 0
-        ? parsedSentence
-        : null;
-    const parsedEndSentence = parseInt(linkedEndSentenceInput.trim(), 10);
-    const linkedEndIdx =
-      linkedIdx &&
-      !Number.isNaN(parsedEndSentence) &&
-      parsedEndSentence >= linkedIdx
-        ? parsedEndSentence
-        : null;
 
     upsertImage({
       _id: editingImage._id,
@@ -194,8 +174,10 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
       localPath: editingImage.localPath,
       caption: captionInput.trim(),
       displayOrder: editingImage.displayOrder,
-      linkedSentenceIndex: linkedIdx,
-      linkedEndSentenceIndex: linkedEndIdx,
+      linkedSentenceIndex: null,
+      linkedEndSentenceIndex: null,
+      linkedPhrase: linkedPhraseInput.trim() || null,
+      linkedPhraseEndMode: autoCloseInput ? 'sentence' : 'manual',
       autoCloseOnEnd: autoCloseInput,
       highlightX: highlightBox ? highlightBox.x : null,
       highlightY: highlightBox ? highlightBox.y : null,
@@ -208,11 +190,6 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
     setEditingImage(null);
     refreshImages();
   };
-
-  const selectedPoint = infoPoints.find(ip => ip._id === selectedInfoPointId);
-    const selectedPointSentences = splitSentences(
-    selectedPoint?.ttsText || selectedPoint?.body || '',
-  );
 
   const confirmDelete = (img: ImageItem) => {
     Alert.alert('Delete Image', 'Remove this image from the exhibit?', [
@@ -338,77 +315,15 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
             />
 
             <Text style={styles.fieldLabel}>
-              Start &amp; End Reading Sentence # (blank = manual only)
+              Highlighted Trigger Text (opens popup when read or tapped)
             </Text>
-            <View style={styles.sentencePickerRow}>
-              <TextInput
-                value={linkedSentenceInput}
-                onChangeText={setLinkedSentenceInput}
-                keyboardType="numeric"
-                style={[styles.input, styles.sentenceNumInput]}
-                placeholder="Start"
-                placeholderTextColor={colors.textMuted}
-              />
-              <TextInput
-                value={linkedEndSentenceInput}
-                onChangeText={setLinkedEndSentenceInput}
-                keyboardType="numeric"
-                style={[styles.input, styles.sentenceNumInput]}
-                placeholder="End"
-                placeholderTextColor={colors.textMuted}
-              />
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.sentenceChipsRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.sentenceChip,
-                    linkedSentenceInput === '' && styles.sentenceChipActive,
-                  ]}
-                  onPress={() => {
-                    setLinkedSentenceInput('');
-                    setLinkedEndSentenceInput('');
-                  }}>
-                  <Text
-                    style={[
-                      styles.sentenceChipText,
-                      linkedSentenceInput === '' &&
-                        styles.sentenceChipTextActive,
-                    ]}>
-                    Manual
-                  </Text>
-                </TouchableOpacity>
-                {selectedPointSentences.map((_, idx) => {
-                  const num = String(idx + 1);
-                  const active = linkedSentenceInput.trim() === num;
-                  return (
-                    <TouchableOpacity
-                      key={num}
-                      style={[
-                        styles.sentenceChip,
-                        active && styles.sentenceChipActive,
-                      ]}
-                      onPress={() => setLinkedSentenceInput(num)}>
-                      <Text
-                        style={[
-                          styles.sentenceChipText,
-                          active && styles.sentenceChipTextActive,
-                        ]}>
-                        #{num}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            </View>
-
-            {linkedSentenceInput &&
-            selectedPointSentences[parseInt(linkedSentenceInput, 10) - 1] ? (
-              <Text style={styles.sentencePreview} numberOfLines={2}>
-                "{selectedPointSentences[parseInt(linkedSentenceInput, 10) - 1]}"
-              </Text>
-            ) : null}
+            <TextInput
+              value={linkedPhraseInput}
+              onChangeText={setLinkedPhraseInput}
+              style={styles.input}
+              placeholder="e.g. the low-pressure fuel system"
+              placeholderTextColor={colors.textMuted}
+            />
 
             <TouchableOpacity
               style={[
@@ -422,8 +337,8 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
                   !autoCloseInput && styles.sentenceChipTextActive,
                 ]}>
                 {autoCloseInput
-                  ? 'Close Rule: Auto-close after End Sentence (Tap to make Manual Close)'
-                  : 'Close Rule: Keep Open until User Closes (Optional Close)'}
+                  ? 'Close Rule: Auto-close after reading (Tap for Manual Close)'
+                  : 'Close Rule: Keep Open until User Closes (Manual Close)'}
               </Text>
             </TouchableOpacity>
 

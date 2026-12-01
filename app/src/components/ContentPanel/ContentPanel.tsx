@@ -162,6 +162,95 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     return images[infoPointId] ?? [];
   };
 
+  const renderSentenceWithHighlights = (
+    sentence: string,
+    itemImages: ImageItem[],
+  ) => {
+    const phrased = itemImages
+      .map(im => ({image: im, raw: (im.linkedPhrase || '').trim()}))
+      .filter(entry => entry.raw.length >= 2);
+
+    if (phrased.length === 0) {
+      return sentence;
+    }
+
+    const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const buildFlexiblePattern = (rawPhrase: string) => {
+      const words = rawPhrase.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+      if (words.length <= 1) {
+        return escapeRegex(rawPhrase);
+      }
+      return words.map(w => escapeRegex(w)).join('[\\s,;:\\-–—()\'"]*\\s+');
+    };
+
+    const matches: Array<{start: number; end: number; image: ImageItem}> = [];
+    for (const entry of phrased) {
+      let idx = sentence.toLowerCase().indexOf(entry.raw.toLowerCase());
+      let len = entry.raw.length;
+      if (idx < 0) {
+        const cleanBody = entry.raw.replace(/^[,.;:!?()\s]+|[,.;:!?()\s]+$/g, '');
+        if (cleanBody.length >= 2) {
+          idx = sentence.toLowerCase().indexOf(cleanBody.toLowerCase());
+          len = cleanBody.length;
+        }
+      }
+      if (idx < 0) {
+        try {
+          const rx = new RegExp(buildFlexiblePattern(entry.raw), 'i');
+          const m = rx.exec(sentence);
+          if (m && typeof m.index === 'number') {
+            idx = m.index;
+            len = m[0].length;
+          }
+        } catch {
+          // Ignore malformed regex
+        }
+      }
+      if (idx >= 0) {
+        matches.push({start: idx, end: idx + len, image: entry.image});
+      }
+    }
+
+    if (matches.length === 0) {
+      return sentence;
+    }
+
+    matches.sort((a, b) => a.start - b.start);
+    const merged: typeof matches = [];
+    for (const m of matches) {
+      if (merged.length === 0 || m.start >= merged[merged.length - 1].end) {
+        merged.push(m);
+      }
+    }
+
+    const parts: React.ReactNode[] = [];
+    let cursor = 0;
+    merged.forEach((m, i) => {
+      if (m.start > cursor) {
+        parts.push(sentence.slice(cursor, m.start));
+      }
+      const snippet = sentence.slice(m.start, m.end);
+      parts.push(
+        <Text
+          key={`hl_${i}_${m.start}`}
+          style={styles.linkedPhraseText}
+          accessibilityRole="link"
+          accessibilityLabel={`View image for ${snippet}`}
+          onPress={e => {
+            (e as unknown as {stopPropagation?: () => void})?.stopPropagation?.();
+            onImagePress([m.image], 0);
+          }}>
+          {snippet}
+        </Text>,
+      );
+      cursor = m.end;
+    });
+    if (cursor < sentence.length) {
+      parts.push(sentence.slice(cursor));
+    }
+    return <>{parts}</>;
+  };
+
   const renderInfoPoint = ({
     item,
     index,
@@ -204,123 +293,70 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
         scaleFrom={0.96}
         reduceMotion={reduceMotion}
         triggerKey={`${locationId}_${selectedSectionId || 'all'}`}>
-        <TouchableOpacity
-          activeOpacity={0.92}
-          onPress={() => onInfoPointSelect(item)}
+        <View
           style={[
             styles.card,
             isSelected && styles.cardSelected,
             isSpeakingThis && styles.cardPlaying,
           ]}>
-        <View style={styles.cardHeaderRow}>
-          <View style={styles.cardTitleWrap}>
-            {isSpeakingThis ? (
-              <PingBeacon
-                color="#F97316"
-                size={9}
-                reduceMotion={reduceMotion}
-                active={isSpeakingThis}
-              />
-            ) : null}
-            <Text style={styles.cardTitle}>{item.title}</Text>
+          <View style={styles.cardHeaderRow}>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => onInfoPointSelect(item)}
+              style={styles.cardTitleWrap}>
+              {isSpeakingThis ? (
+                <PingBeacon
+                  color="#F97316"
+                  size={9}
+                  reduceMotion={reduceMotion}
+                  active={isSpeakingThis}
+                />
+              ) : null}
+              <Text style={styles.cardTitle}>{item.title}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.playButton,
+                isSpeakingThis && styles.playButtonActive,
+              ]}
+              onPress={() => onTTSPlay(item)}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isSpeakingThis
+                  ? `Pause narration for ${item.title}`
+                  : `Listen to narration for ${item.title}`
+              }>
+              <Text style={styles.playButtonText}>
+                {isSpeakingThis ? 'Pause' : isPausedThis ? 'Resume' : 'Listen'}
+              </Text>
+            </TouchableOpacity>
           </View>
 
-          <TouchableOpacity
-            style={[
-              styles.playButton,
-              isSpeakingThis && styles.playButtonActive,
-            ]}
-            onPress={() => onTTSPlay(item)}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel={
-              isSpeakingThis
-                ? `Pause narration for ${item.title}`
-                : `Listen to narration for ${item.title}`
-            }>
-            <Text style={styles.playButtonText}>
-              {isSpeakingThis ? 'Pause' : isPausedThis ? 'Resume' : 'Listen'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Always show full text cleanly with zero hiding or collapsing, highlighting active spoken sentence and linked phrases */}
-        <View style={styles.sentencesWrap}>
-          {sentences.map((sentence, idx) => {
-            const isHighlighted = activeSentenceIdx === idx;
-            const phrases = itemImages
-              .map(im => (im.linkedPhrase || '').trim())
-              .filter(p => p.length >= 2);
-            const firstMatch = phrases
-              .map(p => ({
-                phrase: p,
-                pos: sentence.toLowerCase().indexOf(p.toLowerCase()),
-              }))
-              .filter(m => m.pos >= 0)
-              .sort((a, b) => a.pos - b.pos)[0];
-            return (
-              <View
-                key={idx}
-                style={[
-                  styles.sentenceRow,
-                  isHighlighted && styles.sentenceHighlighted,
-                ]}>
-                <Text
+          {/* Show full text cleanly with no thumbnails; clicking highlighted phrases opens their popup image */}
+          <View style={styles.sentencesWrap}>
+            {sentences.map((sentence, idx) => {
+              const isHighlighted = activeSentenceIdx === idx;
+              return (
+                <View
+                  key={idx}
                   style={[
-                    styles.cardBody,
-                    isHighlighted && styles.sentenceHighlightedText,
+                    styles.sentenceRow,
+                    isHighlighted && styles.sentenceHighlighted,
                   ]}>
-                  {firstMatch ? (
-                    <>
-                      {sentence.slice(0, firstMatch.pos)}
-                      <Text style={styles.linkedPhraseText}>
-                        {sentence.slice(
-                          firstMatch.pos,
-                          firstMatch.pos + firstMatch.phrase.length,
-                        )}
-                      </Text>
-                      {sentence.slice(firstMatch.pos + firstMatch.phrase.length)}
-                    </>
-                  ) : (
-                    sentence
-                  )}
-                </Text>
-              </View>
-            );
-          })}
-        </View>
-
-        {itemImages.length > 0 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.thumbnailsScroll}
-            contentContainerStyle={styles.thumbnailsContainer}>
-            {itemImages.map((img, index) => (
-              <TouchableOpacity
-                key={img._id}
-                style={styles.thumbWrapper}
-                onPress={() => onImagePress(itemImages, index)}
-                activeOpacity={0.85}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  img.caption ? `View image ${img.caption}` : 'View section image'
-                }>
-                <Image
-                  source={{uri: normalizeImageUri(img.localPath)}}
-                  style={styles.thumbnail}
-                  resizeMode="cover"
-                />
-                {img.caption ? (
-                  <Text style={styles.thumbCaption} numberOfLines={1}>
-                    {img.caption}
+                  <Text
+                    style={[
+                      styles.cardBody,
+                      isHighlighted && styles.sentenceHighlightedText,
+                    ]}>
+                    {renderSentenceWithHighlights(sentence, itemImages)}
                   </Text>
-                ) : null}
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        ) : null}
-        </TouchableOpacity>
+                </View>
+              );
+            })}
+          </View>
+        </View>
       </StaggerReveal>
     );
   };
