@@ -102,6 +102,9 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
   const setSelectedLocation = useContentStore(
     state => state.setSelectedLocation,
   );
+  const setSelectedSection = useContentStore(
+    state => state.setSelectedSection,
+  );
   const contentRevision = useContentStore(state => state.contentRevision);
 
   const [locations, setLocations] = useState<Location[]>([]);
@@ -325,8 +328,10 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
     card: SectionCardData,
     locationId: string,
   ) => {
-    setSelectedLocation(locationId);
     ttsService.stopWelcome();
+    ttsService.stop();
+    setSelectedLocation(locationId);
+    setSelectedSection(card.section._id);
     navigation.navigate('Main', {
       locationId,
       sectionId: card.section._id,
@@ -344,12 +349,19 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
     ? locById.get(selectedHomeLocId)
     : undefined;
 
-  const rowMaxWidth = Math.min(windowWidth - spacing.xl * 2, 1180);
-  const cardWidth = Math.max(
-    250,
-    Math.min(365, Math.floor((rowMaxWidth - spacing.lg * 2) / 3)),
+  const isCompactPortrait = windowWidth < 680;
+  const colsPerRow = isCompactPortrait ? 2 : 4;
+  const rowGap = spacing.md;
+  const stageOuterWidth = Math.min(windowWidth - spacing.lg * 2, 1320);
+  const rowInnerWidth = Math.max(280, stageOuterWidth - spacing.md * 2);
+  const cardWidth = Math.min(
+    310,
+    Math.floor((rowInnerWidth - rowGap * (colsPerRow - 1)) / colsPerRow),
   );
-  const cardHeight = Math.max(255, Math.min(335, Math.round(windowHeight * 0.4)));
+  const cardHeight = Math.max(
+    230,
+    Math.min(305, Math.round(windowHeight * 0.37)),
+  );
 
   const renderSectionCard = (
     card: SectionCardData,
@@ -755,7 +767,7 @@ const styles = StyleSheet.create({
   },
   sectionsStage: {
     width: '100%',
-    maxWidth: 1200,
+    maxWidth: 1320,
     alignItems: 'center',
     backgroundColor: 'transparent',
     borderWidth: 0,
@@ -793,7 +805,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'stretch',
-    gap: spacing.lg,
+    gap: spacing.md,
     width: '100%',
   },
   sectionCard: {
@@ -845,9 +857,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(11, 31, 58, 0.14)',
   },
   cardBottomBox: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 12,
-    gap: 10,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 10,
+    gap: 8,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#FFFFFF',
@@ -855,28 +867,29 @@ const styles = StyleSheet.create({
   cardTitle: {
     color: '#0B1F3A',
     fontFamily: typography.fontSerif,
-    fontSize: 17,
+    fontSize: 15,
     fontWeight: typography.fontWeightBold,
-    lineHeight: 22,
+    lineHeight: 20,
     textAlign: 'center',
   },
   cardActionButton: {
     width: '100%',
     backgroundColor: '#0B3D91',
     borderRadius: 4,
-    paddingVertical: 9,
-    paddingHorizontal: 14,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   cardActionButtonText: {
     color: '#FFFFFF',
     fontFamily: typography.fontMono,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: typography.fontWeightBold,
     letterSpacing: 1.1,
   },
   allGroupsWrap: {
+    width: '100%',
     marginTop: spacing.lg,
     paddingTop: spacing.md,
     borderTopWidth: 1,

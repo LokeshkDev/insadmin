@@ -326,14 +326,42 @@ function parseHtmlToRichBlocks(
       currentAlign = undefined;
       return;
     }
-    const built = buildBlockSentences(currentRuns, sentenceCounter);
+    let effectiveRuns = currentRuns;
+    let effectiveType = currentBlockType;
+    let effectiveListIdx = currentListIdx;
+
+    if (effectiveType === 'paragraph') {
+      const normalizedStart = trimRunsEdges(normalizeInlineRuns(effectiveRuns));
+      const joined = normalizedStart.map(r => r.text).join('');
+      const bulletPrefix = joined.match(/^(?:•|-|\*|▪|◦)\s+/);
+      const numPrefix = !bulletPrefix ? joined.match(/^(\d+)[.)]\s+/) : null;
+      if (bulletPrefix) {
+        effectiveType = 'bullet';
+        effectiveListIdx = undefined;
+        effectiveRuns = sliceRunsByRange(
+          normalizedStart,
+          bulletPrefix[0].length,
+          joined.length,
+        );
+      } else if (numPrefix) {
+        effectiveType = 'numbered';
+        effectiveListIdx = parseInt(numPrefix[1], 10) || 1;
+        effectiveRuns = sliceRunsByRange(
+          normalizedStart,
+          numPrefix[0].length,
+          joined.length,
+        );
+      }
+    }
+
+    const built = buildBlockSentences(effectiveRuns, sentenceCounter);
     if (built.sentences.length > 0) {
       blocks.push({
-        type: currentBlockType,
+        type: effectiveType,
         align: currentAlign,
-        listIndex: currentListIdx,
+        listIndex: effectiveListIdx,
         plainText: built.plainText,
-        runs: normalizeInlineRuns(currentRuns),
+        runs: normalizeInlineRuns(effectiveRuns),
         sentences: built.sentences,
       });
       sentenceCounter = built.nextSentenceIndex;
@@ -415,9 +443,13 @@ function parseHtmlToRichBlocks(
         currentBlockType = 'heading';
         currentAlign = parseStyleAttributes(attrs).align;
       } else if (tag === 'p' || tag === 'div') {
-        flushBlock();
-        currentBlockType = 'paragraph';
-        currentAlign = parseStyleAttributes(attrs).align;
+        if (listStack.length === 0) {
+          flushBlock();
+          currentBlockType = 'paragraph';
+          currentAlign = parseStyleAttributes(attrs).align;
+        } else if (currentRuns.length > 0) {
+          currentRuns.push({text: ' '});
+        }
       } else if (tag === 'b' || tag === 'strong') {
         styleStack.push({tag, bold: true, italic: false, underline: false});
       } else if (tag === 'i' || tag === 'em') {
@@ -441,9 +473,14 @@ function parseHtmlToRichBlocks(
           listCounters.pop();
         }
         currentBlockType = 'paragraph';
-      } else if (tag === 'li' || tag === 'p' || tag === 'div' || tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
+      } else if (tag === 'li' || tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
         flushBlock();
         currentBlockType = 'paragraph';
+      } else if (tag === 'p' || tag === 'div') {
+        if (listStack.length === 0) {
+          flushBlock();
+          currentBlockType = 'paragraph';
+        }
       } else if (
         tag === 'b' ||
         tag === 'strong' ||

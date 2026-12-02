@@ -23,10 +23,12 @@ import {
 import {useTtsStore} from '../store/ttsStore';
 import {useReduceMotion, useRiseIn} from '../theme/motion';
 import {canonicalizeText} from '../utils/phraseMatch';
+import {stripRichMarkupToPlainText} from '../utils/richTextParser';
 
 type Props = StackScreenProps<VisitorStackParamList, 'Main'>;
 
 const TUPOLEV_BG = require('../assets/Tupolev_Logo_historisch.svg.webp');
+const SECTION_FALLBACK = require('../assets/aircraft.png');
 
 const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const initialLocationParam = route.params?.locationId;
@@ -78,16 +80,21 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   );
 
   const [isSyncing] = useState(false);
-  const [mediaImages, setMediaImages] = useState<ImageItem[]>([]);
-  const [mediaIndex, setMediaIndex] = useState(0);
-  const [mediaTitle, setMediaTitle] = useState<string | undefined>(undefined);
-  const [mediaAutoReading, setMediaAutoReading] = useState(false);
+  const [mediaOverride, setMediaOverride] = useState<{
+    images: ImageItem[];
+    index: number;
+    title?: string;
+    isAutoReading: boolean;
+  } | null>(null);
   const [zoomViewer, setZoomViewer] = useState<{
     images: ImageItem[];
     index: number;
   } | null>(null);
   const autoMediaOpenRef = useRef(false);
+  const autoMediaStickyRef = useRef(false);
+  const autoMediaPointIdRef = useRef<string | null>(null);
   const activeAutoTriggerKeyRef = useRef('');
+  const prevContentRevisionRef = useRef(contentRevision);
 
   const loadContentForLocation = useCallback(
     (locId: string, lang: string, preferredSectionId?: string) => {
@@ -147,9 +154,11 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     init();
 
     const unsubscribeTtsFinish = ttsService.onFinish(() => {
-      setMediaAutoReading(false);
       autoMediaOpenRef.current = false;
+      autoMediaStickyRef.current = false;
+      autoMediaPointIdRef.current = null;
       activeAutoTriggerKeyRef.current = '';
+      setMediaOverride(null);
     });
 
     return () => {
@@ -167,26 +176,36 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   ]);
 
   useEffect(() => {
-    if (contentRevision === 0) {
+    if (
+      contentRevision === 0 ||
+      contentRevision === prevContentRevisionRef.current
+    ) {
+      prevContentRevisionRef.current = contentRevision;
       return;
     }
+    prevContentRevisionRef.current = contentRevision;
     try {
       autoMediaOpenRef.current = false;
+      autoMediaStickyRef.current = false;
+      autoMediaPointIdRef.current = null;
       activeAutoTriggerKeyRef.current = '';
-      setMediaAutoReading(false);
+      setMediaOverride(null);
       const allLocs = contentService.getAllLocations(language);
       setLocations(allLocs);
-      const targetLoc = selectedLocationId || assignedLocation || 'cockpit';
-      loadContentForLocation(targetLoc, language);
+      const state = useContentStore.getState();
+      const targetLoc =
+        state.selectedLocationId || assignedLocation || 'cockpit';
+      const preferredSec = state.selectedSectionId || initialSectionParam;
+      loadContentForLocation(targetLoc, language, preferredSec || undefined);
     } catch {
       // Ignore if Realm not ready
     }
   }, [
     contentRevision,
     assignedLocation,
+    initialSectionParam,
     language,
     loadContentForLocation,
-    selectedLocationId,
     setLocations,
   ]);
 
@@ -259,8 +278,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
 
   const handleSectionChange = (sectionId: string) => {
     autoMediaOpenRef.current = false;
+    autoMediaStickyRef.current = false;
+    autoMediaPointIdRef.current = null;
     activeAutoTriggerKeyRef.current = '';
-    setMediaAutoReading(false);
+    setMediaOverride(null);
     setSelectedSection(sectionId);
     const firstInSection = infoPoints.find(ip => ip.sectionId === sectionId);
     if (firstInSection) {
@@ -270,8 +291,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
 
   const handleInfoPointSelect = (infoPoint: InfoPoint) => {
     autoMediaOpenRef.current = false;
+    autoMediaStickyRef.current = false;
+    autoMediaPointIdRef.current = null;
     activeAutoTriggerKeyRef.current = '';
-    setMediaAutoReading(false);
+    setMediaOverride(null);
     setSelectedInfoPoint(infoPoint._id);
     contentService.buildTTSQueue(selectedLocationId, language);
     setCurrentInfoPointId(infoPoint._id);
@@ -358,35 +381,22 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       chunkText: string,
       progress: number,
       ttsPointId: string | null,
+      isBetweenSentences = false,
     ) => {
-      const activeTtsPointId = ttsPointId || selectedInfoPointId;
-      if (!activeTtsPointId || status === 'idle' || status === 'stopped') {
+      const clearAutoOverride = () => {
         const wasAutoOpen = autoMediaOpenRef.current;
         activeAutoTriggerKeyRef.current = '';
-        setMediaAutoReading(false);
         autoMediaOpenRef.current = false;
+        autoMediaStickyRef.current = false;
+        autoMediaPointIdRef.current = null;
         if (wasAutoOpen) {
-          const activeSecCover = selectedSectionId
-            ? getSectionImage(selectedSectionId)
-            : null;
-          if (activeSecCover?.localPath) {
-            setMediaImages([
-              {
-                _id: `cover_${activeSecCover.sectionId}`,
-                infoPointId: '',
-                localPath: activeSecCover.localPath,
-                caption: '',
-                displayOrder: 0,
-              } as ImageItem,
-            ]);
-          } else {
-            const fallbackPointImages = selectedInfoPointId
-              ? imagesByInfoPoint[selectedInfoPointId] ?? []
-              : [];
-            setMediaImages(fallbackPointImages);
-          }
-          setMediaIndex(0);
+          setMediaOverride(null);
         }
+      };
+
+      const activeTtsPointId = ttsPointId || selectedInfoPointId;
+      if (!activeTtsPointId || status === 'idle' || status === 'stopped') {
+        clearAutoOverride();
         return;
       }
 
@@ -394,16 +404,28 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
         return;
       }
 
+      if (isBetweenSentences) {
+        if (
+          autoMediaOpenRef.current &&
+          (!autoMediaStickyRef.current ||
+            autoMediaPointIdRef.current !== activeTtsPointId)
+        ) {
+          clearAutoOverride();
+        }
+        return;
+      }
+
       const pointImages = imagesByInfoPoint[activeTtsPointId] ?? [];
-      const hasPhraseLinks = pointImages.some(
+      const phrasedImages = pointImages.filter(
         img => img.linkedPhrase && img.linkedPhrase.trim().length > 0,
       );
-      if (!hasPhraseLinks) {
+      if (phrasedImages.length === 0) {
+        clearAutoOverride();
         return;
       }
 
       const pt = infoPoints.find(ip => ip._id === activeTtsPointId) || null;
-      const activeEntries = pointImages
+      const activeEntries = phrasedImages
         .map(img => ({
           img,
           match: getImageActiveMatch(img, chunkText, progress),
@@ -422,18 +444,36 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
 
       if (matchingImages.length > 0) {
         const nextKey = matchingImages.map(m => m._id).join('|');
+        const isSticky = matchingImages.some(
+          m => m.autoCloseOnEnd === false || m.linkedPhraseEndMode === 'manual',
+        );
         if (
           nextKey === activeAutoTriggerKeyRef.current &&
-          autoMediaOpenRef.current
+          autoMediaOpenRef.current &&
+          autoMediaPointIdRef.current === activeTtsPointId
         ) {
           return;
         }
         activeAutoTriggerKeyRef.current = nextKey;
-        setMediaImages(matchingImages);
-        setMediaIndex(0);
-        setMediaTitle(buildBreadcrumb(pt));
-        setMediaAutoReading(true);
         autoMediaOpenRef.current = true;
+        autoMediaStickyRef.current = isSticky;
+        autoMediaPointIdRef.current = activeTtsPointId;
+        setMediaOverride({
+          images: matchingImages,
+          index: 0,
+          title: buildBreadcrumb(pt),
+          isAutoReading: true,
+        });
+      } else if (autoMediaOpenRef.current) {
+        // Immediately return to the section's default image once the highlighted
+        // phrase/sentence finishes (unless the image is explicitly configured as manual-hold
+        // within the same info point).
+        if (
+          !autoMediaStickyRef.current ||
+          autoMediaPointIdRef.current !== activeTtsPointId
+        ) {
+          clearAutoOverride();
+        }
       }
     },
     [
@@ -442,7 +482,6 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       imagesByInfoPoint,
       infoPoints,
       selectedInfoPointId,
-      selectedSectionId,
     ],
   );
 
@@ -455,6 +494,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       currentChunkText,
       s.chunkProgress,
       currentTtsInfoPointId,
+      s.isBetweenSentences,
     );
   }, [
     ttsStatus,
@@ -468,7 +508,8 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       if (
         state.chunkProgress === prevState.chunkProgress &&
         state.currentChunkText === prevState.currentChunkText &&
-        state.status === prevState.status
+        state.status === prevState.status &&
+        state.isBetweenSentences === prevState.isBetweenSentences
       ) {
         return;
       }
@@ -477,6 +518,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
         state.currentChunkText,
         state.chunkProgress,
         state.currentInfoPointId,
+        state.isBetweenSentences,
       );
     });
     return () => unsub();
@@ -510,11 +552,16 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
 
     activeAutoTriggerKeyRef.current = '';
     autoMediaOpenRef.current = false;
-    setMediaAutoReading(false);
+    autoMediaStickyRef.current = false;
+    autoMediaPointIdRef.current = null;
+    setMediaOverride(null);
     setSelectedInfoPoint(infoPoint._id);
     setCurrentInfoPointId(infoPoint._id);
 
-    const script = infoPoint.ttsText || infoPoint.body;
+    const script =
+      infoPoint.ttsText?.trim() ||
+      stripRichMarkupToPlainText(infoPoint.bodyHtml || infoPoint.body) ||
+      infoPoint.body;
     const chunkIdx = isExplicitParagraphTap
       ? ttsService.getSentenceChunkIndex(
           script,
@@ -529,10 +576,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const handleStopTTS = () => {
     ttsService.stop();
     autoMediaOpenRef.current = false;
+    autoMediaStickyRef.current = false;
+    autoMediaPointIdRef.current = null;
     activeAutoTriggerKeyRef.current = '';
-    setMediaAutoReading(false);
-    setMediaImages(defaultMediaImages);
-    setMediaIndex(0);
+    setMediaOverride(null);
   };
 
   const handleImagePress = (images: ImageItem[], index: number) => {
@@ -542,13 +589,16 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       infoPoints.find(ip => ip._id === selectedInfoPointId) ||
       null;
     autoMediaOpenRef.current = false;
+    autoMediaStickyRef.current = false;
+    autoMediaPointIdRef.current = null;
     activeAutoTriggerKeyRef.current = '';
-    setMediaAutoReading(false);
-    setMediaTitle(
-      buildBreadcrumb(point) || currentLocation?.title || 'Exhibit Gallery',
-    );
-    setMediaImages(images);
-    setMediaIndex(index);
+    setMediaOverride({
+      images,
+      index,
+      title:
+        buildBreadcrumb(point) || currentLocation?.title || 'Exhibit Gallery',
+      isAutoReading: false,
+    });
   };
 
   const handleZoomImages = (images: ImageItem[], index: number) => {
@@ -602,11 +652,15 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     }
 
     autoMediaOpenRef.current = false;
+    autoMediaStickyRef.current = false;
+    autoMediaPointIdRef.current = null;
     activeAutoTriggerKeyRef.current = '';
-    setMediaAutoReading(false);
-    setMediaTitle(`${galleryTitle} (${collected.length})`);
-    setMediaImages(collected);
-    setMediaIndex(0);
+    setMediaOverride({
+      images: collected,
+      index: 0,
+      title: `${galleryTitle} (${collected.length})`,
+      isAutoReading: false,
+    });
   };
 
   const handleSectionDoublePress = (sectionId: string) => {
@@ -630,16 +684,20 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const canNext = activePointIndex < sectionPoints.length - 1;
   const currentLocation = locations.find(l => l._id === selectedLocationId);
 
-  const defaultMediaImages = useMemo(() => {
-    const activeCover = selectedSectionId
+  const sectionCover =
+    selectedSectionId && contentRevision >= 0
       ? getSectionImage(selectedSectionId)
       : null;
-    if (activeCover?.localPath) {
+  const sectionCoverId = sectionCover?.sectionId || selectedSectionId || '';
+  const sectionCoverPath = sectionCover?.localPath || '';
+
+  const defaultMediaImages = useMemo(() => {
+    if (sectionCoverPath) {
       return [
         {
-          _id: `cover_${activeCover.sectionId}`,
+          _id: `cover_${sectionCoverId}`,
           infoPointId: '',
-          localPath: activeCover.localPath,
+          localPath: sectionCoverPath,
           caption: '',
           displayOrder: 0,
         } as ImageItem,
@@ -667,23 +725,26 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     }
 
     return [];
-  }, [activePoint, imagesByInfoPoint, infoPoints, selectedSectionId]);
-
-  useEffect(() => {
-    if (autoMediaOpenRef.current) {
-      return;
-    }
-    setMediaImages(defaultMediaImages);
-    setMediaIndex(0);
-    setMediaTitle(
-      activePoint ? buildBreadcrumb(activePoint) : currentLocation?.title,
-    );
   }, [
     activePoint,
-    buildBreadcrumb,
-    currentLocation?.title,
-    defaultMediaImages,
+    imagesByInfoPoint,
+    infoPoints,
+    sectionCoverId,
+    sectionCoverPath,
+    selectedSectionId,
   ]);
+
+  const defaultMediaTitle = activePoint
+    ? buildBreadcrumb(activePoint)
+    : currentLocation?.title;
+  const displayedMediaImages = mediaOverride
+    ? mediaOverride.images
+    : defaultMediaImages;
+  const displayedMediaIndex = mediaOverride ? mediaOverride.index : 0;
+  const displayedMediaTitle = mediaOverride?.title ?? defaultMediaTitle;
+  const displayedMediaAutoReading =
+    Boolean(mediaOverride?.isAutoReading) &&
+    (ttsStatus === 'playing' || ttsStatus === 'paused');
 
   const handleGlobalPlay = () => {
     if (ttsStatus === 'paused') {
@@ -744,8 +805,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     if (isAccordionMode) {
       ttsService.stop();
       autoMediaOpenRef.current = false;
+      autoMediaStickyRef.current = false;
+      autoMediaPointIdRef.current = null;
       activeAutoTriggerKeyRef.current = '';
-      setMediaAutoReading(false);
+      setMediaOverride(null);
     }
   }, [isAccordionMode]);
 
@@ -786,15 +849,17 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
           <View style={styles.splitRow}>
             <Animated.View style={[styles.leftPanel, leftPanelAnim]}>
               <SectionMediaPanel
-                images={mediaImages}
-                index={mediaIndex}
+                images={displayedMediaImages}
+                index={displayedMediaIndex}
                 stationLabel={currentLocation?.title || selectedLocationId}
-                title={mediaTitle}
-                isAutoReading={
-                  mediaAutoReading &&
-                  (ttsStatus === 'playing' || ttsStatus === 'paused')
+                title={displayedMediaTitle}
+                fallbackSource={SECTION_FALLBACK}
+                isAutoReading={displayedMediaAutoReading}
+                onIndexChange={nextIdx =>
+                  setMediaOverride(prev =>
+                    prev ? {...prev, index: nextIdx} : prev,
+                  )
                 }
-                onIndexChange={setMediaIndex}
               />
             </Animated.View>
 

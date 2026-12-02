@@ -13,7 +13,12 @@ import {
   ViewStyle,
 } from 'react-native';
 import {getSectionImage} from '../../services/db/realmQueries';
-import {ImageItem, InfoPoint, Section} from '../../store/contentStore';
+import {
+  ImageItem,
+  InfoPoint,
+  Section,
+  useContentStore,
+} from '../../store/contentStore';
 import {
   AnimaxxingPressable,
   useReduceMotion,
@@ -72,6 +77,8 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
   onImagePress,
 }) => {
   const reduceMotion = useReduceMotion();
+  const contentRevision = useContentStore(state => state.contentRevision);
+  const [failedCoverUri, setFailedCoverUri] = useState<string | null>(null);
 
   const displayedPoints = useMemo(
     () =>
@@ -96,18 +103,19 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
     (activeSec?.description || '').trim() || (locationIntro || '').trim();
   const stationLabel = (locationTitle || locationId).toUpperCase();
 
-  const coverImage = useMemo(() => {
-    const secId = activeSec?._id ?? selectedSectionId;
-    if (!secId) {
-      return null;
-    }
+  const coverSecId = activeSec?._id ?? selectedSectionId;
+  let activeSectionCoverUri: string | null = null;
+  if (coverSecId && contentRevision >= 0) {
     try {
-      const cover = getSectionImage(secId);
-      return cover?.localPath ? normalizeImageUri(cover.localPath) : null;
+      const cover = getSectionImage(coverSecId);
+      activeSectionCoverUri = cover?.localPath
+        ? normalizeImageUri(cover.localPath)
+        : null;
     } catch {
-      return null;
+      activeSectionCoverUri = null;
     }
-  }, [activeSec?._id, selectedSectionId]);
+  }
+  const coverImage = activeSectionCoverUri;
 
   const allExpanded =
     displayedPoints.length > 0 &&
@@ -374,9 +382,10 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
   return (
     <View style={styles.container}>
       <View style={styles.headerCard}>
-        {coverImage ? (
+        {coverImage && failedCoverUri !== coverImage ? (
           <Image
             source={{uri: coverImage}}
+            onError={() => setFailedCoverUri(coverImage)}
             style={styles.headerCoverImage}
             resizeMode="cover"
           />

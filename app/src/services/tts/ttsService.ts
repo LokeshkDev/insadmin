@@ -4,6 +4,7 @@ import Tts from 'react-native-tts';
 import seedVoiceIndex from '../../assets/seed_voice_index.json';
 import {useSettingsStore} from '../../store/settingsStore';
 import {useTtsStore} from '../../store/ttsStore';
+import {canonicalizeText} from '../../utils/phraseMatch';
 import {splitSentences as splitPlainSentences} from '../../utils/sentenceSplitter';
 import {
   APPROVED_VOICE_PROFILE,
@@ -470,7 +471,10 @@ function startChunkProgressTicker(gen: number, durationOverrideMs = 0) {
  * spot for the mentioned duration before continuing.
  */
 function parseScriptToChunks(rawText: string): SpeechChunk[] {
-  const normalized = rawText.replace(/\s+/g, ' ').trim();
+  const normalized = (rawText || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
   if (!normalized) {
     return [];
   }
@@ -1096,16 +1100,35 @@ export const ttsService = {
       return 0;
     }
     const cleanTarget = normalizeVoiceKey(targetSentenceText).toLowerCase();
-    if (cleanTarget) {
-      const exactIdx = chunks.findIndex(
-        c => normalizeVoiceKey(c.text).toLowerCase() === cleanTarget,
-      );
+    const canonicalTarget = canonicalizeText(targetSentenceText);
+    if (cleanTarget || canonicalTarget) {
+      const exactIdx = chunks.findIndex(c => {
+        const cleanChunk = normalizeVoiceKey(c.text).toLowerCase();
+        if (cleanTarget && cleanChunk === cleanTarget) {
+          return true;
+        }
+        return (
+          canonicalTarget.length > 0 &&
+          canonicalizeText(c.text) === canonicalTarget
+        );
+      });
       if (exactIdx >= 0) {
         return exactIdx;
       }
       const fuzzyIdx = chunks.findIndex(c => {
         const normChunk = normalizeVoiceKey(c.text).toLowerCase();
-        return normChunk.includes(cleanTarget) || cleanTarget.includes(normChunk);
+        if (
+          cleanTarget &&
+          (normChunk.includes(cleanTarget) || cleanTarget.includes(normChunk))
+        ) {
+          return true;
+        }
+        const canChunk = canonicalizeText(c.text);
+        return (
+          canonicalTarget.length >= 4 &&
+          canChunk.length >= 4 &&
+          (canChunk.includes(canonicalTarget) || canonicalTarget.includes(canChunk))
+        );
       });
       if (fuzzyIdx >= 0) {
         return fuzzyIdx;

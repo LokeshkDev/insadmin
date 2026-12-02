@@ -3,6 +3,7 @@ import {
   Animated,
   Easing,
   Image,
+  ImageSourcePropType,
   PanResponder,
   StyleSheet,
   Text,
@@ -26,6 +27,7 @@ export interface SectionMediaPanelProps {
   index: number;
   stationLabel?: string;
   title?: string;
+  fallbackSource?: ImageSourcePropType;
   isAutoReading?: boolean;
   onIndexChange?: (index: number) => void;
 }
@@ -48,6 +50,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
   images,
   index,
   stationLabel,
+  fallbackSource,
   isAutoReading = false,
 }) => {
   const reduceMotion = useReduceMotion();
@@ -55,6 +58,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
   const [aspect, setAspect] = useState<{uri: string; w: number; h: number} | null>(
     null,
   );
+  const [failedUri, setFailedUri] = useState<string | null>(null);
 
   // 3-stage succession pop animation: image -> highlight box(es) -> pointing SVG arrow(s) & label(s)
   const stage1Opacity = useRef(new Animated.Value(1)).current;
@@ -86,6 +90,9 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
   const safeIndex = images.length > 0 ? Math.min(index, images.length - 1) : 0;
   const current = images[safeIndex] ?? images[0] ?? null;
   const currentUri = current ? normalizeImageUri(current.localPath) : '';
+  const hasDisplayableImage = Boolean(
+    current && currentUri && failedUri !== currentUri,
+  );
 
   const marks = useMemo(() => {
     if (!current) {
@@ -313,7 +320,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
     [marks],
   );
 
-  const successionKey = current
+  const successionKey = hasDisplayableImage && current
     ? `${current._id}_${currentUri}_${marksSignature}`
     : 'empty';
 
@@ -325,7 +332,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
     stage3Opacity.stopAnimation();
     stage3Scale.stopAnimation();
 
-    if (!current || reduceMotion) {
+    if (!hasDisplayableImage || reduceMotion) {
       stage1Opacity.setValue(1);
       stage1Scale.setValue(1);
       stage2Opacity.setValue(1);
@@ -421,7 +428,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
     anim.start();
     return () => anim.stop();
   }, [
-    current,
+    hasDisplayableImage,
     reduceMotion,
     stage1Opacity,
     stage1Scale,
@@ -611,7 +618,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
           }
         }}
         {...zoomPanResponder.panHandlers}>
-        {current ? (
+        {hasDisplayableImage && current ? (
           <Animated.View
             style={[
               styles.imageMount,
@@ -633,10 +640,16 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
               key={currentUri}
               source={{uri: currentUri}}
               onLoad={e => {
+                if (failedUri === currentUri) {
+                  setFailedUri(null);
+                }
                 const src = e.nativeEvent?.source;
                 if (src?.width && src?.height) {
                   setAspect({uri: currentUri, w: src.width, h: src.height});
                 }
+              }}
+              onError={() => {
+                setFailedUri(currentUri);
               }}
               style={styles.image}
               resizeMode="contain"
@@ -773,6 +786,14 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
               </Animated.View>
             ) : null}
           </Animated.View>
+        ) : fallbackSource ? (
+          <View style={styles.fallbackWrap}>
+            <Image
+              source={fallbackSource}
+              style={styles.fallbackImage}
+              resizeMode="contain"
+            />
+          </View>
         ) : (
           <View style={styles.empty}>
             <Text style={styles.emptyGlyph}>▦</Text>
@@ -783,7 +804,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
           </View>
         )}
 
-        {current && zoomPct > 100 ? (
+        {hasDisplayableImage && zoomPct > 100 ? (
           <TouchableOpacity
             style={styles.zoomReset}
             onPress={resetZoom}
@@ -922,6 +943,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: spacing.lg,
     gap: 8,
+  },
+  fallbackWrap: {
+    flex: 1,
+    padding: spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fallbackImage: {
+    width: '100%',
+    height: '100%',
   },
   emptyGlyph: {
     color: 'rgba(254, 243, 199, 0.7)',

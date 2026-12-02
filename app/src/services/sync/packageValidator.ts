@@ -385,9 +385,14 @@ export function replaceContentFromBundle(
     throw new Error('Sync bundle contains no locations; aborting update.');
   }
 
+  const hasAuthoritativeSectionImages = Array.isArray(contentJSON.sectionImages);
+
   realm.write(() => {
     realm.delete(realm.objects('LocationObj'));
     realm.delete(realm.objects('SectionObj'));
+    if (hasAuthoritativeSectionImages) {
+      realm.delete(realm.objects('SectionImageObj'));
+    }
     realm.delete(realm.objects('InfoPointObj'));
     realm.delete(realm.objects('ImageObj'));
     realm.delete(realm.objects('GuidanceStepObj'));

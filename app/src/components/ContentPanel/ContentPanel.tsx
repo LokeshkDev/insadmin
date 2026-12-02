@@ -26,7 +26,7 @@ import {
 } from '../../theme/motion';
 import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
-import {findPhraseRange} from '../../utils/phraseMatch';
+import {canonicalizeText, findPhraseRange} from '../../utils/phraseMatch';
 import {
   InlineStyleRun,
   RichBlock,
@@ -154,14 +154,37 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
       }
 
       const cardChunk = currentChunkText.trim();
-      const matchEntry =
-        cardChunk.length > 0
+      const canonicalChunk = canonicalizeText(cardChunk);
+      let matchEntry =
+        canonicalChunk.length > 0
           ? flatSentences.find(
-              entry =>
-                entry.sentence.text.includes(cardChunk) ||
-                cardChunk.includes(entry.sentence.text),
+              entry => canonicalizeText(entry.sentence.text) === canonicalChunk,
             )
           : undefined;
+
+      if (!matchEntry && canonicalChunk.length >= 4) {
+        matchEntry = flatSentences.find(entry => {
+          const canSent = canonicalizeText(entry.sentence.text);
+          if (canSent.length < 4) {
+            return false;
+          }
+          if (canSent.includes(canonicalChunk)) {
+            return true;
+          }
+          return (
+            canonicalChunk.includes(canSent) &&
+            canSent.length >= Math.floor(canonicalChunk.length * 0.55)
+          );
+        });
+      }
+
+      if (!matchEntry && cardChunk.length > 0) {
+        matchEntry = flatSentences.find(
+          entry =>
+            entry.sentence.text.includes(cardChunk) ||
+            cardChunk.includes(entry.sentence.text),
+        );
+      }
 
       if (matchEntry) {
         return {
@@ -569,6 +592,10 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
             }}>
             {parsed.blocks.map((block, bIdx) => {
               const isList = block.type === 'bullet' || block.type === 'numbered';
+              const isBulletBlockActive =
+                isList &&
+                block.sentences.some(s => s.sentenceIndex === activeSentenceIdx);
+              const firstBulletSeg = block.sentences[0];
               return (
                 <View
                   key={`blk_${bIdx}`}
@@ -585,7 +612,21 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
                   ]}>
                   {isList ? (
                     <>
-                      <Text style={styles.listMarker}>
+                      <Text
+                        onPress={
+                          firstBulletSeg
+                            ? () =>
+                                onTTSPlay(
+                                  item,
+                                  firstBulletSeg.text,
+                                  firstBulletSeg.sentenceIndex,
+                                )
+                            : undefined
+                        }
+                        style={[
+                          styles.listMarker,
+                          isBulletBlockActive && styles.listMarkerActive,
+                        ]}>
                         {block.type === 'numbered'
                           ? `${block.listIndex ?? 1}.`
                           : '•'}
@@ -914,6 +955,9 @@ const styles = StyleSheet.create({
     fontSize: typography.bodyMD,
     fontWeight: typography.fontWeightBold,
     lineHeight: 25,
+  },
+  listMarkerActive: {
+    color: '#D97706',
   },
   listBody: {
     flex: 1,
