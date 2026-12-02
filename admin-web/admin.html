@@ -302,6 +302,31 @@
       cursor: pointer;
       border-bottom: 2px solid #d97706;
     }
+    .word-mark-del {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-left: 5px;
+      padding: 0 5px;
+      height: 17px;
+      border-radius: 3px;
+      border: 1px solid #dc2626;
+      background: #fee2e2;
+      color: #b91c1c;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+      vertical-align: middle;
+    }
+    .word-mark-del:hover { background: #fecaca; }
+    .modal-inline-notice {
+      padding: 8px 18px;
+      font-size: 13px;
+      font-weight: 600;
+      border-bottom: 1px solid var(--border);
+    }
+    .modal-inline-notice.ok { background: #dcfce7; color: #166534; border-bottom-color: #86efac; }
+    .modal-inline-notice.err { background: #fee2e2; color: #991b1b; border-bottom-color: #fca5a5; }
     .ip-media-pane {
       overflow-y: auto;
       background: #f8fafd;
@@ -681,6 +706,7 @@
           <button class="btn btn-ghost" onclick="closeModal('infoPointModal')">✕</button>
         </div>
       </div>
+      <div id="ipModalNotice" class="modal-inline-notice hidden"></div>
 
       <div class="ip-studio-layout">
         <!-- LEFT: MS WORD-STYLE DOCUMENT EDITOR -->
@@ -770,8 +796,12 @@
           <div class="ip-panel-box" style="border-color:var(--amber)">
             <div class="row" style="margin-bottom:6px">
               <strong style="color:var(--accent);font-size:14px">1. Popup Trigger Text Place</strong>
-              <button type="button" class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="clearTriggerBuilder()">Reset</button>
+              <div class="row" style="gap:6px">
+                <button type="button" id="ipRemovePhraseBtn" class="btn btn-red hidden" style="padding:4px 10px;font-size:12px" onclick="removeHighlightTextFromImage(activeInlineEditImageId)">✕ Remove Highlighted Text</button>
+                <button type="button" class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="startNewHighlightTrigger()">+ New Trigger</button>
+              </div>
             </div>
+            <div id="ipTriggerTargetHint" class="muted" style="font-size:11px;margin-bottom:4px">Highlight text on the left or type phrase below, then upload or pick an image.</div>
             <label style="margin-top:4px">Exact Text Place (Highlight on Left OR Edit Here)</label>
             <input id="ipTriggerPhraseInput" placeholder="e.g. the low-pressure fuel system," />
             <label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer;font-weight:500">
@@ -780,11 +810,11 @@
             </label>
 
             <div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">
-              <label style="margin-top:0">Attach Image to This Trigger</label>
+              <label style="margin-top:0">Add / Upload Highlight Image for This Trigger</label>
               <input id="ipQuickImgCaption" placeholder="Caption (optional, e.g. Low-Pressure Fuel Pump)" style="margin-bottom:8px" />
               <div class="row" style="gap:8px;flex-wrap:wrap">
-                <input id="ipQuickImgFile" type="file" accept="image/*" style="flex:1;min-width:160px" />
-                <button type="button" class="btn" onclick="quickUploadAndLinkImage()">+ Upload Image</button>
+                <input id="ipQuickImgFile" type="file" accept="image/*" style="flex:1;min-width:160px" onchange="handleQuickImgFilePicked()" />
+                <button type="button" id="ipQuickUploadBtn" class="btn" onclick="quickUploadAndLinkImage()">+ Upload Image</button>
                 <button type="button" class="btn btn-amber" onclick="openExistingImagesModal('infoPoint')">🖼 Existing Images</button>
               </div>
             </div>
@@ -792,8 +822,8 @@
 
           <div class="ip-panel-box">
             <div class="row" style="margin-bottom:6px">
-              <strong style="color:var(--accent);font-size:14px">2. Attached Exhibit Images (<span id="ipAttachedCount">0</span>)</strong>
-              <span class="muted">Click any image to mark spot inside photo</span>
+              <strong style="color:var(--accent);font-size:14px">2. Attached Highlight Images (<span id="ipAttachedCount">0</span>)</strong>
+              <span class="muted">Tap image to mark · Remove text/image below</span>
             </div>
             <div id="ipMarkerImageGrid" class="mini-img-grid"></div>
           </div>
@@ -801,7 +831,11 @@
           <div id="ipInlineMarkerCard" class="ip-panel-box hidden" style="border-color:var(--accent)">
             <div class="row" style="margin-bottom:6px">
               <strong style="color:var(--accent);font-size:14px">3. Mark Exact Parts Inside Image (<span id="ipInlineMarksCount">0</span>)</strong>
-              <button type="button" class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="clearInlineHighlight()">Clear All</button>
+              <div class="row" style="gap:6px">
+                <input id="ipReplaceImgFile" type="file" accept="image/*" class="hidden" onchange="replaceInlineEditingImage()" />
+                <button type="button" class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="document.getElementById('ipReplaceImgFile').click()">🔄 Replace Photo</button>
+                <button type="button" class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="clearInlineHighlight()">Clear Marks</button>
+              </div>
             </div>
             <p class="muted" style="margin:0 0 8px">Drag on the photo to add one or multiple highlight boxes &amp; arrows. Remove any mark individually below.</p>
             <label style="margin-top:0;margin-bottom:6px">Next Mark Label (optional — applied to next box you draw)</label>
@@ -836,7 +870,10 @@
         <label>Caption</label>
         <input id="captionEditInput" placeholder="Enter image caption" />
         <label>Exact Trigger Text / Highlighted Phrase (opens image when read or clicked)</label>
-        <input id="captionPhraseInput" placeholder="e.g. the low-pressure fuel system," />
+        <div class="row" style="gap:8px;align-items:center">
+          <input id="captionPhraseInput" placeholder="e.g. the low-pressure fuel system," style="flex:1" />
+          <button type="button" class="btn btn-red" style="padding:8px 12px;font-size:12px" onclick="document.getElementById('captionPhraseInput').value='';">✕ Clear Text</button>
+        </div>
         <label style="display:flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer">
           <input id="captionAutoCloseCheck" type="checkbox" checked style="width:auto" />
           <span>Auto-close popup after reading finishes (uncheck to let user close manually)</span>
@@ -1085,8 +1122,20 @@
 
     function notice(msg, ok = true) {
       const el = document.getElementById('globalNotice');
-      el.innerHTML = `<div class="status-msg ${ok ? 'status-ok' : 'status-err'}">${msg}</div>`;
-      setTimeout(() => { el.innerHTML = ''; }, 5000);
+      if (el) {
+        el.innerHTML = `<div class="status-msg ${ok ? 'status-ok' : 'status-err'}">${msg}</div>`;
+        setTimeout(() => { el.innerHTML = ''; }, 5000);
+      }
+      const ipModal = document.getElementById('infoPointModal');
+      const modalNotice = document.getElementById('ipModalNotice');
+      if (modalNotice && ipModal && !ipModal.classList.contains('hidden')) {
+        modalNotice.textContent = msg;
+        modalNotice.className = `modal-inline-notice ${ok ? 'ok' : 'err'}`;
+        clearTimeout(window.__ipModalNoticeTimer);
+        window.__ipModalNoticeTimer = setTimeout(() => {
+          modalNotice.className = 'modal-inline-notice hidden';
+        }, 5500);
+      }
     }
 
     async function api(path, opts = {}) {
@@ -1095,7 +1144,15 @@
         ...(opts.headers || {})
       };
       const res = await fetch(apiBase + path, { ...opts, headers: mergedHeaders });
-      const data = await res.json().catch(() => ({}));
+      const rawText = await res.text().catch(() => '');
+      let data = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          data = { error: rawText.replace(/<[^>]+>/g, ' ').trim().slice(0, 140) };
+        }
+      }
       if (res.status === 401) {
         logout();
         throw new Error('Session expired, please sign in again.');
@@ -1848,8 +1905,18 @@
           if (idx > 0) frag.appendChild(document.createTextNode(val.slice(0, idx)));
           const mark = document.createElement('mark');
           mark.className = 'word-mark';
-          mark.title = 'Click to edit image trigger';
-          mark.textContent = `${val.slice(idx, idx + matchLen)} 🖼`;
+          mark.title = 'Click to edit image & marks';
+          mark.appendChild(document.createTextNode(`${val.slice(idx, idx + matchLen)} 🖼`));
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'word-mark-del';
+          delBtn.title = 'Remove highlighted text trigger';
+          delBtn.textContent = '✕';
+          delBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            removeHighlightTextFromImage(im._id);
+          };
+          mark.appendChild(delBtn);
           mark.onclick = () => openInlineMarkerForImage(im._id);
           frag.appendChild(mark);
           if (idx + matchLen < val.length) {
@@ -2059,6 +2126,34 @@
       return editingIpId;
     }
 
+    function startNewHighlightTrigger() {
+      activeInlineEditImageId = null;
+      ipInlineMarks = [];
+      clearTriggerBuilder();
+      document.getElementById('ipQuickImgCaption').value = '';
+      document.getElementById('ipQuickImgFile').value = '';
+      document.getElementById('ipInlineMarkerCard').classList.add('hidden');
+      const removeBtn = document.getElementById('ipRemovePhraseBtn');
+      if (removeBtn) removeBtn.classList.add('hidden');
+      const hintEl = document.getElementById('ipTriggerTargetHint');
+      if (hintEl) hintEl.textContent = 'Ready for a new trigger: highlight text on the left, then upload or pick an image.';
+      renderIpMarkerImages();
+    }
+
+    function updateTriggerPanelButtons(img) {
+      const removeBtn = document.getElementById('ipRemovePhraseBtn');
+      const hintEl = document.getElementById('ipTriggerTargetHint');
+      if (removeBtn) {
+        const hasPhrase = Boolean(img && (img.linkedPhrase || '').trim().length > 0);
+        removeBtn.classList.toggle('hidden', !hasPhrase);
+      }
+      if (hintEl) {
+        hintEl.textContent = img
+          ? `Editing "${img.caption || 'Exhibit Photo'}" — edit phrase or click ✕ Remove Highlighted Text.`
+          : 'Highlight text on the left or type phrase below, then upload or pick an image.';
+      }
+    }
+
     function renderIpMarkerImages() {
       const grid = document.getElementById('ipMarkerImageGrid');
       const countEl = document.getElementById('ipAttachedCount');
@@ -2067,24 +2162,44 @@
       grid.innerHTML = '';
       if (ipModalImagesCache.length === 0) {
         grid.innerHTML = '<p class="muted" style="grid-column:1/-1;margin:4px 0">No exhibit images attached yet. Upload one or pick Existing Images above.</p>';
+        updateTriggerPanelButtons(null);
         return;
       }
       ipModalImagesCache.forEach(img => {
         const isPicked = img._id === activeInlineEditImageId;
         const card = document.createElement('div');
         card.className = 'mini-img-pick' + (isPicked ? ' selected' : '');
-        const trigText = img.linkedPhrase
+        const hasTrig = Boolean((img.linkedPhrase || '').trim());
+        const trigText = hasTrig
           ? `"${img.linkedPhrase.slice(0, 26)}${img.linkedPhrase.length > 26 ? '…' : ''}"`
-          : 'No text highlighted yet';
+          : 'No text highlighted';
         const mCount = normalizeMarksFromImg(img).length;
         const spotBadge = mCount > 0 ? ` · ✦ ${mCount} Mark${mCount > 1 ? 's' : ''}` : '';
         card.innerHTML = `
           <img src="${apiBase}/uploads/${encodeURIComponent(img.filename)}" alt="${(img.caption || '').replace(/"/g, '&quot;')}" />
           <div style="font-size:11px;margin-top:4px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${img.caption || 'Exhibit Photo'}</div>
-          <div style="font-size:10px;color:var(--amber)">${trigText}</div>
+          <div style="font-size:10px;color:${hasTrig ? 'var(--amber)' : 'var(--muted)'}">${trigText}</div>
           <div style="font-size:10px;color:var(--accent)">${isPicked ? '✎ Editing below' : 'Tap to mark part'}${spotBadge}</div>
+          <div class="row" style="gap:4px;margin-top:6px">
+            ${hasTrig ? `<button type="button" class="btn btn-ghost" style="padding:3px 6px;font-size:10px;flex:1" data-unlink="${img._id}">✕ Remove Text</button>` : ''}
+            <button type="button" class="btn btn-red" style="padding:3px 6px;font-size:10px;flex:1" data-delimg="${img._id}">🗑 Remove</button>
+          </div>
         `;
         card.onclick = () => openInlineMarkerForImage(img._id);
+        const unlinkBtn = card.querySelector('[data-unlink]');
+        if (unlinkBtn) {
+          unlinkBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            removeHighlightTextFromImage(img._id);
+          };
+        }
+        const delBtn = card.querySelector('[data-delimg]');
+        if (delBtn) {
+          delBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            deleteAttachedImageById(img._id);
+          };
+        }
         grid.appendChild(card);
       });
     }
@@ -2116,7 +2231,91 @@
       ipInlineMarks = normalizeMarksFromImg(img);
       renderInlineMarksUI();
       document.getElementById('ipInlineMarkerCard').classList.remove('hidden');
+      updateTriggerPanelButtons(img);
       renderIpMarkerImages();
+    }
+
+    async function removeHighlightTextFromImage(imageId) {
+      if (!imageId || !editingIpId) {
+        clearTriggerBuilder();
+        updateTriggerPanelButtons(null);
+        return;
+      }
+      try {
+        await api('/api/images/' + imageId, {
+          method: 'PUT',
+          headers: headers(),
+          body: JSON.stringify({
+            linkedPhrase: '',
+            linkedSentenceIndex: null,
+            linkedEndSentenceIndex: null,
+            linkedCharStart: null,
+            linkedCharEnd: null,
+          })
+        });
+        if (activeInlineEditImageId === imageId) {
+          document.getElementById('ipTriggerPhraseInput').value = '';
+          pendingWordSelection = { phrase: '', charStart: null, charEnd: null };
+          document.getElementById('ipSelectionBanner').classList.add('hidden');
+        }
+        ipModalImagesCache = await api('/api/images/info-point/' + editingIpId);
+        renderIpWordDocumentState();
+        renderIpMarkerImages();
+        const refreshed = ipModalImagesCache.find(im => im._id === imageId);
+        if (activeInlineEditImageId === imageId && refreshed) {
+          openInlineMarkerForImage(imageId);
+        } else {
+          updateTriggerPanelButtons(refreshed || null);
+        }
+        notice('Highlighted text trigger removed from this image.');
+      } catch (e) { notice(e.message, false); }
+    }
+
+    async function deleteAttachedImageById(imageId) {
+      if (!imageId || !editingIpId) return;
+      try {
+        await api('/api/images/' + imageId, { method: 'DELETE', headers: headers() });
+        if (activeInlineEditImageId === imageId) {
+          activeInlineEditImageId = null;
+          document.getElementById('ipInlineMarkerCard').classList.add('hidden');
+          clearTriggerBuilder();
+          updateTriggerPanelButtons(null);
+        }
+        ipModalImagesCache = await api('/api/images/info-point/' + editingIpId);
+        renderIpWordDocumentState();
+        renderIpMarkerImages();
+        if (!activeInlineEditImageId && ipModalImagesCache.length > 0) {
+          openInlineMarkerForImage(ipModalImagesCache[0]._id);
+        }
+        notice('Highlight image removed from topic.');
+      } catch (e) { notice(e.message, false); }
+    }
+
+    async function replaceInlineEditingImage() {
+      if (!activeInlineEditImageId || !editingIpId) return;
+      const fileEl = document.getElementById('ipReplaceImgFile');
+      if (!fileEl?.files || !fileEl.files[0]) return;
+      const cap = document.getElementById('ipQuickImgCaption').value.trim();
+      try {
+        const prepared = await prepareImageFileForUpload(fileEl.files[0]);
+        const fd = new FormData();
+        if (cap) fd.append('caption', cap);
+        fd.append('image', prepared, prepared.name || 'upload.jpg');
+        await api('/api/images/' + activeInlineEditImageId + '/replace-file', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + token },
+          body: fd
+        });
+        fileEl.value = '';
+        ipModalImagesCache = await api('/api/images/info-point/' + editingIpId);
+        renderIpWordDocumentState();
+        renderIpMarkerImages();
+        openInlineMarkerForImage(activeInlineEditImageId);
+        notice('Image photo replaced while keeping highlight text & marks!');
+      } catch (e) {
+        fileEl.value = '';
+        notice(e.message, false);
+      }
     }
 
     function clearInlineHighlight() {
@@ -2170,33 +2369,55 @@
     }
 
     async function deleteInlineEditingImage() {
-      if (!activeInlineEditImageId || !editingIpId) return;
-      try {
-        await api('/api/images/' + activeInlineEditImageId, { method: 'DELETE', headers: headers() });
-        activeInlineEditImageId = null;
-        document.getElementById('ipInlineMarkerCard').classList.add('hidden');
-        ipModalImagesCache = await api('/api/images/info-point/' + editingIpId);
-        renderIpWordDocumentState();
-        renderIpMarkerImages();
-        notice('Image removed from topic.');
-      } catch (e) { notice(e.message, false); }
+      await deleteAttachedImageById(activeInlineEditImageId);
+    }
+
+    let pendingQuickUploadOnPick = false;
+
+    function handleQuickImgFilePicked() {
+      const fileEl = document.getElementById('ipQuickImgFile');
+      if (pendingQuickUploadOnPick && fileEl?.files && fileEl.files[0]) {
+        pendingQuickUploadOnPick = false;
+        quickUploadAndLinkImage();
+      }
     }
 
     async function quickUploadAndLinkImage() {
-      const ipId = await ensureInfoPointSavedForMarker();
-      if (!ipId) return;
       const fileEl = document.getElementById('ipQuickImgFile');
-      const cap = document.getElementById('ipQuickImgCaption').value.trim();
-      if (!fileEl.files || !fileEl.files[0]) {
-        notice('Choose an image file first.', false);
+      if (!fileEl?.files || !fileEl.files[0]) {
+        pendingQuickUploadOnPick = true;
+        fileEl?.click();
         return;
       }
+      pendingQuickUploadOnPick = false;
+
+      const ipId = await ensureInfoPointSavedForMarker();
+      if (!ipId) return;
+
+      const capInput = document.getElementById('ipQuickImgCaption');
+      const cap = capInput ? capInput.value.trim() : '';
+      const uploadBtn = document.getElementById('ipQuickUploadBtn');
+      const prevBtnText = uploadBtn ? uploadBtn.textContent : '+ Upload Image';
       const trig = readActiveTriggerPayload();
+
+      if (uploadBtn) {
+        uploadBtn.disabled = true;
+        uploadBtn.textContent = '⏳ Uploading...';
+      }
+
       try {
         const prepared = await prepareImageFileForUpload(fileEl.files[0]);
         const fd = new FormData();
         fd.append('infoPointId', ipId);
-        fd.append('caption', cap || prepared.name || 'Exhibit Photo');
+        // Only carry caption if user didn't leave previous image's caption intact when adding a brand new image
+        const activeImg = activeInlineEditImageId
+          ? ipModalImagesCache.find(im => im._id === activeInlineEditImageId)
+          : null;
+        const effectiveCaption =
+          activeImg && cap === (activeImg.caption || '').trim()
+            ? (prepared.name || 'Exhibit Photo')
+            : (cap || prepared.name || 'Exhibit Photo');
+        fd.append('caption', effectiveCaption);
         if (trig.linkedSentenceIndex) fd.append('linkedSentenceIndex', String(trig.linkedSentenceIndex));
         if (trig.linkedEndSentenceIndex) fd.append('linkedEndSentenceIndex', String(trig.linkedEndSentenceIndex));
         if (trig.linkedPhrase) fd.append('linkedPhrase', trig.linkedPhrase);
@@ -2217,8 +2438,15 @@
         if (created?._id) openInlineMarkerForImage(created._id);
         notice(trig.linkedPhrase
           ? `Uploaded & linked to "${trig.linkedPhrase.slice(0, 36)}"! Drag box on the photo below to mark part.`
-          : 'Uploaded! Drag box on the photo below to mark part.');
-      } catch (e) { notice(e.message, false); }
+          : 'Image uploaded! Drag box on the photo below to mark part.');
+      } catch (e) {
+        notice(e.message || 'Image upload failed.', false);
+      } finally {
+        if (uploadBtn) {
+          uploadBtn.disabled = false;
+          uploadBtn.textContent = prevBtnText;
+        }
+      }
     }
 
     async function openExistingImagesModal(mode, sectionId = null) {

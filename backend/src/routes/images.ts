@@ -707,6 +707,62 @@ async function handleUpdateImage(
   }
 }
 
+router.post(
+  '/:id/replace-file',
+  verifyToken,
+  upload,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!req.file) {
+        res
+          .status(400)
+          .json({ error: 'Image file is required under field "image"' });
+        return;
+      }
+
+      const existing = await Image.findById(req.params.id);
+      if (!existing) {
+        await unlinkIfExists(req.file.path);
+        res.status(404).json({ error: 'Image not found' });
+        return;
+      }
+
+      const fileBuffer = await fs.promises.readFile(req.file.path);
+      const oldPath = existing.localPath;
+      const oldFilename = existing.filename;
+
+      existing.filename = req.file.filename;
+      existing.originalName = req.file.originalname;
+      existing.localPath = req.file.path;
+      existing.mimeType = req.file.mimetype || 'image/jpeg';
+      existing.data = fileBuffer;
+      if (typeof req.body?.caption === 'string' && req.body.caption.trim()) {
+        existing.caption = req.body.caption.trim();
+      }
+      await existing.save();
+
+      if (oldFilename && oldFilename !== existing.filename) {
+        const [otherImages, otherSections] = await Promise.all([
+          Image.countDocuments({ filename: oldFilename }),
+          Section.countDocuments({ 'coverImage.filename': oldFilename }),
+        ]);
+        if (otherImages === 0 && otherSections === 0 && oldPath) {
+          await unlinkIfExists(oldPath);
+        }
+      }
+
+      const responseDoc = existing.toObject();
+      delete responseDoc.data;
+      res.json(responseDoc);
+    } catch (error) {
+      if (req.file?.path) {
+        await unlinkIfExists(req.file.path);
+      }
+      next(error);
+    }
+  }
+);
+
 router.put('/:id', verifyToken, handleUpdateImage);
 router.patch('/:id', verifyToken, handleUpdateImage);
 
@@ -721,8 +777,17 @@ router.delete(
         return;
       }
 
-      await unlinkIfExists(image.localPath);
       await Image.deleteOne({ _id: image._id });
+
+      if (image.filename) {
+        const [otherImages, otherSections] = await Promise.all([
+          Image.countDocuments({ filename: image.filename }),
+          Section.countDocuments({ 'coverImage.filename': image.filename }),
+        ]);
+        if (otherImages === 0 && otherSections === 0) {
+          await unlinkIfExists(image.localPath);
+        }
+      }
 
       res.json({ message: 'Image deleted', id: image._id });
     } catch (error) {

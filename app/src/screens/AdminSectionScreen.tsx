@@ -18,6 +18,7 @@ import RNFS from 'react-native-fs';
 import {AdminStackParamList} from '../navigation/AdminNavigator';
 import {
   LibraryImageEntry,
+  deleteImage,
   deleteInfoPoint,
   deleteSection,
   deleteSectionImage,
@@ -425,6 +426,49 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     setIpImages(getImages(img.infoPointId));
   };
 
+  const unlinkPhraseFromImage = (img: ImageItem) => {
+    upsertImage({
+      _id: img._id,
+      infoPointId: img.infoPointId,
+      localPath: img.localPath,
+      caption: img.caption,
+      displayOrder: img.displayOrder,
+      linkedSentenceIndex: null,
+      linkedEndSentenceIndex: null,
+      linkedPhrase: null,
+      linkedPhraseEndMode: img.linkedPhraseEndMode,
+      autoCloseOnEnd: img.autoCloseOnEnd,
+      highlightX: img.highlightX,
+      highlightY: img.highlightY,
+      highlightW: img.highlightW,
+      highlightH: img.highlightH,
+      highlightLabel: img.highlightLabel,
+      highlightMarks: img.highlightMarks,
+    });
+    setMarkerPhraseInput('');
+    bumpContentRevision();
+    setIpImages(getImages(img.infoPointId));
+  };
+
+  const removePhraseImage = (img: ImageItem) => {
+    Alert.alert(
+      'Remove Highlight Image',
+      `Remove "${img.caption || 'this exhibit image'}" from this topic?`,
+      [
+        {text: 'Cancel', style: 'cancel'},
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: () => {
+            deleteImage(img._id);
+            bumpContentRevision();
+            setIpImages(getImages(img.infoPointId));
+          },
+        },
+      ],
+    );
+  };
+
   const uploadAndLinkPhraseImage = async () => {
     const ipId = ensureInfoPointDraftSaved();
     if (!ipId) {
@@ -447,7 +491,12 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
         : asset.uri;
       const mediaDir = `${RNFS.DocumentDirectoryPath}/museum_media`;
       await RNFS.mkdir(mediaDir);
-      const ext = asset.fileName?.split('.').pop() || 'jpg';
+      const rawExt =
+        asset.fileName?.split('.').pop() ||
+        asset.type?.split('/').pop() ||
+        'jpg';
+      const ext =
+        rawExt.replace(/[^a-zA-Z0-9]/g, '').toLowerCase().slice(0, 5) || 'jpg';
       const destPath = `${mediaDir}/exhibit_${Date.now()}.${ext}`;
       await RNFS.copyFile(sourcePath, destPath);
       upsertImage({
@@ -1020,16 +1069,28 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
 
               <View style={styles.markerSection}>
                 <Text style={styles.fieldLabel}>
-                  Link Highlighted Text to Popup Image
+                  Link / Remove Highlighted Text &amp; Images
                 </Text>
                 <View style={styles.markerPickerCard}>
-                  <TextInput
-                    value={markerPhraseInput}
-                    onChangeText={setMarkerPhraseInput}
-                    style={[styles.input, {marginBottom: 8, paddingVertical: 8}]}
-                    placeholder="Select words above OR type phrase (e.g. the low-pressure fuel system)"
-                    placeholderTextColor={colors.textMuted}
-                  />
+                  <View style={styles.markerRuleRow}>
+                    <TextInput
+                      value={markerPhraseInput}
+                      onChangeText={setMarkerPhraseInput}
+                      style={[
+                        styles.input,
+                        {flex: 1, marginBottom: 8, paddingVertical: 8},
+                      ]}
+                      placeholder="Select words above OR type phrase (e.g. the low-pressure fuel system)"
+                      placeholderTextColor={colors.textMuted}
+                    />
+                    {markerPhraseInput.trim().length > 0 ? (
+                      <TouchableOpacity
+                        style={[styles.smallBtn, styles.deleteBtn, {marginBottom: 8}]}
+                        onPress={() => setMarkerPhraseInput('')}>
+                        <Text style={styles.deleteBtnText}>✕ Clear Text</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
                   <View style={styles.markerRuleRow}>
                     <TouchableOpacity
                       style={[
@@ -1047,7 +1108,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                     <TouchableOpacity
                       style={styles.saveBtn}
                       onPress={uploadAndLinkPhraseImage}>
-                      <Text style={styles.saveBtnText}>+ Upload</Text>
+                      <Text style={styles.saveBtnText}>+ Upload Image</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={[styles.smallBtn, styles.existingPickBtn]}
@@ -1063,43 +1124,68 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={{gap: 8, paddingTop: 8}}>
                       {ipImages.map(img => (
-                        <TouchableOpacity
+                        <View
                           key={img._id}
-                          onPress={() => linkImageAtPhrase(img)}
                           style={[
                             styles.miniPickThumb,
                             Boolean(img.linkedPhrase) &&
                               styles.miniPickThumbActive,
                           ]}>
-                          <Image
-                            source={{
-                              uri: normalizeImageUri(img.localPath),
-                            }}
-                            style={{
-                              width: 78,
-                              height: 52,
-                              borderRadius: 4,
-                            }}
-                            resizeMode="cover"
-                          />
-                          <Text
-                            style={{fontSize: 10, color: colors.text}}
-                            numberOfLines={1}>
-                            {img.caption || 'Photo'}
-                          </Text>
-                          {img.linkedPhrase ? (
+                          <TouchableOpacity
+                            onPress={() => linkImageAtPhrase(img)}>
+                            <Image
+                              source={{
+                                uri: normalizeImageUri(img.localPath),
+                              }}
+                              style={{
+                                width: 96,
+                                height: 56,
+                                borderRadius: 4,
+                              }}
+                              resizeMode="cover"
+                            />
                             <Text
-                              style={{fontSize: 9, color: colors.highlight}}
+                              style={{fontSize: 10, color: colors.text, marginTop: 2}}
                               numberOfLines={1}>
-                              "{img.linkedPhrase}"
+                              {img.caption || 'Photo'}
                             </Text>
-                          ) : null}
-                        </TouchableOpacity>
+                            <Text
+                              style={{
+                                fontSize: 9,
+                                color: img.linkedPhrase
+                                  ? colors.highlight
+                                  : colors.textMuted,
+                              }}
+                              numberOfLines={1}>
+                              {img.linkedPhrase
+                                ? `"${img.linkedPhrase}"`
+                                : 'Tap to link phrase'}
+                            </Text>
+                          </TouchableOpacity>
+                          <View style={[styles.markerRuleRow, {marginTop: 4}]}>
+                            {img.linkedPhrase ? (
+                              <TouchableOpacity
+                                style={styles.smallBtn}
+                                onPress={() => unlinkPhraseFromImage(img)}>
+                                <Text style={[styles.smallBtnText, {fontSize: 9}]}>
+                                  ✕ Remove Text
+                                </Text>
+                              </TouchableOpacity>
+                            ) : null}
+                            <TouchableOpacity
+                              style={[styles.smallBtn, styles.deleteBtn]}
+                              onPress={() => removePhraseImage(img)}>
+                              <Text style={[styles.deleteBtnText, {fontSize: 9}]}>
+                                🗑 Remove
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
                       ))}
                     </ScrollView>
                   ) : (
                     <Text style={styles.mutedHint}>
-                      No images linked yet — highlight text above and tap "+ Upload" or "Existing Images".
+                      No images linked yet — highlight text above and tap "+ Upload Image" or "Existing Images".
                     </Text>
                   )}
                 </View>

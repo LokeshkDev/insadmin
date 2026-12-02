@@ -164,6 +164,9 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       return;
     }
     try {
+      autoMediaOpenRef.current = false;
+      activeAutoTriggerKeyRef.current = '';
+      setMediaAutoReading(false);
       const allLocs = contentService.getAllLocations(language);
       setLocations(allLocs);
       const targetLoc = selectedLocationId || assignedLocation || 'cockpit';

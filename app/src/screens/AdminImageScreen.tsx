@@ -206,6 +206,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
         style: 'destructive',
         onPress: () => {
           deleteImage(img._id);
+          bumpContentRevision();
           refreshImages();
         },
       },
@@ -321,9 +322,18 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
               placeholderTextColor={colors.textMuted}
             />
 
-            <Text style={styles.fieldLabel}>
-              Highlighted Trigger Text (opens popup when read or tapped)
-            </Text>
+            <View style={styles.hlHeaderRow}>
+              <Text style={styles.fieldLabel}>
+                Highlighted Trigger Text (opens image when read or tapped)
+              </Text>
+              {linkedPhraseInput.trim().length > 0 ? (
+                <TouchableOpacity
+                  style={[styles.smallBtn, styles.deleteBtn]}
+                  onPress={() => setLinkedPhraseInput('')}>
+                  <Text style={styles.deleteBtnText}>✕ Clear Text</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
             <TextInput
               value={linkedPhraseInput}
               onChangeText={setLinkedPhraseInput}
