@@ -12,6 +12,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import {getSectionImage} from '../../services/db/realmQueries';
 import {ImageItem, InfoPoint, Section} from '../../store/contentStore';
 import {
   AnimaxxingPressable,
@@ -91,6 +92,19 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
   const topDesc =
     (activeSec?.description || '').trim() || (locationIntro || '').trim();
   const stationLabel = (locationTitle || locationId).toUpperCase();
+
+  const coverImage = useMemo(() => {
+    const secId = activeSec?._id ?? selectedSectionId;
+    if (!secId) {
+      return null;
+    }
+    try {
+      const cover = getSectionImage(secId);
+      return cover?.localPath ? normalizeImageUri(cover.localPath) : null;
+    } catch {
+      return null;
+    }
+  }, [activeSec?._id, selectedSectionId]);
 
   const allExpanded =
     displayedPoints.length > 0 &&
@@ -195,6 +209,13 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
   return (
     <View style={styles.container}>
       <View style={styles.headerCard}>
+        {coverImage ? (
+          <Image
+            source={{uri: coverImage}}
+            style={styles.headerCoverImage}
+            resizeMode="cover"
+          />
+        ) : null}
         <View style={styles.headerTopRow}>
           <View style={styles.headerTextCol}>
             {activeSec ? (
@@ -365,6 +386,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: 12,
     marginBottom: spacing.sm,
+  },
+  headerCoverImage: {
+    width: '100%',
+    height: 160,
+    borderRadius: 4,
+    marginBottom: 10,
+    backgroundColor: '#0B1F3A',
   },
   headerTopRow: {
     flexDirection: 'row',

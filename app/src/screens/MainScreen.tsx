@@ -661,8 +661,34 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       }
     }
 
+    // No section cover image: fall back to images attached to the active
+    // info point (or any info point in the section) so exhibit images still
+    // appear in the media panel.
+    if (activePoint) {
+      const pointImages = imagesByInfoPoint[activePoint._id] ?? [];
+      if (pointImages.length > 0) {
+        return pointImages;
+      }
+    }
+
+    const scopedPoints = selectedSectionId
+      ? infoPoints.filter(ip => ip.sectionId === selectedSectionId)
+      : infoPoints;
+    for (const point of scopedPoints) {
+      const pointImages = imagesByInfoPoint[point._id] ?? [];
+      if (pointImages.length > 0) {
+        return pointImages;
+      }
+    }
+
     return [];
-  }, [sections, selectedSectionId]);
+  }, [
+    activePoint,
+    imagesByInfoPoint,
+    infoPoints,
+    sections,
+    selectedSectionId,
+  ]);
 
   useEffect(() => {
     if (autoMediaOpenRef.current) {
