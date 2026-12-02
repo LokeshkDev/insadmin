@@ -938,7 +938,7 @@ const styles = StyleSheet.create({
   },
   allFabWrap: {
     position: 'absolute',
-    left: spacing.lg,
+    right: spacing.lg,
     bottom: spacing.lg,
     zIndex: 60,
     elevation: 60,

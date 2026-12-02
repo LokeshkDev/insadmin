@@ -7,9 +7,11 @@ import {useTtsStore} from '../../store/ttsStore';
 import {splitSentences as splitPlainSentences} from '../../utils/sentenceSplitter';
 import {
   APPROVED_VOICE_PROFILE,
+  FREE_INDIAN_MALE_VOICES,
   NARRATION_TIMING,
   OFFLINE_AUDIO_PATHS,
   resolvePunctuationPauseMs,
+  resolveSelectedIndianVoiceId,
 } from './narrationConfig';
 
 type TtsEventName =
@@ -104,9 +106,25 @@ const OfflineAudioPlayer = NativeModules.OfflineAudioPlayer as
   | undefined;
 
 const VOICE_CACHE_DIR = `${RNFS.DocumentDirectoryPath}/museum_voice`;
-const VOICE_CACHE_INDEX_PATH = `${VOICE_CACHE_DIR}/voice_index.json`;
 const VOICE_PROFILE_MARKER_PATH = `${VOICE_CACHE_DIR}/voice_profile.txt`;
-const CURRENT_VOICE_MARKER = 'en-IN-PrabhatNeural';
+const CURRENT_VOICE_MARKER = 'en-IN-PrabhatMulti-v1';
+
+function getVoiceIndexPathForId(voiceId: string): string {
+  const safe = voiceId.replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!safe || safe === 'en-IN-PrabhatNeural') {
+    return `${VOICE_CACHE_DIR}/voice_index.json`;
+  }
+  return `${VOICE_CACHE_DIR}/voice_index_${safe}.json`;
+}
+
+function getActiveNeuralVoiceId(): string {
+  return resolveSelectedIndianVoiceId(useSettingsStore.getState().voicePreference);
+}
+
+function getActiveVoiceDisplayLabel(voiceId: string): string {
+  const opt = FREE_INDIAN_MALE_VOICES.find(v => v.id === voiceId);
+  return opt ? `${opt.shortLabel} (Offline)` : 'Prabhat · Indian Male (en-IN Offline)';
+}
 
 function normalizeVoiceKey(text: string): string {
   return (text || '')
@@ -226,11 +244,16 @@ function findSeedFallbackClip(text: string): string | null {
   return null;
 }
 
-async function fetchAndCacheNeuralClip(text: string): Promise<string | null> {
+async function fetchAndCacheNeuralClip(
+  text: string,
+  voiceIdOverride?: string,
+): Promise<string | null> {
   const clean = normalizeVoiceKey(text);
   if (!clean) {
     return null;
   }
+  const activeVoiceId = voiceIdOverride || getActiveNeuralVoiceId();
+  const profileIndexPath = getVoiceIndexPathForId(activeVoiceId);
   const rawServerUrl =
     useSettingsStore.getState().serverUrl || 'https://insadminbak.onrender.com';
   const primaryBase = rawServerUrl.trim().replace(/\/+$/, '');
@@ -239,7 +262,7 @@ async function fetchAndCacheNeuralClip(text: string): Promise<string | null> {
 
   try {
     await RNFS.mkdir(VOICE_CACHE_DIR);
-    const localPath = `${VOICE_CACHE_DIR}/dyn_${simpleTextHash(clean)}.mp3`;
+    const localPath = `${VOICE_CACHE_DIR}/dyn_${activeVoiceId.replace(/[^a-zA-Z0-9_-]/g, '')}_${simpleTextHash(clean)}.mp3`;
     if (await RNFS.exists(localPath)) {
       const existingStat = await RNFS.stat(localPath).catch(() => null);
       if (existingStat && Number(existingStat.size) > 0) {
@@ -253,7 +276,7 @@ async function fetchAndCacheNeuralClip(text: string): Promise<string | null> {
 
     for (const baseUrl of candidateBases) {
       try {
-        const remoteUrl = `${baseUrl}/api/voice/speak?text=${encodeURIComponent(clean)}`;
+        const remoteUrl = `${baseUrl}/api/voice/speak?text=${encodeURIComponent(clean)}&voice=${encodeURIComponent(activeVoiceId)}`;
         const dl = RNFS.downloadFile({
           fromUrl: remoteUrl,
           toFile: localPath,
@@ -274,13 +297,13 @@ async function fetchAndCacheNeuralClip(text: string): Promise<string | null> {
             rebuildVoiceLookupTables(updatedMap);
             try {
               let persisted: Record<string, string> = {};
-              if (await RNFS.exists(VOICE_CACHE_INDEX_PATH)) {
-                const rawIdx = await RNFS.readFile(VOICE_CACHE_INDEX_PATH, 'utf8');
+              if (await RNFS.exists(profileIndexPath)) {
+                const rawIdx = await RNFS.readFile(profileIndexPath, 'utf8');
                 persisted = JSON.parse(rawIdx) as Record<string, string>;
               }
               persisted[clean] = localPath;
               await RNFS.writeFile(
-                VOICE_CACHE_INDEX_PATH,
+                profileIndexPath,
                 JSON.stringify(persisted),
                 'utf8',
               );
@@ -307,9 +330,6 @@ async function ensureFreshVoiceCacheProfile(): Promise<void> {
       ? (await RNFS.readFile(VOICE_PROFILE_MARKER_PATH, 'utf8').catch(() => '')).trim()
       : '';
     if (existing !== CURRENT_VOICE_MARKER) {
-      if (await RNFS.exists(VOICE_CACHE_DIR).catch(() => false)) {
-        await RNFS.unlink(VOICE_CACHE_DIR).catch(() => undefined);
-      }
       await RNFS.mkdir(VOICE_CACHE_DIR);
       await RNFS.writeFile(VOICE_PROFILE_MARKER_PATH, CURRENT_VOICE_MARKER, 'utf8');
     }
@@ -320,21 +340,24 @@ async function ensureFreshVoiceCacheProfile(): Promise<void> {
 
 async function loadVoiceIndexFromDisk(): Promise<void> {
   await ensureFreshVoiceCacheProfile();
+  const activeVoiceId = getActiveNeuralVoiceId();
+  const profileIndexPath = getVoiceIndexPathForId(activeVoiceId);
   const seedMap = seedVoiceIndex as Record<string, string>;
   const nextIndex: Record<string, string> = {
     ...seedMap,
   };
   try {
-    const exists = await RNFS.exists(VOICE_CACHE_INDEX_PATH);
+    const exists = await RNFS.exists(profileIndexPath);
     if (exists) {
-      const raw = await RNFS.readFile(VOICE_CACHE_INDEX_PATH, 'utf8');
+      const raw = await RNFS.readFile(profileIndexPath, 'utf8');
       const parsed = JSON.parse(raw) as Record<string, unknown>;
       for (const [k, v] of Object.entries(parsed)) {
         if (typeof v !== 'string' || v.trim().length === 0) {
           continue;
         }
-        // Never allow stale cached paths to shadow fresh bundled seed MP3s
-        if (seedMap[k]) {
+        // Only bypass seed overwrite for the classic bundled voice; custom en-IN youth presets
+        // replace seed clips cleanly when their dedicated pack is downloaded.
+        if (activeVoiceId === APPROVED_VOICE_PROFILE.voiceId && seedMap[k]) {
           continue;
         }
         if (v.startsWith('asset://')) {
@@ -600,7 +623,7 @@ async function applyPreferredVoice(language?: string): Promise<string> {
       }
 
       if (shouldUseNeuralIndianVoice(language) && Object.keys(mergedVoiceIndex).length > 0) {
-        activeVoiceLabel = 'Prabhat · Indian Male (en-IN Offline)';
+        activeVoiceLabel = getActiveVoiceDisplayLabel(getActiveNeuralVoiceId());
         return activeVoiceLabel;
       }
 
@@ -614,7 +637,7 @@ async function applyPreferredVoice(language?: string): Promise<string> {
     activeVoiceLabel = `System (${targetLocale})`;
   } catch {
     if (shouldUseNeuralIndianVoice(language) && Object.keys(mergedVoiceIndex).length > 0) {
-      activeVoiceLabel = 'Prabhat · Indian Male (en-IN Offline)';
+      activeVoiceLabel = getActiveVoiceDisplayLabel(getActiveNeuralVoiceId());
     } else {
       activeVoiceLabel = `Default (${targetLocale})`;
     }
@@ -1067,7 +1090,31 @@ export const ttsService = {
     initialized = true;
   },
 
-  speak(text: string, language?: string): void {
+  getSentenceChunkIndex(scriptText: string, targetSentenceText: string, fallbackIndex = 0): number {
+    const chunks = parseScriptToChunks(scriptText);
+    if (chunks.length === 0) {
+      return 0;
+    }
+    const cleanTarget = normalizeVoiceKey(targetSentenceText).toLowerCase();
+    if (cleanTarget) {
+      const exactIdx = chunks.findIndex(
+        c => normalizeVoiceKey(c.text).toLowerCase() === cleanTarget,
+      );
+      if (exactIdx >= 0) {
+        return exactIdx;
+      }
+      const fuzzyIdx = chunks.findIndex(c => {
+        const normChunk = normalizeVoiceKey(c.text).toLowerCase();
+        return normChunk.includes(cleanTarget) || cleanTarget.includes(normChunk);
+      });
+      if (fuzzyIdx >= 0) {
+        return fuzzyIdx;
+      }
+    }
+    return Math.max(0, Math.min(chunks.length - 1, fallbackIndex));
+  },
+
+  speak(text: string, language?: string, startChunkIndex = 0): void {
     const chunks = parseScriptToChunks(text);
     if (chunks.length === 0) {
       return;
@@ -1085,7 +1132,7 @@ export const ttsService = {
     clearPauseTimer();
     nativePaused = false;
     chunkQueue = chunks;
-    chunkIndex = 0;
+    chunkIndex = Math.max(0, Math.min(chunks.length - 1, Math.floor(startChunkIndex)));
     activeLanguage = language;
 
     OfflineAudioPlayer?.stop().catch(() => undefined);
@@ -1238,7 +1285,122 @@ export const ttsService = {
   },
 
   async applyVoiceSettings(language?: string): Promise<string> {
+    await loadVoiceIndexFromDisk();
     return applyPreferredVoice(language);
+  },
+
+  async getOfflineVoicePackCount(voiceId: string): Promise<number> {
+    try {
+      const idxPath = getVoiceIndexPathForId(voiceId);
+      if (!(await RNFS.exists(idxPath))) {
+        return 0;
+      }
+      const raw = await RNFS.readFile(idxPath, 'utf8');
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      return Object.keys(parsed || {}).length;
+    } catch {
+      return 0;
+    }
+  },
+
+  async downloadIndianVoicePack(
+    voiceId: string,
+    serverUrl: string,
+    onProgress?: (pct: number) => void,
+  ): Promise<{success: boolean; clipCount: number; error?: string}> {
+    try {
+      const cleanBase = (serverUrl || 'https://insadminbak.onrender.com')
+        .trim()
+        .replace(/\/+$/, '')
+        .replace(/\/admin(\/(login|dashboard))?$/i, '')
+        .replace(/\/api$/i, '');
+      const baseUrl = cleanBase || 'https://insadminbak.onrender.com';
+
+      onProgress?.(5);
+      const packResp = await fetch(
+        `${baseUrl}/api/voice/pack?voice=${encodeURIComponent(voiceId)}`,
+        {headers: {'ngrok-skip-browser-warning': '1'}},
+      );
+      if (!packResp.ok) {
+        return {
+          success: false,
+          clipCount: 0,
+          error: `Voice pack endpoint returned HTTP ${packResp.status}`,
+        };
+      }
+      const data = (await packResp.json()) as {
+        clips?: Array<{text?: string; hash?: string; downloadUrl?: string}>;
+      };
+      const clips = Array.isArray(data.clips) ? data.clips : [];
+      if (clips.length === 0) {
+        return {
+          success: false,
+          clipCount: 0,
+          error: 'Server returned 0 voice clips to download.',
+        };
+      }
+
+      await RNFS.mkdir(VOICE_CACHE_DIR);
+      const idxPath = getVoiceIndexPathForId(voiceId);
+      let persisted: Record<string, string> = {};
+      try {
+        if (await RNFS.exists(idxPath)) {
+          persisted = JSON.parse(await RNFS.readFile(idxPath, 'utf8')) as Record<string, string>;
+        }
+      } catch {
+        persisted = {};
+      }
+
+      let ready = 0;
+      for (let i = 0; i < clips.length; i += 1) {
+        const clip = clips[i];
+        const cleanText = (clip.text || '').replace(/\s+/g, ' ').trim();
+        const safeHash = (clip.hash || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!cleanText || !safeHash) {
+          continue;
+        }
+        const localDest = `${VOICE_CACHE_DIR}/${safeHash}.mp3`;
+        const exists = await RNFS.exists(localDest).catch(() => false);
+        const stat = exists ? await RNFS.stat(localDest).catch(() => null) : null;
+        if (stat && Number(stat.size) > 0) {
+          persisted[cleanText] = localDest;
+          ready += 1;
+        } else {
+          const remoteUrl = clip.downloadUrl
+            ? clip.downloadUrl.startsWith('http')
+              ? clip.downloadUrl
+              : `${baseUrl}${clip.downloadUrl.startsWith('/') ? '' : '/'}${clip.downloadUrl}`
+            : `${baseUrl}/api/voice/${encodeURIComponent(safeHash)}.mp3`;
+          try {
+            const dl = RNFS.downloadFile({
+              fromUrl: remoteUrl,
+              toFile: localDest,
+              connectionTimeout: 15000,
+              readTimeout: 30000,
+              headers: {'ngrok-skip-browser-warning': '1'},
+            });
+            const res = await dl.promise;
+            if (res.statusCode >= 200 && res.statusCode < 300) {
+              persisted[cleanText] = localDest;
+              ready += 1;
+            }
+          } catch {
+            // Continue downloading remaining clips
+          }
+        }
+        onProgress?.(Math.min(100, 10 + Math.round(((i + 1) / clips.length) * 90)));
+      }
+
+      await RNFS.writeFile(idxPath, JSON.stringify(persisted), 'utf8');
+      await loadVoiceIndexFromDisk();
+      return {success: true, clipCount: ready};
+    } catch (err) {
+      return {
+        success: false,
+        clipCount: 0,
+        error: err instanceof Error ? err.message : 'Voice pack download failed.',
+      };
+    }
   },
 
   getActiveVoiceLabel(): string {
@@ -1296,10 +1458,13 @@ export const ttsService = {
   async previewIndianVoice(): Promise<void> {
     await this.init();
     await applyPreferredVoice('en');
-    this.speak(
-      'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.',
-      'en',
-    );
+    const sample =
+      'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.';
+    if (shouldUseNeuralIndianVoice('en')) {
+      const voiceId = getActiveNeuralVoiceId();
+      await fetchAndCacheNeuralClip(sample, voiceId).catch(() => null);
+    }
+    this.speak(sample, 'en');
   },
 
   async getAvailableLanguages(): Promise<string[]> {

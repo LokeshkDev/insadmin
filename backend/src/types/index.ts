@@ -43,6 +43,7 @@ export interface IInfoPoint {
   sectionId: string;
   title: string;
   body: string;
+  bodyHtml?: string;
   ttsText: string;
   displayOrder: number;
   createdAt?: Date;

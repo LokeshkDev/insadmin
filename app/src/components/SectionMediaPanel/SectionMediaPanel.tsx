@@ -1,15 +1,18 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   Animated,
+  Easing,
   Image,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import Svg, {Circle, Line, Polygon} from 'react-native-svg';
 import {ImageItem} from '../../store/contentStore';
 import {
+  DRAMATIC_OUT,
   PingBeacon,
+  SIGNATURE_EASING,
   USE_NATIVE_DRIVER,
   useReduceMotion,
 } from '../../theme/motion';
@@ -22,7 +25,7 @@ export interface SectionMediaPanelProps {
   stationLabel?: string;
   title?: string;
   isAutoReading?: boolean;
-  onIndexChange: (index: number) => void;
+  onIndexChange?: (index: number) => void;
 }
 
 function normalizeImageUri(localPath: string): string {
@@ -45,28 +48,50 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
   stationLabel,
   title,
   isAutoReading = false,
-  onIndexChange,
 }) => {
   const reduceMotion = useReduceMotion();
   const [stage, setStage] = useState({w: 1, h: 1});
-  const [aspect, setAspect] = useState<{w: number; h: number} | null>(null);
+  const [aspect, setAspect] = useState<{uri: string; w: number; h: number} | null>(
+    null,
+  );
+
+  // 3-stage succession pop animation: image -> highlight box(es) -> pointing SVG arrow(s) & label(s)
+  const stage1Opacity = useRef(new Animated.Value(1)).current;
+  const stage1Scale = useRef(new Animated.Value(1)).current;
+  const stage2Opacity = useRef(new Animated.Value(1)).current;
+  const stage2Scale = useRef(new Animated.Value(1)).current;
+  const stage3Opacity = useRef(new Animated.Value(1)).current;
+  const stage3Scale = useRef(new Animated.Value(1)).current;
+
   const pulse = useRef(new Animated.Value(1)).current;
+  const arrowBob = useRef(new Animated.Value(0)).current;
 
   const safeIndex = images.length > 0 ? Math.min(index, images.length - 1) : 0;
-  const current = images[safeIndex] ?? null;
+  const current = images[safeIndex] ?? images[0] ?? null;
+  const currentUri = current ? normalizeImageUri(current.localPath) : '';
 
   const marks = useMemo(() => {
     if (!current) {
       return [];
     }
     if (current.highlightMarks && current.highlightMarks.length > 0) {
-      return current.highlightMarks;
+      return current.highlightMarks.filter(
+        m =>
+          typeof m?.x === 'number' &&
+          typeof m?.y === 'number' &&
+          typeof m?.w === 'number' &&
+          typeof m?.h === 'number' &&
+          m.w > 0 &&
+          m.h > 0,
+      );
     }
     if (
       typeof current.highlightX === 'number' &&
       typeof current.highlightY === 'number' &&
       typeof current.highlightW === 'number' &&
-      typeof current.highlightH === 'number'
+      typeof current.highlightH === 'number' &&
+      current.highlightW > 0 &&
+      current.highlightH > 0
     ) {
       return [
         {
@@ -81,46 +106,311 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
     return [];
   }, [current]);
 
+  useEffect(() => {
+    if (!currentUri) {
+      return;
+    }
+    let mounted = true;
+    Image.getSize(
+      currentUri,
+      (w, h) => {
+        if (mounted && w > 0 && h > 0) {
+          setAspect({uri: currentUri, w, h});
+        }
+      },
+      () => {
+        // Fallback to <Image onLoad> dimensions
+      },
+    );
+    return () => {
+      mounted = false;
+    };
+  }, [currentUri]);
+
   const renderedRect = useMemo(() => {
-    if (!aspect || stage.w <= 1 || stage.h <= 1) {
+    if (
+      !aspect ||
+      aspect.uri !== currentUri ||
+      stage.w <= 1 ||
+      stage.h <= 1
+    ) {
       return {left: 0, top: 0, w: stage.w, h: stage.h};
     }
     const scale = Math.min(stage.w / aspect.w, stage.h / aspect.h);
     const w = aspect.w * scale;
     const h = aspect.h * scale;
     return {left: (stage.w - w) / 2, top: (stage.h - h) / 2, w, h};
-  }, [aspect, stage.h, stage.w]);
+  }, [aspect, currentUri, stage.h, stage.w]);
+
+  const marksSignature = useMemo(
+    () =>
+      marks
+        .map(m => `${m.x.toFixed(3)}:${m.y.toFixed(3)}:${m.w.toFixed(3)}:${m.h.toFixed(3)}:${m.label || ''}`)
+        .join('|'),
+    [marks],
+  );
+
+  const successionKey = current
+    ? `${current._id}_${currentUri}_${marksSignature}`
+    : 'empty';
+
+  useEffect(() => {
+    stage1Opacity.stopAnimation();
+    stage1Scale.stopAnimation();
+    stage2Opacity.stopAnimation();
+    stage2Scale.stopAnimation();
+    stage3Opacity.stopAnimation();
+    stage3Scale.stopAnimation();
+
+    if (!current || reduceMotion) {
+      stage1Opacity.setValue(1);
+      stage1Scale.setValue(1);
+      stage2Opacity.setValue(1);
+      stage2Scale.setValue(1);
+      stage3Opacity.setValue(1);
+      stage3Scale.setValue(1);
+      return;
+    }
+
+    stage1Opacity.setValue(0);
+    stage1Scale.setValue(0.76);
+    stage2Opacity.setValue(0);
+    stage2Scale.setValue(0.84);
+    stage3Opacity.setValue(0);
+    stage3Scale.setValue(0.78);
+
+    const anim = Animated.parallel([
+      // Stage 1: Image container pops in immediately (0ms)
+      Animated.timing(stage1Opacity, {
+        toValue: 1,
+        duration: 190,
+        easing: DRAMATIC_OUT,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+      Animated.sequence([
+        Animated.timing(stage1Scale, {
+          toValue: 1.04,
+          duration: 190,
+          easing: DRAMATIC_OUT,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(stage1Scale, {
+          toValue: 1,
+          duration: 130,
+          easing: SIGNATURE_EASING,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ]),
+      // Stage 2: Highlight bounding box(es) pop at +100ms
+      Animated.sequence([
+        Animated.delay(100),
+        Animated.parallel([
+          Animated.timing(stage2Opacity, {
+            toValue: 1,
+            duration: 160,
+            easing: DRAMATIC_OUT,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.sequence([
+            Animated.timing(stage2Scale, {
+              toValue: 1.06,
+              duration: 150,
+              easing: DRAMATIC_OUT,
+              useNativeDriver: USE_NATIVE_DRIVER,
+            }),
+            Animated.timing(stage2Scale, {
+              toValue: 1,
+              duration: 110,
+              easing: SIGNATURE_EASING,
+              useNativeDriver: USE_NATIVE_DRIVER,
+            }),
+          ]),
+        ]),
+      ]),
+      // Stage 3: Pointing SVG arrow(s) & label badge(s) pop at +190ms
+      Animated.sequence([
+        Animated.delay(190),
+        Animated.parallel([
+          Animated.timing(stage3Opacity, {
+            toValue: 1,
+            duration: 170,
+            easing: DRAMATIC_OUT,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.sequence([
+            Animated.timing(stage3Scale, {
+              toValue: 1.06,
+              duration: 150,
+              easing: DRAMATIC_OUT,
+              useNativeDriver: USE_NATIVE_DRIVER,
+            }),
+            Animated.timing(stage3Scale, {
+              toValue: 1,
+              duration: 120,
+              easing: SIGNATURE_EASING,
+              useNativeDriver: USE_NATIVE_DRIVER,
+            }),
+          ]),
+        ]),
+      ]),
+    ]);
+
+    anim.start();
+    return () => anim.stop();
+  }, [
+    current,
+    reduceMotion,
+    stage1Opacity,
+    stage1Scale,
+    stage2Opacity,
+    stage2Scale,
+    stage3Opacity,
+    stage3Scale,
+    successionKey,
+  ]);
 
   useEffect(() => {
     if (reduceMotion || marks.length === 0) {
       pulse.setValue(1);
+      arrowBob.setValue(0);
       return;
     }
     const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 0.45,
-          duration: 900,
-          useNativeDriver: USE_NATIVE_DRIVER,
-        }),
-        Animated.timing(pulse, {
-          toValue: 1,
-          duration: 900,
-          useNativeDriver: USE_NATIVE_DRIVER,
-        }),
+      Animated.parallel([
+        Animated.sequence([
+          Animated.timing(pulse, {
+            toValue: 0.52,
+            duration: 800,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.timing(pulse, {
+            toValue: 1,
+            duration: 800,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+        ]),
+        Animated.sequence([
+          Animated.timing(arrowBob, {
+            toValue: 1,
+            duration: 800,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.timing(arrowBob, {
+            toValue: 0,
+            duration: 800,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+        ]),
       ]),
     );
     loop.start();
     return () => loop.stop();
-  }, [marks.length, pulse, reduceMotion]);
+  }, [arrowBob, marks.length, pulse, reduceMotion]);
 
-  const handleStep = (direction: -1 | 1) => {
-    if (images.length <= 1) {
-      return;
+  const boxCombinedOpacity = useMemo(
+    () => Animated.multiply(stage2Opacity, pulse),
+    [pulse, stage2Opacity],
+  );
+
+  const arrowGeometries = useMemo(() => {
+    if (marks.length === 0 || renderedRect.w <= 4 || renderedRect.h <= 4) {
+      return [];
     }
-    const next = (safeIndex + direction + images.length) % images.length;
-    onIndexChange(next);
-  };
+    const rw = renderedRect.w;
+    const rh = renderedRect.h;
+
+    return marks.map((mark, idx) => {
+      const boxLeft = mark.x * rw;
+      const boxRight = (mark.x + mark.w) * rw;
+      const boxTop = mark.y * rh;
+      const boxBottom = (mark.y + mark.h) * rh;
+      const cx = (mark.x + mark.w / 2) * rw;
+      const cy = (mark.y + mark.h / 2) * rh;
+
+      const spaceAbove = boxTop;
+      const spaceBelow = rh - boxBottom;
+      const spaceLeft = boxLeft;
+      const spaceRight = rw - boxRight;
+
+      let tipX = cx;
+      let tipY = cy;
+      let tailX = cx;
+      let tailY = cy;
+      let fromBelow = false;
+      let horizontalMode = false;
+
+      if (spaceAbove >= 42 || spaceBelow >= 42) {
+        fromBelow = spaceAbove < 52 && spaceBelow >= spaceAbove;
+        tipX = cx;
+        tipY = fromBelow
+          ? Math.min(rh - 8, boxBottom + 3)
+          : Math.max(8, boxTop - 3);
+        tailY = fromBelow
+          ? Math.min(rh - 12, tipY + Math.min(46, Math.max(24, spaceBelow - 10)))
+          : Math.max(12, tipY - Math.min(46, Math.max(24, spaceAbove - 10)));
+        tailX =
+          cx < rw / 2
+            ? Math.min(rw - 18, cx + 22)
+            : Math.max(18, cx - 22);
+      } else {
+        // Fallback when mark fills most vertical space: point horizontally from wider side
+        horizontalMode = true;
+        const fromLeft = spaceLeft >= spaceRight;
+        tipY = cy;
+        tipX = fromLeft
+          ? Math.max(8, boxLeft - 2)
+          : Math.min(rw - 8, boxRight + 2);
+        tailX = fromLeft
+          ? Math.max(12, tipX - 36)
+          : Math.min(rw - 12, tipX + 36);
+        tailY = cy < rh / 2 ? Math.min(rh - 18, cy + 16) : Math.max(18, cy - 16);
+      }
+
+      const angle = Math.atan2(tipY - tailY, tipX - tailX);
+      const headLen = 13;
+      const p1x = tipX - headLen * Math.cos(angle - Math.PI / 6);
+      const p1y = tipY - headLen * Math.sin(angle - Math.PI / 6);
+      const p2x = tipX - headLen * Math.cos(angle + Math.PI / 6);
+      const p2y = tipY - headLen * Math.sin(angle + Math.PI / 6);
+
+      const badgeText = mark.label
+        ? marks.length > 1
+          ? `${idx + 1}. ${mark.label}`
+          : mark.label
+        : marks.length > 1
+          ? `#${idx + 1}`
+          : '';
+
+      const badgeWidthEst = Math.min(180, Math.max(84, badgeText.length * 7.2 + 20));
+      const badgeLeft = horizontalMode
+        ? Math.max(6, Math.min(Math.max(6, rw - badgeWidthEst - 6), Math.min(tailX, rw - badgeWidthEst) - 10))
+        : Math.max(6, Math.min(Math.max(6, rw - badgeWidthEst - 6), tailX - badgeWidthEst / 2));
+      const badgeTop = fromBelow
+        ? Math.min(Math.max(6, rh - 26), tailY + 4)
+        : Math.max(4, Math.min(Math.max(4, rh - 26), tailY - 26));
+
+      return {
+        idx,
+        cx,
+        cy,
+        tipX,
+        tipY,
+        tailX,
+        tailY,
+        p1x,
+        p1y,
+        p2x,
+        p2y,
+        badgeText,
+        badgeLeft,
+        badgeTop,
+      };
+    });
+  }, [marks, renderedRect.h, renderedRect.w]);
 
   return (
     <View style={styles.container}>
@@ -154,7 +444,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
           }
         }}>
         {current ? (
-          <View
+          <Animated.View
             style={[
               styles.imageMount,
               {
@@ -162,59 +452,125 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
                 top: renderedRect.top,
                 width: renderedRect.w,
                 height: renderedRect.h,
+                opacity: stage1Opacity,
+                transform: [{scale: stage1Scale}],
               },
             ]}>
             <Image
-              source={{uri: normalizeImageUri(current.localPath)}}
+              key={currentUri}
+              source={{uri: currentUri}}
               onLoad={e => {
                 const src = e.nativeEvent?.source;
                 if (src?.width && src?.height) {
-                  setAspect({w: src.width, h: src.height});
+                  setAspect({uri: currentUri, w: src.width, h: src.height});
                 }
               }}
               style={styles.image}
               resizeMode="contain"
             />
             {marks.map((mark, idx) => (
-              <React.Fragment key={`mark_${idx}_${mark.x}_${mark.y}`}>
-                <Animated.View
-                  pointerEvents="none"
-                  style={[
-                    styles.highlightBox,
-                    {
-                      left: `${mark.x * 100}%`,
-                      top: `${mark.y * 100}%`,
-                      width: `${mark.w * 100}%`,
-                      height: `${mark.h * 100}%`,
-                      opacity: pulse,
-                    },
-                  ]}
-                />
-                {mark.label ? (
-                  <View
-                    pointerEvents="none"
-                    style={[
-                      styles.highlightBadge,
-                      {
-                        left: `${Math.min(92, mark.x * 100)}%`,
-                        top: `${Math.max(0, mark.y * 100)}%`,
-                      },
-                    ]}>
-                    <Text style={styles.highlightBadgeText} numberOfLines={1}>
-                      {mark.label}
-                    </Text>
-                  </View>
-                ) : null}
-              </React.Fragment>
+              <Animated.View
+                key={`mark_box_${idx}_${mark.x}_${mark.y}`}
+                pointerEvents="none"
+                style={[
+                  styles.highlightBox,
+                  {
+                    left: `${mark.x * 100}%`,
+                    top: `${mark.y * 100}%`,
+                    width: `${mark.w * 100}%`,
+                    height: `${mark.h * 100}%`,
+                    opacity: boxCombinedOpacity,
+                    transform: [{scale: stage2Scale}],
+                  },
+                ]}
+              />
             ))}
-          </View>
+
+            {arrowGeometries.length > 0 ? (
+              <Animated.View
+                pointerEvents="none"
+                style={[
+                  StyleSheet.absoluteFill,
+                  {
+                    opacity: stage3Opacity,
+                    transform: [
+                      {scale: stage3Scale},
+                      {
+                        translateY: arrowBob.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [-2.5, 2.5],
+                        }),
+                      },
+                    ],
+                  },
+                ]}>
+                <Svg
+                  width={renderedRect.w}
+                  height={renderedRect.h}
+                  viewBox={`0 0 ${renderedRect.w} ${renderedRect.h}`}>
+                  {arrowGeometries.map(g => (
+                    <React.Fragment key={`svg_arrow_${g.idx}`}>
+                      <Line
+                        x1={g.tailX}
+                        y1={g.tailY}
+                        x2={g.tipX}
+                        y2={g.tipY}
+                        stroke="#0B1F3A"
+                        strokeWidth={6.5}
+                        strokeLinecap="round"
+                      />
+                      <Line
+                        x1={g.tailX}
+                        y1={g.tailY}
+                        x2={g.tipX}
+                        y2={g.tipY}
+                        stroke="#F59E0B"
+                        strokeWidth={3.2}
+                        strokeLinecap="round"
+                      />
+                      <Polygon
+                        points={`${g.tipX},${g.tipY} ${g.p1x},${g.p1y} ${g.p2x},${g.p2y}`}
+                        fill="#F59E0B"
+                        stroke="#0B1F3A"
+                        strokeWidth={1.8}
+                      />
+                      <Circle
+                        cx={g.cx}
+                        cy={g.cy}
+                        r={4.5}
+                        fill="#F59E0B"
+                        stroke="#0B1F3A"
+                        strokeWidth={1.8}
+                      />
+                    </React.Fragment>
+                  ))}
+                </Svg>
+                {arrowGeometries.map(g =>
+                  g.badgeText ? (
+                    <View
+                      key={`badge_${g.idx}`}
+                      style={[
+                        styles.highlightBadge,
+                        {
+                          left: g.badgeLeft,
+                          top: g.badgeTop,
+                        },
+                      ]}>
+                      <Text style={styles.highlightBadgeText} numberOfLines={1}>
+                        {g.badgeText}
+                      </Text>
+                    </View>
+                  ) : null,
+                )}
+              </Animated.View>
+            ) : null}
+          </Animated.View>
         ) : (
           <View style={styles.empty}>
             <Text style={styles.emptyGlyph}>▦</Text>
             <Text style={styles.emptyTitle}>NO EXHIBIT IMAGE</Text>
             <Text style={styles.emptyHint}>
-              Images linked to this section will appear here while the story is
-              read.
+              Images linked to highlighted phrases will appear here automatically.
             </Text>
           </View>
         )}
@@ -224,30 +580,6 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
         <Text style={styles.caption} numberOfLines={2}>
           {current.caption}
         </Text>
-      ) : null}
-
-      {images.length > 1 ? (
-        <View style={styles.navRow}>
-          <TouchableOpacity
-            onPress={() => handleStep(-1)}
-            activeOpacity={0.8}
-            style={styles.navButton}
-            accessibilityRole="button"
-            accessibilityLabel="Previous exhibit image">
-            <Text style={styles.navButtonText}>←</Text>
-          </TouchableOpacity>
-          <Text style={styles.counter}>
-            {safeIndex + 1} / {images.length}
-          </Text>
-          <TouchableOpacity
-            onPress={() => handleStep(1)}
-            activeOpacity={0.8}
-            style={styles.navButton}
-            accessibilityRole="button"
-            accessibilityLabel="Next exhibit image">
-            <Text style={styles.navButtonText}>→</Text>
-          </TouchableOpacity>
-        </View>
       ) : null}
     </View>
   );
@@ -337,7 +669,7 @@ const styles = StyleSheet.create({
   },
   highlightBadge: {
     position: 'absolute',
-    maxWidth: '80%',
+    maxWidth: 190,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 3,
@@ -348,9 +680,9 @@ const styles = StyleSheet.create({
   highlightBadgeText: {
     color: '#FEF3C7',
     fontFamily: typography.fontMono,
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: typography.fontWeightBold,
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   empty: {
     flex: 1,
@@ -387,36 +719,6 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     borderTopWidth: 1,
     borderTopColor: 'rgba(11, 31, 58, 0.12)',
-  },
-  navRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(11, 31, 58, 0.12)',
-  },
-  navButton: {
-    width: 36,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 4,
-    backgroundColor: '#0B3D91',
-  },
-  navButtonText: {
-    color: '#FFFFFF',
-    fontFamily: typography.fontMono,
-    fontSize: 16,
-    fontWeight: typography.fontWeightBold,
-  },
-  counter: {
-    color: '#0B1F3A',
-    fontFamily: typography.fontMono,
-    fontSize: 11,
-    fontWeight: typography.fontWeightBold,
-    letterSpacing: 1,
   },
 });
 

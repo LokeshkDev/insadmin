@@ -23,6 +23,10 @@ const infoPointSchema = new Schema<IInfoPoint>(
       type: String,
       default: '',
     },
+    bodyHtml: {
+      type: String,
+      default: '',
+    },
     ttsText: {
       type: String,
       default: '',

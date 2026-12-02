@@ -30,6 +30,7 @@ export interface InfoPoint {
   sectionId: string;
   title: string;
   body: string;
+  bodyHtml?: string;
   ttsText: string;
   displayOrder: number;
 }

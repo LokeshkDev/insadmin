@@ -56,6 +56,7 @@ export const InfoPointSchema: Realm.ObjectSchema = {
     sectionId: 'string',
     title: 'string',
     body: 'string',
+    bodyHtml: 'string?',
     ttsText: 'string',
     displayOrder: 'int',
   },
@@ -143,7 +144,7 @@ export async function openRealm(): Promise<Realm> {
   }
   realmInstance = await Realm.open({
     schema: ALL_REALM_SCHEMAS,
-    schemaVersion: 7,
+    schemaVersion: 8,
     onMigration: (_oldRealm: Realm, _newRealm: Realm) => {},
   });
   return realmInstance;

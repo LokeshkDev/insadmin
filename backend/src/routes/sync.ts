@@ -72,7 +72,7 @@ router.get('/latest', handleCheck);
 
 router.get(
   '/bundle',
-  async (_req: Request, res: Response, next: NextFunction) => {
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const [
         latest,
@@ -163,9 +163,11 @@ router.get(
         ...infoPoints.map((ip) => ip.ttsText || ip.body || ''),
         ...guidanceSteps.map((g) => g.narrationText || ''),
       ];
+      const requestedVoice =
+        typeof req.query.voice === 'string' ? req.query.voice.trim() : undefined;
       let audioClips: Awaited<ReturnType<typeof ensureVoiceClipsForScripts>> = [];
       try {
-        audioClips = await ensureVoiceClipsForScripts(voiceScripts);
+        audioClips = await ensureVoiceClipsForScripts(voiceScripts, requestedVoice);
       } catch {
         audioClips = [];
       }

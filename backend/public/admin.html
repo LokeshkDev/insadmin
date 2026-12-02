@@ -208,6 +208,34 @@
       cursor: pointer;
     }
     .word-ribbon-btn:hover { background: #e2e8f0; }
+    .word-ribbon-btn.active { background: #dbeafe; border-color: var(--accent); color: var(--accent); }
+    .word-divider { width: 1px; height: 22px; background: #cbd5e1; margin: 0 2px; }
+    .word-doc-editor {
+      width: 100%;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 16px 20px;
+      font-size: 15px;
+      line-height: 1.75;
+      color: #0f172a;
+      font-family: 'Segoe UI', Calibri, 'Inter', sans-serif;
+      min-height: 220px;
+      max-height: 420px;
+      overflow-y: auto;
+      outline: none;
+    }
+    .word-doc-editor:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(11, 61, 145, 0.08); }
+    .word-doc-editor:empty:before {
+      content: attr(data-placeholder);
+      color: #94a3b8;
+      pointer-events: none;
+    }
+    .word-doc-editor p, .word-preview-box p { margin: 0 0 10px 0; }
+    .word-doc-editor p:last-child, .word-preview-box p:last-child { margin-bottom: 0; }
+    .word-doc-editor h3, .word-preview-box h3 { margin: 12px 0 6px 0; font-size: 17px; color: #0b1f3a; font-weight: 700; }
+    .word-doc-editor ul, .word-doc-editor ol, .word-preview-box ul, .word-preview-box ol { margin: 6px 0 10px 24px; padding-left: 8px; }
+    .word-doc-editor li, .word-preview-box li { margin-bottom: 4px; }
     .word-selection-bar {
       background: #fef3c7;
       border-bottom: 1px solid #f59e0b;
@@ -659,8 +687,22 @@
         <div class="word-editor-pane">
           <div class="word-ribbon">
             <div class="word-ribbon-group">
-              <span style="font-size:12px;font-weight:700;color:var(--accent)">📄 Word Document Editor</span>
+              <span style="font-size:12px;font-weight:700;color:var(--accent)">📄 Word Editor</span>
+              <span class="word-divider"></span>
+              <button type="button" class="word-ribbon-btn" title="Bold (Ctrl+B)" onmousedown="event.preventDefault(); execWordCmd('bold')"><b>B</b></button>
+              <button type="button" class="word-ribbon-btn" title="Italic (Ctrl+I)" onmousedown="event.preventDefault(); execWordCmd('italic')"><i>I</i></button>
+              <button type="button" class="word-ribbon-btn" title="Underline (Ctrl+U)" onmousedown="event.preventDefault(); execWordCmd('underline')"><u>U</u></button>
+              <span class="word-divider"></span>
+              <button type="button" class="word-ribbon-btn" title="Bullet List" onmousedown="event.preventDefault(); execWordCmd('insertUnorderedList')">• Bullets</button>
+              <button type="button" class="word-ribbon-btn" title="Numbered List" onmousedown="event.preventDefault(); execWordCmd('insertOrderedList')">1. Numbered</button>
+              <button type="button" class="word-ribbon-btn" title="Subheading" onmousedown="event.preventDefault(); execWordCmd('formatBlock', 'H3')">H3</button>
+              <button type="button" class="word-ribbon-btn" title="Normal Paragraph" onmousedown="event.preventDefault(); execWordCmd('formatBlock', 'P')">¶ Normal</button>
+              <span class="word-divider"></span>
+              <button type="button" class="word-ribbon-btn" title="Align Left" onmousedown="event.preventDefault(); execWordCmd('justifyLeft')">⫷</button>
+              <button type="button" class="word-ribbon-btn" title="Align Center" onmousedown="event.preventDefault(); execWordCmd('justifyCenter')">☰</button>
+              <button type="button" class="word-ribbon-btn" title="Clear Formatting" onmousedown="event.preventDefault(); execWordCmd('removeFormat')">Clear Format</button>
               <button type="button" class="word-ribbon-btn" onclick="formatWordParagraphs()">Clean Paragraphs</button>
+              <span class="word-divider"></span>
               <button type="button" class="word-ribbon-btn" onclick="insertPauseTag('ipTtsInput', '0.25'); renderIpWordDocumentState()">+ 0.25s</button>
               <button type="button" class="word-ribbon-btn" onclick="insertPauseTag('ipTtsInput', '0.50'); renderIpWordDocumentState()">+ 0.50s</button>
               <button type="button" class="word-ribbon-btn" onclick="insertPauseTag('ipTtsInput', '0.75'); renderIpWordDocumentState()">+ 0.75s</button>
@@ -698,13 +740,15 @@
               </div>
             </div>
 
-            <label>Description Document <span class="muted">(Drag &amp; highlight any exact words to trigger a popup image)</span></label>
-            <textarea id="ipBodyInput" class="word-textarea"
-              oninput="renderIpWordDocumentState()"
-              onmouseup="captureWordSelection('ipBodyInput')"
-              onkeyup="captureWordSelection('ipBodyInput')"
-              onselect="captureWordSelection('ipBodyInput')"
-              placeholder="Write or paste full formatted description paragraphs here..."></textarea>
+            <label>Description Document <span class="muted">(Format with Bold, Italic, Underline, Bullets, Numbered lists &amp; Drag-select words to trigger a visual)</span></label>
+            <div id="ipBodyEditor" class="word-doc-editor" contenteditable="true"
+              data-placeholder="Write or paste formatted Microsoft Word / exhibit content here..."
+              oninput="syncWordEditorToFields(); renderIpWordDocumentState()"
+              onmouseup="captureWordEditorSelection()"
+              onkeyup="captureWordEditorSelection()"
+              onpaste="handleWordEditorPaste(event)"></div>
+            <input type="hidden" id="ipBodyInput" />
+            <input type="hidden" id="ipBodyHtmlInput" />
 
             <div id="ipWordPreviewWrap" class="hidden">
               <label style="color:#9a3412">Document Highlights Preview <span class="muted">(Yellow highlighted text will auto-open its popup image while reading — click any highlight to edit)</span></label>
@@ -1560,6 +1604,263 @@
       );
     }
 
+    function escapeHtmlAttr(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function sanitizeWordHtml(rawHtml) {
+      const container = document.createElement('div');
+      container.innerHTML = String(rawHtml || '');
+      const BLOCK_TAGS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'LI', 'UL', 'OL']);
+      const SIMPLE_INLINE = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'BR']);
+
+      function cleanNode(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          return escapeHtmlAttr(node.nodeValue || '');
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) {
+          return '';
+        }
+        const tag = node.tagName.toUpperCase();
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'META' || tag === 'LINK' || tag === 'IFRAME') {
+          return '';
+        }
+
+        const inner = Array.from(node.childNodes).map(cleanNode).join('');
+
+        if (tag === 'BR') return '<br />';
+        if (SIMPLE_INLINE.has(tag)) {
+          const outTag = tag === 'STRONG' ? 'b' : tag === 'EM' ? 'i' : tag.toLowerCase();
+          return inner ? `<${outTag}>${inner}</${outTag}>` : '';
+        }
+        if (tag === 'SPAN' || tag === 'FONT') {
+          let wrapped = inner;
+          const fw = (node.style?.fontWeight || '').toLowerCase();
+          const fs = (node.style?.fontStyle || '').toLowerCase();
+          const td = (node.style?.textDecoration || '').toLowerCase();
+          if (fw === 'bold' || parseInt(fw, 10) >= 600) wrapped = `<b>${wrapped}</b>`;
+          if (fs === 'italic') wrapped = `<i>${wrapped}</i>`;
+          if (td.includes('underline')) wrapped = `<u>${wrapped}</u>`;
+          return wrapped;
+        }
+        if (tag === 'UL' || tag === 'OL') {
+          return inner.trim() ? `<${tag.toLowerCase()}>${inner}</${tag.toLowerCase()}>` : '';
+        }
+        if (tag === 'LI') {
+          const align = (node.style?.textAlign || '').toLowerCase();
+          const alignAttr = (align === 'center' || align === 'right') ? ` style="text-align:${align}"` : '';
+          return `<li${alignAttr}>${inner}</li>`;
+        }
+        if (tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4') {
+          const align = (node.style?.textAlign || '').toLowerCase();
+          const alignAttr = (align === 'center' || align === 'right') ? ` style="text-align:${align}"` : '';
+          return inner.trim() ? `<h3${alignAttr}>${inner}</h3>` : '';
+        }
+        if (tag === 'P' || tag === 'DIV') {
+          const align = (node.style?.textAlign || '').toLowerCase();
+          const alignAttr = (align === 'center' || align === 'right') ? ` style="text-align:${align}"` : '';
+          if (!inner.trim()) return '';
+          if (tag === 'DIV' && /<(?:p|ul|ol|h3)\b/i.test(inner)) {
+            return inner;
+          }
+          return `<p${alignAttr}>${inner}</p>`;
+        }
+        if (BLOCK_TAGS.has(tag)) {
+          return inner ? `<p>${inner}</p>` : '';
+        }
+        return inner;
+      }
+
+      const cleaned = Array.from(container.childNodes).map(cleanNode).join('');
+      return cleaned.trim();
+    }
+
+    function plainTextToWordHtml(plainText) {
+      const clean = String(plainText || '').replace(/\r\n/g, '\n').trim();
+      if (!clean) return '';
+      const lines = clean.split(/\n+/);
+      let out = '';
+      let listMode = null;
+      const closeList = () => {
+        if (listMode) {
+          out += `</${listMode}>`;
+          listMode = null;
+        }
+      };
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        const bm = line.match(/^(?:•|-|\*)\s+(.+)$/);
+        const nm = line.match(/^(\d+)[.)]\s+(.+)$/);
+        if (bm) {
+          if (listMode !== 'ul') { closeList(); out += '<ul>'; listMode = 'ul'; }
+          out += `<li>${escapeHtmlAttr(bm[1].trim())}</li>`;
+        } else if (nm) {
+          if (listMode !== 'ol') { closeList(); out += '<ol>'; listMode = 'ol'; }
+          out += `<li>${escapeHtmlAttr(nm[2].trim())}</li>`;
+        } else {
+          closeList();
+          out += `<p>${escapeHtmlAttr(line)}</p>`;
+        }
+      }
+      closeList();
+      return out;
+    }
+
+    function extractPlainTextFromWordHtml(html) {
+      const box = document.createElement('div');
+      box.innerHTML = String(html || '');
+      const lines = [];
+      let inlineBuf = '';
+      const flushInline = () => {
+        const t = inlineBuf.replace(/[ \t]+/g, ' ').trim();
+        if (t) lines.push(t);
+        inlineBuf = '';
+      };
+      function walk(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          inlineBuf += (node.nodeValue || '').replace(/\u00A0/g, ' ');
+          return;
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        const tag = node.tagName.toUpperCase();
+        if (tag === 'BR') {
+          flushInline();
+          return;
+        }
+        if (tag === 'P' || tag === 'DIV' || tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4') {
+          flushInline();
+          Array.from(node.childNodes).forEach(walk);
+          flushInline();
+          return;
+        }
+        if (tag === 'UL' || tag === 'OL') {
+          flushInline();
+          Array.from(node.childNodes).forEach((child, idx) => {
+            if (child.nodeType === Node.ELEMENT_NODE && child.tagName.toUpperCase() === 'LI') {
+              const liText = (child.textContent || '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+              if (liText) {
+                lines.push(tag === 'OL' ? `${lines.length + 1}. ${liText}` : `• ${liText}`);
+              }
+            } else {
+              walk(child);
+            }
+          });
+          return;
+        }
+        if (tag === 'LI') {
+          const liText = (node.textContent || '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+          if (liText) lines.push(`• ${liText}`);
+          return;
+        }
+        Array.from(node.childNodes).forEach(walk);
+      }
+      Array.from(box.childNodes).forEach(walk);
+      flushInline();
+      return lines.join('\n\n').trim();
+    }
+
+    function syncWordEditorToFields() {
+      const editor = document.getElementById('ipBodyEditor');
+      const hiddenPlain = document.getElementById('ipBodyInput');
+      const hiddenHtml = document.getElementById('ipBodyHtmlInput');
+      if (!editor || !hiddenPlain || !hiddenHtml) return;
+      const sanitized = sanitizeWordHtml(editor.innerHTML);
+      const plain = extractPlainTextFromWordHtml(sanitized || editor.innerHTML);
+      hiddenHtml.value = sanitized;
+      hiddenPlain.value = plain;
+    }
+
+    function execWordCmd(cmd, value = null) {
+      const editor = document.getElementById('ipBodyEditor');
+      if (!editor) return;
+      editor.focus();
+      try {
+        document.execCommand(cmd, false, value);
+      } catch {}
+      syncWordEditorToFields();
+      renderIpWordDocumentState();
+    }
+
+    function handleWordEditorPaste(e) {
+      const cd = e.clipboardData || window.clipboardData;
+      if (!cd) return;
+      const htmlData = cd.getData('text/html');
+      const textData = cd.getData('text/plain');
+      if (htmlData) {
+        e.preventDefault();
+        const cleaned = sanitizeWordHtml(htmlData) || plainTextToWordHtml(textData);
+        document.execCommand('insertHTML', false, cleaned);
+        syncWordEditorToFields();
+        renderIpWordDocumentState();
+      } else if (textData) {
+        e.preventDefault();
+        document.execCommand('insertHTML', false, plainTextToWordHtml(textData));
+        syncWordEditorToFields();
+        renderIpWordDocumentState();
+      }
+    }
+
+    function captureWordEditorSelection() {
+      const editor = document.getElementById('ipBodyEditor');
+      const sel = window.getSelection();
+      if (!editor || !sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+      const range = sel.getRangeAt(0);
+      if (!editor.contains(range.commonAncestorContainer)) return;
+      const selected = sel.toString().replace(/\s+/g, ' ').trim();
+      if (selected.length < 2) return;
+      const plain = document.getElementById('ipBodyInput').value || '';
+      const charIdx = plain.toLowerCase().indexOf(selected.toLowerCase());
+      pendingWordSelection = {
+        phrase: selected,
+        charStart: charIdx >= 0 ? charIdx : null,
+        charEnd: charIdx >= 0 ? charIdx + selected.length : null
+      };
+      const preview = selected.length > 72 ? selected.slice(0, 72) + '…' : selected;
+      document.getElementById('ipSelectedSnippetPreview').textContent = `"${preview}"`;
+      document.getElementById('ipSelectionBanner').classList.remove('hidden');
+      document.getElementById('ipTriggerPhraseInput').value = selected;
+    }
+
+    function highlightPhrasesInPreviewElement(containerEl, phrasedImages) {
+      phrasedImages.forEach(im => {
+        const phrase = (im.linkedPhrase || '').trim();
+        if (phrase.length < 2) return;
+        const regex = new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+        const walker = document.createTreeWalker(containerEl, NodeFilter.SHOW_TEXT, null);
+        const textNodes = [];
+        let node = null;
+        while ((node = walker.nextNode())) {
+          if (node.parentElement && node.parentElement.closest('mark.word-mark')) continue;
+          textNodes.push(node);
+        }
+        for (const tn of textNodes) {
+          const val = tn.nodeValue || '';
+          const m = regex.exec(val);
+          if (!m) continue;
+          const idx = m.index;
+          const matchLen = m[0].length;
+          const frag = document.createDocumentFragment();
+          if (idx > 0) frag.appendChild(document.createTextNode(val.slice(0, idx)));
+          const mark = document.createElement('mark');
+          mark.className = 'word-mark';
+          mark.title = 'Click to edit image trigger';
+          mark.textContent = `${val.slice(idx, idx + matchLen)} 🖼`;
+          mark.onclick = () => openInlineMarkerForImage(im._id);
+          frag.appendChild(mark);
+          if (idx + matchLen < val.length) {
+            frag.appendChild(document.createTextNode(val.slice(idx + matchLen)));
+          }
+          tn.parentNode.replaceChild(frag, tn);
+          break;
+        }
+      });
+    }
+
     async function openInfoPointModal(sectionId, ipId = null) {
       editingIpSectionId = sectionId;
       editingIpId = ipId;
@@ -1572,7 +1873,20 @@
       const existing = ipId ? points.find(p => p._id === ipId) : null;
       document.getElementById('ipModalTitle').textContent = existing ? 'Edit Info Point' : 'Add Info Point';
       document.getElementById('ipTitleInput').value = existing ? existing.title : '';
-      document.getElementById('ipBodyInput').value = existing ? existing.body : '';
+      const initialHtml = existing
+        ? (existing.bodyHtml && existing.bodyHtml.trim()
+            ? sanitizeWordHtml(existing.bodyHtml)
+            : plainTextToWordHtml(existing.body || ''))
+        : '';
+      const editorEl = document.getElementById('ipBodyEditor');
+      if (editorEl) {
+        editorEl.innerHTML = initialHtml;
+      }
+      document.getElementById('ipBodyInput').value = existing ? (existing.body || '') : '';
+      document.getElementById('ipBodyHtmlInput').value = initialHtml;
+      if (editorEl && initialHtml && !(existing && existing.body)) {
+        syncWordEditorToFields();
+      }
       document.getElementById('ipTtsInput').value = existing ? existing.ttsText : '';
       document.getElementById('ipOrderInput').value = existing ? existing.displayOrder : (points.length + 1);
       document.getElementById('ipTriggerPhraseInput').value = '';
@@ -1598,17 +1912,22 @@
     }
 
     function formatWordParagraphs() {
-      ['ipBodyInput', 'ipTtsInput'].forEach(id => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        const formatted = el.value
+      const editor = document.getElementById('ipBodyEditor');
+      if (editor) {
+        syncWordEditorToFields();
+        const cleanedHtml = sanitizeWordHtml(editor.innerHTML);
+        editor.innerHTML = cleanedHtml || plainTextToWordHtml(document.getElementById('ipBodyInput').value || '');
+        syncWordEditorToFields();
+      }
+      const ttsEl = document.getElementById('ipTtsInput');
+      if (ttsEl) {
+        ttsEl.value = ttsEl.value
           .replace(/\r\n/g, '\n')
           .split(/\n{2,}/)
           .map(p => p.replace(/[ \t]+/g, ' ').trim())
           .filter(Boolean)
           .join('\n\n');
-        el.value = formatted;
-      });
+      }
       renderIpWordDocumentState();
       notice('Document paragraphs formatted cleanly.');
     }
@@ -1679,14 +1998,16 @@
     }
 
     function renderIpWordDocumentState() {
+      syncWordEditorToFields();
       const bodyRaw = document.getElementById('ipBodyInput').value || '';
+      const bodyHtml = document.getElementById('ipBodyHtmlInput')?.value || '';
       const words = bodyRaw.trim() ? bodyRaw.trim().split(/\s+/).length : 0;
       const badge = document.getElementById('ipWordStatsBadge');
       if (badge) {
         badge.textContent = `${words} word${words === 1 ? '' : 's'} · ${ipModalImagesCache.length} exhibit image${ipModalImagesCache.length === 1 ? '' : 's'}`;
       }
 
-      // Render Word-style yellow highlight preview for linked phrases
+      // Render Word-style yellow highlight preview preserving rich HTML formatting
       const previewWrap = document.getElementById('ipWordPreviewWrap');
       const previewEl = document.getElementById('ipWordPreview');
       if (previewWrap && previewEl) {
@@ -1695,22 +2016,8 @@
           previewWrap.classList.add('hidden');
         } else {
           previewWrap.classList.remove('hidden');
-          let html = bodyRaw
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;');
-          phrasedImages.forEach(im => {
-            const p = im.linkedPhrase.trim()
-              .replace(/&/g, '&amp;')
-              .replace(/</g, '&lt;')
-              .replace(/>/g, '&gt;');
-            const escapedRegex = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            html = html.replace(
-              new RegExp(escapedRegex, 'i'),
-              (matched) => `<mark class="word-mark" onclick="openInlineMarkerForImage('${im._id}')" title="Click to edit image trigger">${matched} 🖼</mark>`
-            );
-          });
-          previewEl.innerHTML = html;
+          previewEl.innerHTML = bodyHtml || plainTextToWordHtml(bodyRaw);
+          highlightPhrasesInPreviewElement(previewEl, phrasedImages);
         }
       }
     }
@@ -1731,8 +2038,10 @@
 
     async function ensureInfoPointSavedForMarker() {
       if (editingIpId) return editingIpId;
+      syncWordEditorToFields();
       const title = document.getElementById('ipTitleInput').value.trim();
       const body = document.getElementById('ipBodyInput').value.trim();
+      const bodyHtml = document.getElementById('ipBodyHtmlInput')?.value || '';
       const ttsText = document.getElementById('ipTtsInput').value.trim() || body;
       const displayOrder = parseInt(document.getElementById('ipOrderInput').value, 10) || 1;
       if (!title || !body) {
@@ -1742,7 +2051,7 @@
       const created = await api('/api/info-points', {
         method: 'POST',
         headers: headers(),
-        body: JSON.stringify({ sectionId: editingIpSectionId, title, body, ttsText, displayOrder })
+        body: JSON.stringify({ sectionId: editingIpSectionId, title, body, bodyHtml, ttsText, displayOrder })
       });
       editingIpId = created._id;
       document.getElementById('ipModalTitle').textContent = 'Edit Info Point';
@@ -2022,8 +2331,10 @@
     }
 
     async function submitInfoPointModal() {
+      syncWordEditorToFields();
       const title = document.getElementById('ipTitleInput').value.trim();
       const body = document.getElementById('ipBodyInput').value.trim();
+      const bodyHtml = document.getElementById('ipBodyHtmlInput')?.value || '';
       const ttsText = document.getElementById('ipTtsInput').value.trim() || body;
       const displayOrder = parseInt(document.getElementById('ipOrderInput').value, 10) || 1;
       if (!title) { notice('Topic title is required.', false); return; }
@@ -2035,14 +2346,14 @@
           await api('/api/info-points/' + editingIpId, {
             method: 'PUT',
             headers: headers(),
-            body: JSON.stringify({ title, body, ttsText, displayOrder })
+            body: JSON.stringify({ title, body, bodyHtml, ttsText, displayOrder })
           });
           notice('Info point & image markers saved.');
         } else {
           await api('/api/info-points', {
             method: 'POST',
             headers: headers(),
-            body: JSON.stringify({ sectionId: editingIpSectionId, title, body, ttsText, displayOrder })
+            body: JSON.stringify({ sectionId: editingIpSectionId, title, body, bodyHtml, ttsText, displayOrder })
           });
           notice('Info point created.');
         }

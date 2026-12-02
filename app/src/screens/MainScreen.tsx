@@ -456,8 +456,17 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     return () => unsub();
   }, [evaluateMediaForTtsState]);
 
-  const handleTTSPlayForPoint = (infoPoint: InfoPoint) => {
+  const handleTTSPlayForPoint = (
+    infoPoint: InfoPoint,
+    startSentenceText?: string,
+    startSentenceIndex?: number,
+  ) => {
+    const isExplicitParagraphTap =
+      typeof startSentenceText === 'string' ||
+      typeof startSentenceIndex === 'number';
+
     if (
+      !isExplicitParagraphTap &&
       currentTtsInfoPointId === infoPoint._id &&
       ttsStatus === 'playing'
     ) {
@@ -465,6 +474,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       return;
     }
     if (
+      !isExplicitParagraphTap &&
       currentTtsInfoPointId === infoPoint._id &&
       ttsStatus === 'paused'
     ) {
@@ -478,7 +488,16 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     setSelectedInfoPoint(infoPoint._id);
     setCurrentInfoPointId(infoPoint._id);
 
-    ttsService.speak(infoPoint.ttsText || infoPoint.body, language);
+    const script = infoPoint.ttsText || infoPoint.body;
+    const chunkIdx = isExplicitParagraphTap
+      ? ttsService.getSentenceChunkIndex(
+          script,
+          startSentenceText || '',
+          startSentenceIndex ?? 0,
+        )
+      : 0;
+
+    ttsService.speak(script, language, chunkIdx);
   };
 
   const handleStopTTS = () => {

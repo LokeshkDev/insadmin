@@ -27,6 +27,49 @@ export const APPROVED_VOICE_PROFILE = {
   licenseNote: 'Bundled offline Indian Male neural speech assets.',
 } as const;
 
+export interface IndianMaleVoiceOption {
+  id: string;
+  prefKey: string;
+  label: string;
+  shortLabel: string;
+  badge: string;
+}
+
+export const FREE_INDIAN_MALE_VOICES: readonly IndianMaleVoiceOption[] = [
+  {
+    id: 'en-IN-PrabhatYoung',
+    prefKey: 'neural:en-IN-PrabhatYoung',
+    label: '🇮🇳 Prabhat Young (Indian Male · Energetic, en-IN)',
+    shortLabel: 'Prabhat Young (en-IN)',
+    badge: 'Young · +7Hz · Free Offline',
+  },
+  {
+    id: 'en-IN-PrabhatWarm',
+    prefKey: 'neural:en-IN-PrabhatWarm',
+    label: '🇮🇳 Prabhat Warm (Indian Guide · Natural, en-IN)',
+    shortLabel: 'Prabhat Warm (en-IN)',
+    badge: 'Warm · +4Hz · Free Offline',
+  },
+  {
+    id: 'en-IN-PrabhatNeural',
+    prefKey: 'indian_male',
+    label: '🇮🇳 Prabhat Classic (Indian Male · Standard, en-IN)',
+    shortLabel: 'Prabhat Classic (en-IN)',
+    badge: 'Bundled · Standard',
+  },
+];
+
+export function resolveSelectedIndianVoiceId(voicePreference?: string): string {
+  const pref = (voicePreference || 'indian_male').trim();
+  if (pref.startsWith('neural:')) {
+    const id = pref.slice('neural:'.length).trim();
+    if (FREE_INDIAN_MALE_VOICES.some(v => v.id === id)) {
+      return id;
+    }
+  }
+  return APPROVED_VOICE_PROFILE.voiceId;
+}
+
 export const HOMEPAGE_WELCOME_SCRIPT = 'Welcome to TUPOLEV 142M WALKTHROUGH MUSEUM.';
 
 /**

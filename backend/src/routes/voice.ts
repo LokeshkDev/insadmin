@@ -1,16 +1,58 @@
 import { NextFunction, Request, Response, Router } from 'express';
+import { GuidanceStep } from '../db/models/GuidanceStep';
+import { InfoPoint } from '../db/models/InfoPoint';
 import { VoiceClip } from '../db/models/VoiceClip';
 import {
-  INDIAN_MALE_VOICE,
+  VOICE_PROFILES,
+  ensureVoiceClipsForScripts,
+  resolveVoiceProfile,
   synthesizeSentenceMp3,
   voiceHashForSentence,
 } from '../services/voiceSynthService';
 
 const router = Router();
 
+router.get('/profiles', (_req: Request, res: Response) => {
+  res.json({
+    profiles: Object.values(VOICE_PROFILES),
+  });
+});
+
+router.get('/pack', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const voiceParam = typeof req.query.voice === 'string' ? req.query.voice : undefined;
+    const profile = resolveVoiceProfile(voiceParam);
+
+    const [infoPoints, guidanceSteps] = await Promise.all([
+      InfoPoint.find().select('ttsText body').lean(),
+      GuidanceStep.find().select('narrationText').lean(),
+    ]);
+
+    const scripts = [
+      'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.',
+      'Welcome to TUPOLEV 142M WALKTHROUGH MUSEUM.',
+      ...infoPoints.map((ip) => ip.ttsText || ip.body || ''),
+      ...guidanceSteps.map((g) => g.narrationText || ''),
+    ].filter((s) => s.trim().length > 0);
+
+    const clips = await ensureVoiceClipsForScripts(scripts, profile.id);
+    res.json({
+      voice: profile.id,
+      displayName: profile.displayName,
+      language: profile.language,
+      clipCount: clips.length,
+      clips,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get('/speak', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const rawText = typeof req.query.text === 'string' ? req.query.text : '';
+    const voiceParam = typeof req.query.voice === 'string' ? req.query.voice : undefined;
+    const profile = resolveVoiceProfile(voiceParam);
     const clean = rawText.replace(/\s+/g, ' ').trim();
     if (!clean) {
       res.status(400).json({ error: 'text query parameter is required' });
@@ -21,7 +63,7 @@ router.get('/speak', async (req: Request, res: Response, next: NextFunction) => 
       return;
     }
 
-    const hash = voiceHashForSentence(clean);
+    const hash = voiceHashForSentence(clean, profile.id);
     const existing = await VoiceClip.findById(hash)
       .select('+data +mimeType')
       .lean();
@@ -42,13 +84,13 @@ router.get('/speak', async (req: Request, res: Response, next: NextFunction) => 
       }
     }
 
-    const mp3Buffer = await synthesizeSentenceMp3(clean);
+    const mp3Buffer = await synthesizeSentenceMp3(clean, profile.id);
     await VoiceClip.updateOne(
       { _id: hash },
       {
         $setOnInsert: {
           text: clean,
-          voice: INDIAN_MALE_VOICE,
+          voice: profile.id,
           mimeType: 'audio/mpeg',
           data: mp3Buffer,
           createdAt: new Date(),

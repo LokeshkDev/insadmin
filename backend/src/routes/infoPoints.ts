@@ -34,12 +34,24 @@ router.get(
   }
 );
 
+function sanitizeBodyHtml(raw: unknown): string {
+  if (typeof raw !== 'string') {
+    return '';
+  }
+  return raw
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, '')
+    .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .trim();
+}
+
 router.post(
   '/',
   verifyToken,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { sectionId, title, body, ttsText, displayOrder } = req.body ?? {};
+      const { sectionId, title, body, bodyHtml, ttsText, displayOrder } = req.body ?? {};
 
       if (
         typeof sectionId !== 'string' ||
@@ -72,6 +84,7 @@ router.post(
         sectionId,
         title: title.trim(),
         body: typeof body === 'string' ? body : '',
+        bodyHtml: sanitizeBodyHtml(bodyHtml),
         ttsText: typeof ttsText === 'string' ? ttsText : '',
         displayOrder: displayOrder ?? 0,
       });
@@ -93,7 +106,7 @@ router.put(
   verifyToken,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { sectionId, title, body, ttsText, displayOrder } = req.body ?? {};
+      const { sectionId, title, body, bodyHtml, ttsText, displayOrder } = req.body ?? {};
       const updates: Record<string, unknown> = {};
 
       if (sectionId !== undefined) {
@@ -125,6 +138,14 @@ router.put(
           return;
         }
         updates.body = body;
+      }
+
+      if (bodyHtml !== undefined) {
+        if (typeof bodyHtml !== 'string') {
+          res.status(400).json({ error: 'bodyHtml must be a string' });
+          return;
+        }
+        updates.bodyHtml = sanitizeBodyHtml(bodyHtml);
       }
 
       if (ttsText !== undefined) {

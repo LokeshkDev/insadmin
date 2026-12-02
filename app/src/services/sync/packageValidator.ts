@@ -220,6 +220,10 @@ export function applyContentJSON(
           sectionId: String(item.sectionId),
           title: String(item.title),
           body: String(item.body ?? ''),
+          bodyHtml:
+            typeof item.bodyHtml === 'string' && item.bodyHtml.trim()
+              ? item.bodyHtml.trim()
+              : undefined,
           ttsText: String(item.ttsText ?? item.body ?? ''),
           displayOrder: Number(item.displayOrder ?? 1),
         },

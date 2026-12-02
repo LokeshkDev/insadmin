@@ -26,6 +26,10 @@ import {formatVersion} from '../services/sync/onlineSyncService';
 import {useSettingsStore} from '../store/settingsStore';
 import {useTtsStore} from '../store/ttsStore';
 import {
+  FREE_INDIAN_MALE_VOICES,
+  resolveSelectedIndianVoiceId,
+} from '../services/tts/narrationConfig';
+import {
   TtsEngineInfo,
   TtsVoiceInfo,
   ttsService,
@@ -81,6 +85,11 @@ const KioskInfoScreen: React.FC<Props> = () => {
   const [activeVoiceLabel, setActiveVoiceLabel] = useState(
     ttsService.getActiveVoiceLabel(),
   );
+  const [packDownloadPct, setPackDownloadPct] = useState<number | null>(null);
+  const [offlinePackCount, setOfflinePackCount] = useState<number>(0);
+
+  const serverUrl = useSettingsStore(state => state.serverUrl);
+  const selectedNeuralVoiceId = resolveSelectedIndianVoiceId(voicePreference);
 
   const loadInfo = useCallback(() => {
     setLocations(getLocations());
@@ -119,14 +128,46 @@ const KioskInfoScreen: React.FC<Props> = () => {
         setInstalledVoices(enVoices.slice(0, 12));
         setTtsEngines(engines);
         setActiveVoiceLabel(active);
+        const cnt = await ttsService.getOfflineVoicePackCount(selectedNeuralVoiceId);
+        setOfflinePackCount(cnt);
       })
       .catch(() => undefined);
-  }, [setAssignedLocation, setDeviceNameStore, setKioskModeStore]);
+  }, [selectedNeuralVoiceId, setAssignedLocation, setDeviceNameStore, setKioskModeStore]);
 
   const handleSelectVoicePref = async (pref: string) => {
     setVoicePreference(pref);
     const label = await ttsService.applyVoiceSettings('en');
     setActiveVoiceLabel(label);
+    const nextId = resolveSelectedIndianVoiceId(pref);
+    const cnt = await ttsService.getOfflineVoicePackCount(nextId);
+    setOfflinePackCount(cnt);
+  };
+
+  const handleDownloadSelectedEnInVoicePack = async () => {
+    if (packDownloadPct !== null) {
+      return;
+    }
+    setPackDownloadPct(0);
+    const res = await ttsService.downloadIndianVoicePack(
+      selectedNeuralVoiceId,
+      serverUrl,
+      pct => setPackDownloadPct(pct),
+    );
+    setPackDownloadPct(null);
+    if (res.success) {
+      setOfflinePackCount(res.clipCount);
+      const label = await ttsService.applyVoiceSettings('en');
+      setActiveVoiceLabel(label);
+      Alert.alert(
+        'en-IN Voice Pack Ready Offline',
+        `Downloaded ${res.clipCount} offline narration clips for ${selectedNeuralVoiceId}.`,
+      );
+    } else {
+      Alert.alert(
+        'Download Failed',
+        res.error || 'Could not reach server to download the en-IN voice pack.',
+      );
+    }
   };
 
   const handleDownloadIndianVoice = async () => {
@@ -354,15 +395,18 @@ const KioskInfoScreen: React.FC<Props> = () => {
           </View>
 
           <Text style={styles.fieldLabel}>
-            Narrator Voice &amp; Indian Male Accent (en-IN)
+            Narrator Voice · Free Indian Young Male Options (en-IN)
           </Text>
-          <Text style={styles.subText}>Active: {activeVoiceLabel}</Text>
+          <Text style={styles.subText}>
+            Active: {activeVoiceLabel}
+            {offlinePackCount > 0 ? ` · ${offlinePackCount} clips cached offline` : ''}
+          </Text>
           <View style={styles.locationGrid}>
             {[
-              {
-                label: '🇮🇳 Indian Male Expressive Voice (en-IN Offline)',
-                pref: 'indian_male',
-              },
+              ...FREE_INDIAN_MALE_VOICES.map(v => ({
+                label: v.label,
+                pref: v.prefKey,
+              })),
               {label: 'System Default TTS', pref: 'system_default'},
             ].map(opt => {
               const active = voicePreference === opt.pref;
@@ -420,10 +464,23 @@ const KioskInfoScreen: React.FC<Props> = () => {
               <Text style={styles.locChipText}>▶ Test Voice Sample</Text>
             </TouchableOpacity>
             <TouchableOpacity
+              style={[
+                styles.locChip,
+                {borderColor: colors.accent, backgroundColor: 'rgba(11, 61, 145, 0.12)'},
+              ]}
+              disabled={packDownloadPct !== null}
+              onPress={handleDownloadSelectedEnInVoicePack}>
+              <Text style={styles.locChipText}>
+                {packDownloadPct !== null
+                  ? `⬇ Downloading (${packDownloadPct}%)...`
+                  : `⬇ Download ${selectedNeuralVoiceId.replace('en-IN-', '')} Offline Pack`}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
               style={styles.locChip}
               onPress={handleDownloadIndianVoice}>
               <Text style={styles.locChipText}>
-                ⬇ Download Indian Voice Pack
+                📱 Android System en-IN Voice Data
               </Text>
             </TouchableOpacity>
             {ttsEngines.some(e =>

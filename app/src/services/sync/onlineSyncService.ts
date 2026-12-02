@@ -6,6 +6,7 @@ import {openRealm} from '../db/realmConfig';
 import {getContentVersion, seedInitialData} from '../db/realmQueries';
 import {useContentStore} from '../../store/contentStore';
 import {useSettingsStore} from '../../store/settingsStore';
+import {resolveSelectedIndianVoiceId} from '../tts/narrationConfig';
 import {ttsService} from '../tts/ttsService';
 import {
   backupCurrentContent,
@@ -261,7 +262,16 @@ interface SyncAudioClipEntry {
 }
 
 const VOICE_CACHE_DIR = `${RNFS.DocumentDirectoryPath}/museum_voice`;
-const VOICE_INDEX_PATH = `${VOICE_CACHE_DIR}/voice_index.json`;
+
+function getVoiceIndexPathForActivePref(): string {
+  const voiceId = resolveSelectedIndianVoiceId(
+    useSettingsStore.getState().voicePreference,
+  ).replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!voiceId || voiceId === 'en-IN-PrabhatNeural') {
+    return `${VOICE_CACHE_DIR}/voice_index.json`;
+  }
+  return `${VOICE_CACHE_DIR}/voice_index_${voiceId}.json`;
+}
 
 async function downloadVoiceClips(
   baseUrl: string,
@@ -272,10 +282,11 @@ async function downloadVoiceClips(
   }
 
   await RNFS.mkdir(VOICE_CACHE_DIR);
+  const targetIndexPath = getVoiceIndexPathForActivePref();
   let voiceMap: Record<string, string> = {};
   try {
-    if (await RNFS.exists(VOICE_INDEX_PATH)) {
-      const raw = await RNFS.readFile(VOICE_INDEX_PATH, 'utf8');
+    if (await RNFS.exists(targetIndexPath)) {
+      const raw = await RNFS.readFile(targetIndexPath, 'utf8');
       voiceMap = JSON.parse(raw) as Record<string, string>;
     }
   } catch {
@@ -334,7 +345,7 @@ async function downloadVoiceClips(
   }
 
   await RNFS.writeFile(
-    VOICE_INDEX_PATH,
+    targetIndexPath,
     JSON.stringify(voiceMap),
     'utf8',
   ).catch(() => undefined);
@@ -447,7 +458,12 @@ export async function syncNow(
     await backupCurrentContent();
     report(15);
 
-    const bundleUrl = checkInfo.downloadUrl || `${baseUrl}/api/sync/bundle`;
+    const rawBundleUrl = checkInfo.downloadUrl || `${baseUrl}/api/sync/bundle`;
+    const activeVoiceId = resolveSelectedIndianVoiceId(
+      useSettingsStore.getState().voicePreference,
+    );
+    const sep = rawBundleUrl.includes('?') ? '&' : '?';
+    const bundleUrl = `${rawBundleUrl}${sep}voice=${encodeURIComponent(activeVoiceId)}`;
     await downloadPackage(bundleUrl, tempPath, pct => {
       report(15 + Math.round(pct * 0.25));
     });

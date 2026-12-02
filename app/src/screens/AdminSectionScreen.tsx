@@ -42,6 +42,11 @@ import {
   useContentStore,
 } from '../store/contentStore';
 import {useSettingsStore} from '../store/settingsStore';
+import {
+  bodyHtmlToQuickMarkup,
+  convertQuickMarkupToBodyHtml,
+  stripRichMarkupToPlainText,
+} from '../utils/richTextParser';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
 import {spacing} from '../theme/spacing';
@@ -113,6 +118,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   const [markerPhraseInput, setMarkerPhraseInput] = useState('');
   const [markerAutoClose, setMarkerAutoClose] = useState(true);
   const [customPauseInput, setCustomPauseInput] = useState('');
+  const [ipBodySelection, setIpBodySelection] = useState({start: 0, end: 0});
 
   // Existing images picker state
   const [existingImgModalOpen, setExistingImgModalOpen] = useState(false);
@@ -338,7 +344,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     setIpTargetSectionId(ip.sectionId);
     setEditingIpId(ip._id);
     setIpTitleInput(ip.title);
-    setIpBodyInput(ip.body);
+    setIpBodyInput(bodyHtmlToQuickMarkup(ip.bodyHtml, ip.body));
     setIpTtsInput(ip.ttsText);
     setIpOrderInput(String(ip.displayOrder));
     const loadedImgs = getImages(ip._id);
@@ -346,6 +352,29 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     setMarkerPhraseInput(loadedImgs[0]?.linkedPhrase || '');
     setMarkerAutoClose(loadedImgs[0] ? loadedImgs[0].autoCloseOnEnd !== false : true);
     setIpModalOpen(true);
+  };
+
+  const applyQuickWordFormat = (
+    mode: 'b' | 'i' | 'u' | 'h3' | 'bullet' | 'numbered',
+  ) => {
+    const start = Math.max(0, Math.min(ipBodyInput.length, ipBodySelection.start));
+    const end = Math.max(start, Math.min(ipBodyInput.length, ipBodySelection.end));
+    const hasSel = end > start;
+    if (mode === 'bullet' || mode === 'numbered') {
+      const prefix = mode === 'bullet' ? '• ' : '1. ';
+      const before = ipBodyInput.slice(0, start);
+      const needsNl = before.length > 0 && !before.endsWith('\n');
+      const insertion = `${needsNl ? '\n' : ''}${prefix}`;
+      setIpBodyInput(
+        before + insertion + ipBodyInput.slice(start),
+      );
+      return;
+    }
+    const inner = hasSel ? ipBodyInput.slice(start, end) : 'text';
+    const wrapped = `<${mode}>${inner}</${mode}>`;
+    setIpBodyInput(
+      ipBodyInput.slice(0, start) + wrapped + ipBodyInput.slice(end),
+    );
   };
 
   const ensureInfoPointDraftSaved = (): string | null => {
@@ -359,11 +388,14 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
       );
       return null;
     }
+    const plain = stripRichMarkupToPlainText(ipBodyInput.trim());
+    const html = convertQuickMarkupToBodyHtml(ipBodyInput.trim());
     const saved = upsertInfoPoint({
       sectionId: ipTargetSectionId,
       title: ipTitleInput.trim(),
-      body: ipBodyInput.trim(),
-      ttsText: ipTtsInput.trim() || ipBodyInput.trim(),
+      body: plain || ipBodyInput.trim(),
+      bodyHtml: html,
+      ttsText: ipTtsInput.trim() || plain || ipBodyInput.trim(),
       displayOrder: parseInt(ipOrderInput, 10) || 1,
     });
     setEditingIpId(saved._id);
@@ -565,12 +597,15 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     if (!ipTitleInput.trim() || !ipBodyInput.trim()) {
       return;
     }
+    const plain = stripRichMarkupToPlainText(ipBodyInput.trim());
+    const html = convertQuickMarkupToBodyHtml(ipBodyInput.trim());
     upsertInfoPoint({
       _id: editingIpId,
       sectionId: ipTargetSectionId,
       title: ipTitleInput.trim(),
-      body: ipBodyInput.trim(),
-      ttsText: ipTtsInput.trim() || ipBodyInput.trim(),
+      body: plain || ipBodyInput.trim(),
+      bodyHtml: html,
+      ttsText: ipTtsInput.trim() || plain || ipBodyInput.trim(),
       displayOrder: parseInt(ipOrderInput, 10) || 1,
     });
     bumpContentRevision();
@@ -866,15 +901,33 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
               />
 
               <Text style={styles.fieldLabel}>
-                Body Text (Highlight any words to set Popup Image Trigger)
+                Body Text (Format Bold/Italic/Bullets &amp; Highlight any words for Trigger)
               </Text>
+              <View style={styles.ttsPreviewRow}>
+                {[
+                  {label: 'B Bold', mode: 'b' as const},
+                  {label: 'I Italic', mode: 'i' as const},
+                  {label: 'U Underline', mode: 'u' as const},
+                  {label: 'H3 Subheading', mode: 'h3' as const},
+                  {label: '• Bullet', mode: 'bullet' as const},
+                  {label: '1. Number', mode: 'numbered' as const},
+                ].map(fmt => (
+                  <TouchableOpacity
+                    key={fmt.mode}
+                    style={styles.smallBtn}
+                    onPress={() => applyQuickWordFormat(fmt.mode)}>
+                    <Text style={styles.smallBtnText}>{fmt.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
               <TextInput
                 value={ipBodyInput}
                 onChangeText={setIpBodyInput}
                 onSelectionChange={e => {
                   const {start, end} = e.nativeEvent.selection;
+                  setIpBodySelection({start, end});
                   if (end > start) {
-                    const picked = ipBodyInput.slice(start, end).replace(/\s+/g, ' ').trim();
+                    const picked = ipBodyInput.slice(start, end).replace(/<\/?(?:b|i|u|h3)>/gi, '').replace(/\s+/g, ' ').trim();
                     if (picked.length >= 2) {
                       setMarkerPhraseInput(picked);
                     }

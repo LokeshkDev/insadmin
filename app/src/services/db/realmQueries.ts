@@ -380,6 +380,7 @@ export function getInfoPoints(sectionId: string): InfoPoint[] {
     sectionId: String(item.sectionId),
     title: String(item.title),
     body: String(item.body),
+    bodyHtml: item.bodyHtml ? String(item.bodyHtml) : undefined,
     ttsText: String(item.ttsText),
     displayOrder: Number(item.displayOrder),
   }));
@@ -393,6 +394,7 @@ export function getAllInfoPoints(): InfoPoint[] {
     sectionId: String(item.sectionId),
     title: String(item.title),
     body: String(item.body),
+    bodyHtml: item.bodyHtml ? String(item.bodyHtml) : undefined,
     ttsText: String(item.ttsText),
     displayOrder: Number(item.displayOrder),
   }));
@@ -403,6 +405,7 @@ export function upsertInfoPoint(infoPoint: {
   sectionId: string;
   title: string;
   body: string;
+  bodyHtml?: string;
   ttsText: string;
   displayOrder?: number;
 }): InfoPoint {
@@ -413,6 +416,10 @@ export function upsertInfoPoint(infoPoint: {
     sectionId: infoPoint.sectionId,
     title: infoPoint.title,
     body: infoPoint.body,
+    bodyHtml:
+      typeof infoPoint.bodyHtml === 'string' && infoPoint.bodyHtml.trim()
+        ? infoPoint.bodyHtml.trim()
+        : undefined,
     ttsText: infoPoint.ttsText,
     displayOrder: infoPoint.displayOrder ?? existingCount + 1,
   };

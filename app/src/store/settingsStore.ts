@@ -64,7 +64,7 @@ export const useSettingsStore = create<SettingsState>()(
     {
       name: 'navy-aircraft-museum-settings',
       storage: createJSONStorage(() => AsyncStorage),
-      version: 2,
+      version: 3,
       migrate: (persistedState: unknown, version: number) => {
         const state = (persistedState as Record<string, unknown>) || {};
         if (
@@ -73,6 +73,9 @@ export const useSettingsStore = create<SettingsState>()(
           state.sentencePauseMs >= 500
         ) {
           state.sentencePauseMs = NARRATION_TIMING.fullStopPauseMs;
+        }
+        if (version < 3) {
+          state.voicePreference = 'indian_male';
         }
         return state as unknown as SettingsState;
       },

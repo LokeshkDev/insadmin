@@ -4,6 +4,52 @@ import { VoiceClip } from '../db/models/VoiceClip';
 
 export const INDIAN_MALE_VOICE = 'en-IN-PrabhatNeural';
 
+export interface VoiceProfileConfig {
+  id: string;
+  baseVoice: string;
+  displayName: string;
+  language: string;
+  pitch: string;
+  rate: number;
+  isDefault?: boolean;
+}
+
+export const VOICE_PROFILES: Record<string, VoiceProfileConfig> = {
+  'en-IN-PrabhatYoung': {
+    id: 'en-IN-PrabhatYoung',
+    baseVoice: INDIAN_MALE_VOICE,
+    displayName: 'Prabhat Young (Indian Male · Energetic, en-IN)',
+    language: 'en-IN',
+    pitch: '+7Hz',
+    rate: 1.03,
+  },
+  'en-IN-PrabhatWarm': {
+    id: 'en-IN-PrabhatWarm',
+    baseVoice: INDIAN_MALE_VOICE,
+    displayName: 'Prabhat Warm (Indian Guide · Natural, en-IN)',
+    language: 'en-IN',
+    pitch: '+4Hz',
+    rate: 0.98,
+  },
+  'en-IN-PrabhatNeural': {
+    id: 'en-IN-PrabhatNeural',
+    baseVoice: INDIAN_MALE_VOICE,
+    displayName: 'Prabhat Classic (Indian Male · Standard, en-IN)',
+    language: 'en-IN',
+    pitch: '+0Hz',
+    rate: 0.95,
+    isDefault: true,
+  },
+};
+
+export function resolveVoiceProfile(voiceId?: string): VoiceProfileConfig {
+  const clean = (voiceId || '').trim();
+  if (clean && VOICE_PROFILES[clean]) {
+    return VOICE_PROFILES[clean];
+  }
+  return VOICE_PROFILES[INDIAN_MALE_VOICE];
+}
+
 export interface AudioClipManifestEntry {
   text: string;
   hash: string;
@@ -97,11 +143,15 @@ export function splitScriptSentences(rawText: string): string[] {
   return result;
 }
 
-export function voiceHashForSentence(sentenceText: string): string {
+export function voiceHashForSentence(
+  sentenceText: string,
+  voiceId?: string
+): string {
+  const profile = resolveVoiceProfile(voiceId);
   const clean = sentenceText.replace(/\s+/g, ' ').trim();
   return crypto
     .createHash('sha256')
-    .update(`${INDIAN_MALE_VOICE}::${clean}`)
+    .update(`${profile.id}::${clean}`)
     .digest('hex')
     .slice(0, 24);
 }
@@ -137,12 +187,13 @@ function formatHumanExpressiveSpeech(cleanText: string): string {
 
 async function streamSingleSentence(
   tts: MsEdgeTTS,
-  cleanText: string
+  cleanText: string,
+  profile: VoiceProfileConfig
 ): Promise<Buffer> {
   const spokenText = formatHumanExpressiveSpeech(cleanText);
   const { audioStream } = tts.toStream(escapeXmlForSsml(spokenText), {
-    rate: 0.95,
-    pitch: '+0Hz',
+    rate: profile.rate,
+    pitch: profile.pitch,
   });
   const chunks: Buffer[] = [];
   await new Promise<void>((resolve, reject) => {
@@ -159,7 +210,11 @@ async function streamSingleSentence(
   return combined;
 }
 
-export async function synthesizeSentenceMp3(sentenceText: string): Promise<Buffer> {
+export async function synthesizeSentenceMp3(
+  sentenceText: string,
+  voiceId?: string
+): Promise<Buffer> {
+  const profile = resolveVoiceProfile(voiceId);
   const clean = sentenceText.replace(/\s+/g, ' ').trim();
   let lastErr: unknown;
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -169,10 +224,10 @@ export async function synthesizeSentenceMp3(sentenceText: string): Promise<Buffe
     });
     try {
       await tts.setMetadata(
-        INDIAN_MALE_VOICE,
+        profile.baseVoice,
         OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3
       );
-      return await streamSingleSentence(tts, clean);
+      return await streamSingleSentence(tts, clean, profile);
     } catch (err) {
       lastErr = err;
     } finally {
@@ -187,14 +242,16 @@ export async function synthesizeSentenceMp3(sentenceText: string): Promise<Buffe
 }
 
 export async function ensureVoiceClipsForScripts(
-  scripts: string[]
+  scripts: string[],
+  voiceId?: string
 ): Promise<AudioClipManifestEntry[]> {
+  const profile = resolveVoiceProfile(voiceId);
   const uniqueSentences = new Map<string, string>();
   for (const raw of scripts) {
     for (const sentence of splitScriptSentences(raw)) {
       const clean = sentence.replace(/\s+/g, ' ').trim();
       if (!clean) continue;
-      const hash = voiceHashForSentence(clean);
+      const hash = voiceHashForSentence(clean, profile.id);
       if (!uniqueSentences.has(hash)) {
         uniqueSentences.set(hash, clean);
       }
@@ -220,7 +277,7 @@ export async function ensureVoiceClipsForScripts(
         synthesisTimeoutMs: 25000,
       });
       await sharedTts.setMetadata(
-        INDIAN_MALE_VOICE,
+        profile.baseVoice,
         OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3
       );
     } catch {
@@ -233,12 +290,12 @@ export async function ensureVoiceClipsForScripts(
         let mp3: Buffer;
         try {
           if (sharedTts) {
-            mp3 = await streamSingleSentence(sharedTts, text);
+            mp3 = await streamSingleSentence(sharedTts, text, profile);
           } else {
-            mp3 = await synthesizeSentenceMp3(text);
+            mp3 = await synthesizeSentenceMp3(text, profile.id);
           }
         } catch {
-          mp3 = await synthesizeSentenceMp3(text);
+          mp3 = await synthesizeSentenceMp3(text, profile.id);
         }
         await VoiceClip.updateOne(
           { _id: hash },
@@ -246,7 +303,7 @@ export async function ensureVoiceClipsForScripts(
             $setOnInsert: {
               _id: hash,
               text,
-              voice: INDIAN_MALE_VOICE,
+              voice: profile.id,
               mimeType: 'audio/mpeg',
               data: mp3,
               createdAt: new Date(),
@@ -257,7 +314,7 @@ export async function ensureVoiceClipsForScripts(
         existingSet.add(hash);
       } catch (err) {
         console.warn(
-          `[voiceSynth] Failed to synthesize "${text.slice(0, 40)}":`,
+          `[voiceSynth] Failed to synthesize "${text.slice(0, 40)}" (${profile.id}):`,
           err instanceof Error ? err.message : err
         );
       }
@@ -279,7 +336,7 @@ export async function ensureVoiceClipsForScripts(
         text,
         hash,
         downloadUrl: `/api/voice/${hash}.mp3`,
-        voice: INDIAN_MALE_VOICE,
+        voice: profile.id,
       });
     }
   }

@@ -1,13 +1,14 @@
-import React, {useEffect, useRef} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef} from 'react';
 import {
   Animated,
   FlatList,
-  Image,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
+  TextStyle,
   TouchableOpacity,
+  useWindowDimensions,
   View,
   ViewStyle,
 } from 'react-native';
@@ -25,7 +26,12 @@ import {
 } from '../../theme/motion';
 import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
-import {splitSentences} from '../../utils/sentenceSplitter';
+import {
+  InlineStyleRun,
+  RichBlock,
+  RichSentenceSegment,
+  parseRichBlocks,
+} from '../../utils/richTextParser';
 
 export interface ContentPanelProps {
   locationId: string;
@@ -40,21 +46,11 @@ export interface ContentPanelProps {
   onSectionDoublePress?: (sectionId: string) => void;
   onInfoPointSelect: (infoPoint: InfoPoint) => void;
   onImagePress: (images: ImageItem[], index: number) => void;
-  onTTSPlay: (infoPoint: InfoPoint) => void;
-}
-
-function normalizeImageUri(localPath: string): string {
-  if (
-    localPath.startsWith('file://') ||
-    localPath.startsWith('content://') ||
-    localPath.startsWith('http://') ||
-    localPath.startsWith('https://') ||
-    localPath.startsWith('data:') ||
-    localPath.startsWith('blob:')
-  ) {
-    return localPath;
-  }
-  return `file://${localPath}`;
+  onTTSPlay: (
+    infoPoint: InfoPoint,
+    startSentenceText?: string,
+    startSentenceIndex?: number,
+  ) => void;
 }
 
 const ContentPanel: React.FC<ContentPanelProps> = ({
@@ -72,6 +68,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
   onImagePress,
   onTTSPlay,
 }) => {
+  const {height: windowHeight} = useWindowDimensions();
   const slideAnim = useRef(new Animated.Value(0)).current;
   const sectionAnim = useRef(new Animated.Value(1)).current;
   const previousSectionIdRef = useRef(selectedSectionId);
@@ -79,6 +76,15 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     id: '',
     time: 0,
   });
+
+  // Auto-scroll measurement & refs
+  const flatListRef = useRef<FlatList<InfoPoint> | null>(null);
+  const listViewportHeightRef = useRef(Math.max(240, windowHeight * 0.65));
+  const cardHeightsRef = useRef<Record<string, number>>({});
+  const sentencesWrapYRef = useRef<Record<string, number>>({});
+  const blockYRef = useRef<Record<string, number>>({});
+  const sentenceYRef = useRef<Record<string, number>>({});
+  const manualScrollPauseUntilRef = useRef(0);
 
   const ttsStatus = useTtsStore(state => state.status);
   const currentTtsInfoPointId = useTtsStore(state => state.currentInfoPointId);
@@ -93,14 +99,179 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     triggerKey: locationId,
   });
 
-  const displayedPoints = selectedSectionId
-    ? infoPoints.filter(ip => ip.sectionId === selectedSectionId)
-    : infoPoints;
+  const displayedPoints = useMemo(
+    () =>
+      selectedSectionId
+        ? infoPoints.filter(ip => ip.sectionId === selectedSectionId)
+        : infoPoints,
+    [infoPoints, selectedSectionId],
+  );
 
   const activePoint =
     displayedPoints.find(ip => ip._id === selectedInfoPointId) ||
     displayedPoints[0] ||
     null;
+
+  const parsedBlocksByPointId = useMemo(() => {
+    const map: Record<
+      string,
+      {
+        blocks: RichBlock[];
+        flatSentences: Array<{
+          sentence: RichSentenceSegment;
+          blockIdx: number;
+        }>;
+      }
+    > = {};
+    for (const ip of displayedPoints) {
+      const blocks = parseRichBlocks(ip.bodyHtml, ip.body);
+      const flatSentences: Array<{
+        sentence: RichSentenceSegment;
+        blockIdx: number;
+      }> = [];
+      blocks.forEach((blk, blockIdx) => {
+        blk.sentences.forEach(s => {
+          flatSentences.push({sentence: s, blockIdx});
+        });
+      });
+      map[ip._id] = {blocks, flatSentences};
+    }
+    return map;
+  }, [displayedPoints]);
+
+  const getActiveSentenceForPoint = useCallback(
+    (
+      pointId: string,
+      flatSentences: Array<{sentence: RichSentenceSegment; blockIdx: number}>,
+    ): {activeIdx: number; activeBlockIdx: number} => {
+      const isSpeakingThis =
+        ttsStatus === 'playing' && currentTtsInfoPointId === pointId;
+      const isPausedThis =
+        ttsStatus === 'paused' && currentTtsInfoPointId === pointId;
+      if ((!isSpeakingThis && !isPausedThis) || flatSentences.length === 0) {
+        return {activeIdx: -1, activeBlockIdx: -1};
+      }
+
+      const cardChunk = currentChunkText.trim();
+      const matchEntry =
+        cardChunk.length > 0
+          ? flatSentences.find(
+              entry =>
+                entry.sentence.text.includes(cardChunk) ||
+                cardChunk.includes(entry.sentence.text),
+            )
+          : undefined;
+
+      if (matchEntry) {
+        return {
+          activeIdx: matchEntry.sentence.sentenceIndex,
+          activeBlockIdx: matchEntry.blockIdx,
+        };
+      }
+
+      const fallbackPos =
+        currentSentenceIndex > 0
+          ? Math.min(currentSentenceIndex - 1, flatSentences.length - 1)
+          : 0;
+      const fallback = flatSentences[fallbackPos];
+      return {
+        activeIdx: fallback.sentence.sentenceIndex,
+        activeBlockIdx: fallback.blockIdx,
+      };
+    },
+    [currentChunkText, currentSentenceIndex, currentTtsInfoPointId, ttsStatus],
+  );
+
+  // Adaptive auto-scroll keyed to device FlatList viewport height
+  useEffect(() => {
+    if (ttsStatus !== 'playing' || !currentTtsInfoPointId) {
+      return;
+    }
+    if (Date.now() < manualScrollPauseUntilRef.current) {
+      return;
+    }
+
+    const cardIdx = displayedPoints.findIndex(
+      ip => ip._id === currentTtsInfoPointId,
+    );
+    if (cardIdx < 0) {
+      return;
+    }
+    const parsed = parsedBlocksByPointId[currentTtsInfoPointId];
+    if (!parsed || parsed.flatSentences.length === 0) {
+      return;
+    }
+
+    const {activeIdx, activeBlockIdx} = getActiveSentenceForPoint(
+      currentTtsInfoPointId,
+      parsed.flatSentences,
+    );
+    if (activeIdx < 0) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      if (Date.now() < manualScrollPauseUntilRef.current) {
+        return;
+      }
+
+      let precedingMeasured = true;
+      let cardOffsetTop = 0;
+      for (let i = 0; i < cardIdx; i += 1) {
+        const h = cardHeightsRef.current[displayedPoints[i]._id];
+        if (typeof h !== 'number' || h <= 0) {
+          precedingMeasured = false;
+          break;
+        }
+        cardOffsetTop += h + spacing.md;
+      }
+
+      if (!precedingMeasured) {
+        try {
+          flatListRef.current?.scrollToIndex({
+            index: cardIdx,
+            viewPosition: 0.25,
+            animated: true,
+          });
+        } catch {
+          // Ignore unmeasured scroll failure
+        }
+        return;
+      }
+
+      const wrapY = sentencesWrapYRef.current[currentTtsInfoPointId] ?? 54;
+      const blockY =
+        blockYRef.current[`${currentTtsInfoPointId}_${activeBlockIdx}`] ?? 0;
+      const sentY =
+        sentenceYRef.current[`${currentTtsInfoPointId}_${activeIdx}`] ?? 0;
+      const absoluteSentenceY = cardOffsetTop + wrapY + blockY + sentY;
+
+      const viewportH = Math.max(
+        200,
+        listViewportHeightRef.current || windowHeight * 0.65,
+      );
+      const targetOffset = Math.max(
+        0,
+        absoluteSentenceY - Math.round(viewportH * 0.36),
+      );
+
+      flatListRef.current?.scrollToOffset({
+        offset: targetOffset,
+        animated: true,
+      });
+    }, 60);
+
+    return () => clearTimeout(timer);
+  }, [
+    currentChunkText,
+    currentSentenceIndex,
+    currentTtsInfoPointId,
+    displayedPoints,
+    getActiveSentenceForPoint,
+    parsedBlocksByPointId,
+    ttsStatus,
+    windowHeight,
+  ]);
 
   const handleSectionPillPress = (sectionId: string) => {
     const now = Date.now();
@@ -162,16 +333,61 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     return images[infoPointId] ?? [];
   };
 
-  const renderSentenceWithHighlights = (
-    sentence: string,
+  /**
+   * Renders rich formatted runs (bold/italic/underline) while slicing around
+   * any clickable amber-underlined `linkedPhrase` triggers.
+   */
+  const renderRunsWithHighlights = (
+    runs: InlineStyleRun[],
+    fullSentence: string,
     itemImages: ImageItem[],
+    baseStyle?: TextStyle,
   ) => {
+    const runStyleFor = (r: InlineStyleRun): TextStyle => ({
+      fontWeight: r.bold ? typography.fontWeightBold : baseStyle?.fontWeight,
+      fontStyle: r.italic ? 'italic' : undefined,
+      textDecorationLine: r.underline ? 'underline' : undefined,
+    });
+
+    const renderPlainRunsSlice = (
+      sliceStart: number,
+      sliceEnd: number,
+      keyPrefix: string,
+    ): React.ReactNode[] => {
+      const nodes: React.ReactNode[] = [];
+      let cursor = 0;
+      runs.forEach((run, rIdx) => {
+        const rStart = cursor;
+        const rEnd = cursor + run.text.length;
+        cursor = rEnd;
+        if (rEnd <= sliceStart || rStart >= sliceEnd) {
+          return;
+        }
+        const localStart = Math.max(0, sliceStart - rStart);
+        const localEnd = Math.min(run.text.length, sliceEnd - rStart);
+        const piece = run.text.slice(localStart, localEnd);
+        if (!piece) {
+          return;
+        }
+        if (run.bold || run.italic || run.underline) {
+          nodes.push(
+            <Text key={`${keyPrefix}_r${rIdx}`} style={runStyleFor(run)}>
+              {piece}
+            </Text>,
+          );
+        } else {
+          nodes.push(piece);
+        }
+      });
+      return nodes;
+    };
+
     const phrased = itemImages
       .map(im => ({image: im, raw: (im.linkedPhrase || '').trim()}))
       .filter(entry => entry.raw.length >= 2);
 
     if (phrased.length === 0) {
-      return sentence;
+      return <>{renderPlainRunsSlice(0, fullSentence.length, 'plain')}</>;
     }
 
     const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -185,19 +401,19 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
 
     const matches: Array<{start: number; end: number; image: ImageItem}> = [];
     for (const entry of phrased) {
-      let idx = sentence.toLowerCase().indexOf(entry.raw.toLowerCase());
+      let idx = fullSentence.toLowerCase().indexOf(entry.raw.toLowerCase());
       let len = entry.raw.length;
       if (idx < 0) {
         const cleanBody = entry.raw.replace(/^[,.;:!?()\s]+|[,.;:!?()\s]+$/g, '');
         if (cleanBody.length >= 2) {
-          idx = sentence.toLowerCase().indexOf(cleanBody.toLowerCase());
+          idx = fullSentence.toLowerCase().indexOf(cleanBody.toLowerCase());
           len = cleanBody.length;
         }
       }
       if (idx < 0) {
         try {
           const rx = new RegExp(buildFlexiblePattern(entry.raw), 'i');
-          const m = rx.exec(sentence);
+          const m = rx.exec(fullSentence);
           if (m && typeof m.index === 'number') {
             idx = m.index;
             len = m[0].length;
@@ -212,7 +428,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     }
 
     if (matches.length === 0) {
-      return sentence;
+      return <>{renderPlainRunsSlice(0, fullSentence.length, 'plain')}</>;
     }
 
     matches.sort((a, b) => a.start - b.start);
@@ -227,9 +443,9 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     let cursor = 0;
     merged.forEach((m, i) => {
       if (m.start > cursor) {
-        parts.push(sentence.slice(cursor, m.start));
+        parts.push(...renderPlainRunsSlice(cursor, m.start, `pre_${i}`));
       }
-      const snippet = sentence.slice(m.start, m.end);
+      const snippet = fullSentence.slice(m.start, m.end);
       parts.push(
         <Text
           key={`hl_${i}_${m.start}`}
@@ -240,13 +456,13 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
             (e as unknown as {stopPropagation?: () => void})?.stopPropagation?.();
             onImagePress([m.image], 0);
           }}>
-          {snippet}
+          {renderPlainRunsSlice(m.start, m.end, `hl_${i}`)}
         </Text>,
       );
       cursor = m.end;
     });
-    if (cursor < sentence.length) {
-      parts.push(sentence.slice(cursor));
+    if (cursor < fullSentence.length) {
+      parts.push(...renderPlainRunsSlice(cursor, fullSentence.length, 'tail'));
     }
     return <>{parts}</>;
   };
@@ -264,24 +480,62 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
       ttsStatus === 'playing' && currentTtsInfoPointId === item._id;
     const isPausedThis =
       ttsStatus === 'paused' && currentTtsInfoPointId === item._id;
-    const isTtsControllingThis = isSpeakingThis || isPausedThis;
 
-    const sentences = splitSentences(item.body || '');
+    const parsed = parsedBlocksByPointId[item._id] || {
+      blocks: [],
+      flatSentences: [],
+    };
+    const {activeIdx: activeSentenceIdx} = getActiveSentenceForPoint(
+      item._id,
+      parsed.flatSentences,
+    );
 
-    const cardChunk = currentChunkText.trim();
-    const cardMatchIdx =
-      isTtsControllingThis && cardChunk.length > 0
-        ? sentences.findIndex(
-            s => s.includes(cardChunk) || cardChunk.includes(s),
-          )
-        : -1;
-    const activeSentenceIdx = !isTtsControllingThis || sentences.length === 0
-      ? -1
-      : cardMatchIdx >= 0
-        ? cardMatchIdx
-        : currentSentenceIndex > 0
-          ? Math.min(currentSentenceIndex - 1, sentences.length - 1)
-          : 0;
+    const renderSentenceRow = (
+      seg: RichSentenceSegment,
+      block: RichBlock,
+      segIdx: number,
+    ) => {
+      const isHighlighted = activeSentenceIdx === seg.sentenceIndex;
+      const isHeading = block.type === 'heading';
+      const alignStyle: TextStyle | undefined =
+        block.align === 'center'
+          ? {textAlign: 'center'}
+          : block.align === 'right'
+            ? {textAlign: 'right'}
+            : undefined;
+
+      return (
+        <TouchableOpacity
+          key={`sent_${seg.sentenceIndex}_${segIdx}`}
+          activeOpacity={0.75}
+          onPress={() => onTTSPlay(item, seg.text, seg.sentenceIndex)}
+          onLayout={e => {
+            sentenceYRef.current[`${item._id}_${seg.sentenceIndex}`] =
+              e.nativeEvent.layout.y;
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`Read from: ${seg.text}`}
+          style={[
+            styles.sentenceRow,
+            isHighlighted && styles.sentenceHighlighted,
+          ]}>
+          <Text
+            style={[
+              styles.cardBody,
+              isHeading && styles.blockHeadingText,
+              alignStyle,
+              isHighlighted && styles.sentenceHighlightedText,
+            ]}>
+            {renderRunsWithHighlights(
+              seg.runs,
+              seg.text,
+              itemImages,
+              isHeading ? styles.blockHeadingText : undefined,
+            )}
+          </Text>
+        </TouchableOpacity>
+      );
+    };
 
     return (
       <StaggerReveal
@@ -294,6 +548,9 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
         reduceMotion={reduceMotion}
         triggerKey={`${locationId}_${selectedSectionId || 'all'}`}>
         <View
+          onLayout={e => {
+            cardHeightsRef.current[item._id] = e.nativeEvent.layout.height;
+          }}
           style={[
             styles.card,
             isSelected && styles.cardSelected,
@@ -334,24 +591,45 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* Show full text cleanly with no thumbnails; clicking highlighted phrases opens their popup image */}
-          <View style={styles.sentencesWrap}>
-            {sentences.map((sentence, idx) => {
-              const isHighlighted = activeSentenceIdx === idx;
+          <View
+            style={styles.sentencesWrap}
+            onLayout={e => {
+              sentencesWrapYRef.current[item._id] = e.nativeEvent.layout.y;
+            }}>
+            {parsed.blocks.map((block, bIdx) => {
+              const isList = block.type === 'bullet' || block.type === 'numbered';
               return (
                 <View
-                  key={idx}
+                  key={`blk_${bIdx}`}
+                  onLayout={e => {
+                    blockYRef.current[`${item._id}_${bIdx}`] =
+                      e.nativeEvent.layout.y;
+                  }}
                   style={[
-                    styles.sentenceRow,
-                    isHighlighted && styles.sentenceHighlighted,
+                    block.type === 'heading'
+                      ? styles.blockHeadingWrap
+                      : isList
+                        ? styles.listRow
+                        : styles.blockParagraphWrap,
                   ]}>
-                  <Text
-                    style={[
-                      styles.cardBody,
-                      isHighlighted && styles.sentenceHighlightedText,
-                    ]}>
-                    {renderSentenceWithHighlights(sentence, itemImages)}
-                  </Text>
+                  {isList ? (
+                    <>
+                      <Text style={styles.listMarker}>
+                        {block.type === 'numbered'
+                          ? `${block.listIndex ?? 1}.`
+                          : '•'}
+                      </Text>
+                      <View style={styles.listBody}>
+                        {block.sentences.map((seg, sIdx) =>
+                          renderSentenceRow(seg, block, sIdx),
+                        )}
+                      </View>
+                    </>
+                  ) : (
+                    block.sentences.map((seg, sIdx) =>
+                      renderSentenceRow(seg, block, sIdx),
+                    )
+                  )}
                 </View>
               );
             })}
@@ -423,6 +701,12 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
       </View>
 
       <Animated.View
+        onLayout={e => {
+          const h = e.nativeEvent.layout.height;
+          if (h > 0) {
+            listViewportHeightRef.current = h;
+          }
+        }}
         style={[
           styles.listWrap,
           {
@@ -438,9 +722,23 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
           },
         ]}>
         <FlatList
+          ref={flatListRef}
           data={displayedPoints}
           keyExtractor={item => item._id}
           renderItem={renderInfoPoint}
+          initialNumToRender={12}
+          onScrollBeginDrag={() => {
+            manualScrollPauseUntilRef.current = Date.now() + 4500;
+          }}
+          onScrollToIndexFailed={({index}) => {
+            setTimeout(() => {
+              flatListRef.current?.scrollToIndex({
+                index,
+                viewPosition: 0.25,
+                animated: true,
+              });
+            }, 150);
+          }}
           style={[
             styles.list,
             Platform.select({
@@ -583,12 +881,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  liveVoiceDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-    backgroundColor: '#D97706',
-  },
   cardTitle: {
     flex: 1,
     color: '#0B1F3A',
@@ -621,11 +913,47 @@ const styles = StyleSheet.create({
     fontSize: typography.bodyMD,
     lineHeight: 25,
   },
+  blockParagraphWrap: {
+    marginBottom: 6,
+  },
+  blockHeadingWrap: {
+    marginTop: 6,
+    marginBottom: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(11, 31, 58, 0.12)',
+    paddingBottom: 2,
+  },
+  blockHeadingText: {
+    color: '#0B1F3A',
+    fontFamily: typography.fontSerif,
+    fontSize: 17,
+    fontWeight: typography.fontWeightBold,
+    lineHeight: 24,
+  },
+  listRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingLeft: 6,
+    marginBottom: 4,
+  },
+  listMarker: {
+    width: 22,
+    color: '#0B3D91',
+    fontFamily: typography.fontSans,
+    fontSize: typography.bodyMD,
+    fontWeight: typography.fontWeightBold,
+    lineHeight: 25,
+  },
+  listBody: {
+    flex: 1,
+    minWidth: 0,
+  },
   sentencesWrap: {
     gap: 4,
   },
   sentenceRow: {
     borderRadius: 4,
+    paddingVertical: 1,
   },
   sentenceHighlighted: {
     backgroundColor: 'rgba(217, 119, 6, 0.14)',
@@ -643,31 +971,6 @@ const styles = StyleSheet.create({
     color: '#9A3412',
     fontWeight: typography.fontWeightBold,
     textDecorationLine: 'underline',
-  },
-  thumbnailsScroll: {
-    marginTop: spacing.md,
-  },
-  thumbnailsContainer: {
-    gap: spacing.sm,
-  },
-  thumbWrapper: {
-    width: 148,
-    borderRadius: 4,
-    overflow: 'hidden',
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: 'rgba(11, 31, 58, 0.16)',
-  },
-  thumbnail: {
-    width: 148,
-    height: 92,
-  },
-  thumbCaption: {
-    color: '#334155',
-    fontFamily: typography.fontMono,
-    fontSize: 11,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
   },
   emptyBox: {
     backgroundColor: 'rgba(255, 255, 255, 0.80)',
