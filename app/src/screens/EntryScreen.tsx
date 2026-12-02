@@ -131,11 +131,11 @@ const EntryScreen: React.FC<Props> = ({navigation}) => {
         </Animated.View>
 
         <Animated.View style={kickerStyle}>
-          <Text style={styles.kicker}>WELCOME TO INS 312</Text>
+          <Text style={styles.kicker}>WELCOME TO TU 142M</Text>
         </Animated.View>
 
         <SplitHeadline
-          text="TUPOLEV 142M"
+          text="Walkthrough Museum"
           delay={220}
           stepMs={95}
           duration={460}

@@ -69,7 +69,7 @@ const Header: React.FC<HeaderProps> = ({
             resizeMode="contain"
           />
           <Text style={styles.brandText} numberOfLines={1}>
-            TU 142M · INS 312
+            TU 142M · WALKTHROUGH MUSEUM
           </Text>
         </TouchableOpacity>
       </View>

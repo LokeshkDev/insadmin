@@ -435,7 +435,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
             resizeMode="contain"
           />
           <View>
-            <Text style={styles.brandSub}>TUPOLEV 142M · INS 312</Text>
+            <Text style={styles.brandSub}>TU 142M</Text>
             <Text style={styles.brandTitle}>WALKTHROUGH MUSEUM</Text>
           </View>
         </TouchableOpacity>

@@ -46,7 +46,6 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
   images,
   index,
   stationLabel,
-  title,
   isAutoReading = false,
 }) => {
   const reduceMotion = useReduceMotion();
@@ -64,7 +63,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
   const stage3Scale = useRef(new Animated.Value(1)).current;
 
   const pulse = useRef(new Animated.Value(1)).current;
-  const arrowBob = useRef(new Animated.Value(0)).current;
+  const arrowThrust = useRef(new Animated.Value(0)).current;
 
   const safeIndex = images.length > 0 ? Math.min(index, images.length - 1) : 0;
   const current = images[safeIndex] ?? images[0] ?? null;
@@ -272,36 +271,36 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
   useEffect(() => {
     if (reduceMotion || marks.length === 0) {
       pulse.setValue(1);
-      arrowBob.setValue(0);
+      arrowThrust.setValue(0);
       return;
     }
     const loop = Animated.loop(
       Animated.parallel([
         Animated.sequence([
           Animated.timing(pulse, {
-            toValue: 0.52,
-            duration: 800,
+            toValue: 0.5,
+            duration: 560,
             easing: Easing.inOut(Easing.ease),
             useNativeDriver: USE_NATIVE_DRIVER,
           }),
           Animated.timing(pulse, {
             toValue: 1,
-            duration: 800,
+            duration: 560,
             easing: Easing.inOut(Easing.ease),
             useNativeDriver: USE_NATIVE_DRIVER,
           }),
         ]),
         Animated.sequence([
-          Animated.timing(arrowBob, {
+          Animated.timing(arrowThrust, {
             toValue: 1,
-            duration: 800,
-            easing: Easing.inOut(Easing.ease),
+            duration: 560,
+            easing: Easing.out(Easing.quad),
             useNativeDriver: USE_NATIVE_DRIVER,
           }),
-          Animated.timing(arrowBob, {
+          Animated.timing(arrowThrust, {
             toValue: 0,
-            duration: 800,
-            easing: Easing.inOut(Easing.ease),
+            duration: 560,
+            easing: Easing.in(Easing.quad),
             useNativeDriver: USE_NATIVE_DRIVER,
           }),
         ]),
@@ -309,7 +308,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
     );
     loop.start();
     return () => loop.stop();
-  }, [arrowBob, marks.length, pulse, reduceMotion]);
+  }, [arrowThrust, marks.length, pulse, reduceMotion]);
 
   const boxCombinedOpacity = useMemo(
     () => Animated.multiply(stage2Opacity, pulse),
@@ -350,8 +349,8 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
           ? Math.min(rh - 8, boxBottom + 3)
           : Math.max(8, boxTop - 3);
         tailY = fromBelow
-          ? Math.min(rh - 12, tipY + Math.min(46, Math.max(24, spaceBelow - 10)))
-          : Math.max(12, tipY - Math.min(46, Math.max(24, spaceAbove - 10)));
+          ? Math.min(rh - 12, tipY + Math.min(50, Math.max(26, spaceBelow - 10)))
+          : Math.max(12, tipY - Math.min(50, Math.max(26, spaceAbove - 10)));
         tailX =
           cx < rw / 2
             ? Math.min(rw - 18, cx + 22)
@@ -365,13 +364,19 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
           ? Math.max(8, boxLeft - 2)
           : Math.min(rw - 8, boxRight + 2);
         tailX = fromLeft
-          ? Math.max(12, tipX - 36)
-          : Math.min(rw - 12, tipX + 36);
+          ? Math.max(12, tipX - 38)
+          : Math.min(rw - 12, tipX + 38);
         tailY = cy < rh / 2 ? Math.min(rh - 18, cy + 16) : Math.max(18, cy - 16);
       }
 
-      const angle = Math.atan2(tipY - tailY, tipX - tailX);
-      const headLen = 13;
+      const dx = tipX - tailX;
+      const dy = tipY - tailY;
+      const vecLen = Math.max(1, Math.hypot(dx, dy));
+      const ux = dx / vecLen;
+      const uy = dy / vecLen;
+
+      const angle = Math.atan2(dy, dx);
+      const headLen = 15;
       const p1x = tipX - headLen * Math.cos(angle - Math.PI / 6);
       const p1y = tipY - headLen * Math.sin(angle - Math.PI / 6);
       const p2x = tipX - headLen * Math.cos(angle + Math.PI / 6);
@@ -397,6 +402,8 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
         idx,
         cx,
         cy,
+        ux,
+        uy,
         tipX,
         tipY,
         tailX,
@@ -418,9 +425,6 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
         <Text style={styles.kicker}>
           {(stationLabel || 'Station').toUpperCase()} · VISUAL
         </Text>
-        <Text style={styles.title} numberOfLines={2}>
-          {title || current?.caption || 'Exhibit Visual'}
-        </Text>
         {isAutoReading ? (
           <View style={styles.readingPill}>
             <PingBeacon
@@ -432,7 +436,6 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
             <Text style={styles.readingText}>FOLLOWING NARRATION</Text>
           </View>
         ) : null}
-        <View style={styles.hairline} />
       </View>
 
       <View
@@ -493,75 +496,110 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
                   StyleSheet.absoluteFill,
                   {
                     opacity: stage3Opacity,
-                    transform: [
-                      {scale: stage3Scale},
-                      {
-                        translateY: arrowBob.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [-2.5, 2.5],
-                        }),
-                      },
-                    ],
+                    transform: [{scale: stage3Scale}],
                   },
                 ]}>
-                <Svg
-                  width={renderedRect.w}
-                  height={renderedRect.h}
-                  viewBox={`0 0 ${renderedRect.w} ${renderedRect.h}`}>
-                  {arrowGeometries.map(g => (
-                    <React.Fragment key={`svg_arrow_${g.idx}`}>
-                      <Line
-                        x1={g.tailX}
-                        y1={g.tailY}
-                        x2={g.tipX}
-                        y2={g.tipY}
-                        stroke="#0B1F3A"
-                        strokeWidth={6.5}
-                        strokeLinecap="round"
-                      />
-                      <Line
-                        x1={g.tailX}
-                        y1={g.tailY}
-                        x2={g.tipX}
-                        y2={g.tipY}
-                        stroke="#F59E0B"
-                        strokeWidth={3.2}
-                        strokeLinecap="round"
-                      />
-                      <Polygon
-                        points={`${g.tipX},${g.tipY} ${g.p1x},${g.p1y} ${g.p2x},${g.p2y}`}
-                        fill="#F59E0B"
-                        stroke="#0B1F3A"
-                        strokeWidth={1.8}
-                      />
-                      <Circle
-                        cx={g.cx}
-                        cy={g.cy}
-                        r={4.5}
-                        fill="#F59E0B"
-                        stroke="#0B1F3A"
-                        strokeWidth={1.8}
-                      />
-                    </React.Fragment>
-                  ))}
-                </Svg>
-                {arrowGeometries.map(g =>
-                  g.badgeText ? (
-                    <View
-                      key={`badge_${g.idx}`}
+                {arrowGeometries.map(g => (
+                  <React.Fragment key={`arrow_group_${g.idx}`}>
+                    {/* Expanding beacon ring right on target spot inside box */}
+                    <Animated.View
                       style={[
-                        styles.highlightBadge,
+                        styles.targetBeaconRing,
                         {
-                          left: g.badgeLeft,
-                          top: g.badgeTop,
+                          left: g.cx - 14,
+                          top: g.cy - 14,
+                          opacity: arrowThrust.interpolate({
+                            inputRange: [0, 0.7, 1],
+                            outputRange: [0.25, 0.95, 0.15],
+                          }),
+                          transform: [
+                            {
+                              scale: arrowThrust.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [0.65, 1.55],
+                              }),
+                            },
+                          ],
+                        },
+                      ]}
+                    />
+
+                    {/* Directional pointing arrow animating along its exact pointing vector */}
+                    <Animated.View
+                      style={[
+                        StyleSheet.absoluteFill,
+                        {
+                          transform: [
+                            {
+                              translateX: arrowThrust.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [-g.ux * 10, g.ux * 3],
+                              }),
+                            },
+                            {
+                              translateY: arrowThrust.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [-g.uy * 10, g.uy * 3],
+                              }),
+                            },
+                          ],
                         },
                       ]}>
-                      <Text style={styles.highlightBadgeText} numberOfLines={1}>
-                        {g.badgeText}
-                      </Text>
-                    </View>
-                  ) : null,
-                )}
+                      <Svg
+                        width={renderedRect.w}
+                        height={renderedRect.h}
+                        viewBox={`0 0 ${renderedRect.w} ${renderedRect.h}`}>
+                        <Line
+                          x1={g.tailX}
+                          y1={g.tailY}
+                          x2={g.tipX}
+                          y2={g.tipY}
+                          stroke="#0B1F3A"
+                          strokeWidth={7}
+                          strokeLinecap="round"
+                        />
+                        <Line
+                          x1={g.tailX}
+                          y1={g.tailY}
+                          x2={g.tipX}
+                          y2={g.tipY}
+                          stroke="#F59E0B"
+                          strokeWidth={3.6}
+                          strokeLinecap="round"
+                        />
+                        <Polygon
+                          points={`${g.tipX},${g.tipY} ${g.p1x},${g.p1y} ${g.p2x},${g.p2y}`}
+                          fill="#F59E0B"
+                          stroke="#0B1F3A"
+                          strokeWidth={1.8}
+                        />
+                        <Circle
+                          cx={g.cx}
+                          cy={g.cy}
+                          r={4.5}
+                          fill="#F59E0B"
+                          stroke="#0B1F3A"
+                          strokeWidth={1.8}
+                        />
+                      </Svg>
+                    </Animated.View>
+
+                    {g.badgeText ? (
+                      <View
+                        style={[
+                          styles.highlightBadge,
+                          {
+                            left: g.badgeLeft,
+                            top: g.badgeTop,
+                          },
+                        ]}>
+                        <Text style={styles.highlightBadgeText} numberOfLines={1}>
+                          {g.badgeText}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </React.Fragment>
+                ))}
               </Animated.View>
             ) : null}
           </Animated.View>
@@ -598,9 +636,12 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.sm,
+    paddingVertical: 10,
   },
   kicker: {
     color: '#B45309',
@@ -608,23 +649,13 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: typography.fontWeightBold,
     letterSpacing: 1.4,
-    marginBottom: 3,
-  },
-  title: {
-    color: '#0B1F3A',
-    fontFamily: typography.fontSerif,
-    fontSize: 18,
-    fontWeight: typography.fontWeightBold,
-    lineHeight: 22,
   },
   readingPill: {
-    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    marginTop: 8,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: 3,
     borderWidth: 1,
     borderColor: 'rgba(249, 115, 22, 0.55)',
@@ -636,11 +667,6 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: typography.fontWeightBold,
     letterSpacing: 0.9,
-  },
-  hairline: {
-    height: 1,
-    marginTop: spacing.sm,
-    backgroundColor: 'rgba(180, 83, 9, 0.35)',
   },
   imageStage: {
     flex: 1,
@@ -666,6 +692,14 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.7,
     shadowRadius: 8,
     elevation: 6,
+  },
+  targetBeaconRing: {
+    position: 'absolute',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: '#F59E0B',
   },
   highlightBadge: {
     position: 'absolute',

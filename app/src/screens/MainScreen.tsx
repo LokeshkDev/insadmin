@@ -9,7 +9,7 @@ import ContentPanel from '../components/ContentPanel/ContentPanel';
 import SectionMediaPanel from '../components/SectionMediaPanel/SectionMediaPanel';
 import TTSControls from '../components/TTSControls/TTSControls';
 import {openRealm} from '../services/db/realmConfig';
-import {seedInitialData} from '../services/db/realmQueries';
+import {getSectionImage, seedInitialData} from '../services/db/realmQueries';
 import {contentService} from '../services/content/contentService';
 import {ttsService} from '../services/tts/ttsService';
 import {useSettingsStore} from '../store/settingsStore';
@@ -362,9 +362,39 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     ) => {
       const activeTtsPointId = ttsPointId || selectedInfoPointId;
       if (!activeTtsPointId || status === 'idle' || status === 'stopped') {
+        const wasAutoOpen = autoMediaOpenRef.current;
         activeAutoTriggerKeyRef.current = '';
         setMediaAutoReading(false);
         autoMediaOpenRef.current = false;
+        if (wasAutoOpen) {
+          const activeSecCover = selectedSectionId
+            ? getSectionImage(selectedSectionId)
+            : null;
+          let fallbackCover = activeSecCover;
+          if (!fallbackCover) {
+            for (const sec of sections) {
+              const candidate = getSectionImage(sec._id);
+              if (candidate?.localPath) {
+                fallbackCover = candidate;
+                break;
+              }
+            }
+          }
+          setMediaImages(
+            fallbackCover?.localPath
+              ? [
+                  {
+                    _id: `cover_${fallbackCover.sectionId}`,
+                    infoPointId: '',
+                    localPath: fallbackCover.localPath,
+                    caption: '',
+                    displayOrder: 0,
+                  },
+                ]
+              : [],
+          );
+          setMediaIndex(0);
+        }
         return;
       }
 
@@ -419,7 +449,9 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       getImageActiveMatch,
       imagesByInfoPoint,
       infoPoints,
+      sections,
       selectedInfoPointId,
+      selectedSectionId,
     ],
   );
 
@@ -506,7 +538,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const handleStopTTS = () => {
     ttsService.stop();
     autoMediaOpenRef.current = false;
+    activeAutoTriggerKeyRef.current = '';
     setMediaAutoReading(false);
+    setMediaImages(defaultMediaImages);
+    setMediaIndex(0);
   };
 
   const handleImagePress = (images: ImageItem[], index: number) => {
@@ -595,18 +630,38 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const currentLocation = locations.find(l => l._id === selectedLocationId);
 
   const defaultMediaImages = useMemo(() => {
-    if (activePoint) {
-      const pointImages = imagesByInfoPoint[activePoint._id] ?? [];
-      if (pointImages.length > 0) {
-        return pointImages;
+    const activeCover = selectedSectionId
+      ? getSectionImage(selectedSectionId)
+      : null;
+    if (activeCover?.localPath) {
+      return [
+        {
+          _id: `cover_${activeCover.sectionId}`,
+          infoPointId: '',
+          localPath: activeCover.localPath,
+          caption: '',
+          displayOrder: 0,
+        } as ImageItem,
+      ];
+    }
+
+    for (const sec of sections) {
+      const cover = getSectionImage(sec._id);
+      if (cover?.localPath) {
+        return [
+          {
+            _id: `cover_${cover.sectionId}`,
+            infoPointId: '',
+            localPath: cover.localPath,
+            caption: '',
+            displayOrder: 0,
+          } as ImageItem,
+        ];
       }
     }
-    const collected: ImageItem[] = [];
-    for (const point of sectionPoints) {
-      collected.push(...(imagesByInfoPoint[point._id] ?? []));
-    }
-    return collected;
-  }, [activePoint, imagesByInfoPoint, sectionPoints]);
+
+    return [];
+  }, [sections, selectedSectionId]);
 
   useEffect(() => {
     if (autoMediaOpenRef.current) {
