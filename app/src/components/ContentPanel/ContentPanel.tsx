@@ -80,6 +80,10 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
 
   // Auto-scroll measurement & refs
   const flatListRef = useRef<FlatList<InfoPoint> | null>(null);
+  const tabsScrollRef = useRef<ScrollView | null>(null);
+  const tabsViewportWidthRef = useRef(0);
+  const tabsContentWidthRef = useRef(0);
+  const tabLayoutsRef = useRef<Record<string, {x: number; width: number}>>({});
   const listViewportHeightRef = useRef(Math.max(240, windowHeight * 0.65));
   const cardHeightsRef = useRef<Record<string, number>>({});
   const sentencesWrapYRef = useRef<Record<string, number>>({});
@@ -296,6 +300,28 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     ttsStatus,
     windowHeight,
   ]);
+
+  const ensureActiveTabVisible = useCallback((sectionId: string | null) => {
+    if (!sectionId) {
+      return;
+    }
+    const tab = tabLayoutsRef.current[sectionId];
+    const viewportW = tabsViewportWidthRef.current;
+    if (!tab || viewportW <= 0 || !tabsScrollRef.current) {
+      return;
+    }
+    const centered = tab.x + tab.width / 2 - viewportW / 2;
+    const maxOffset =
+      tabsContentWidthRef.current > viewportW
+        ? tabsContentWidthRef.current - viewportW
+        : Math.max(0, centered);
+    const targetX = Math.max(0, Math.min(maxOffset, centered));
+    tabsScrollRef.current.scrollTo({x: targetX, animated: true});
+  }, []);
+
+  useEffect(() => {
+    ensureActiveTabVisible(selectedSectionId);
+  }, [ensureActiveTabVisible, selectedSectionId, sections.length]);
 
   const handleSectionPillPress = (sectionId: string) => {
     const now = Date.now();
@@ -687,27 +713,51 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
         <Animated.View style={[styles.headerRule, headerRuleAnim]} />
       </View>
 
-      <View style={styles.tabsWrapper}>
+      <View
+        style={styles.tabsWrapper}
+        onLayout={e => {
+          const w = e.nativeEvent.layout.width;
+          if (w > 0) {
+            tabsViewportWidthRef.current = w;
+            ensureActiveTabVisible(selectedSectionId);
+          }
+        }}>
         <ScrollView
+          ref={tabsScrollRef}
           horizontal
           showsHorizontalScrollIndicator={false}
+          onContentSizeChange={w => {
+            if (w > 0) {
+              tabsContentWidthRef.current = w;
+              ensureActiveTabVisible(selectedSectionId);
+            }
+          }}
           contentContainerStyle={styles.tabsContent}>
           {sections.map(section => {
             const isActive = section._id === selectedSectionId;
             return (
-              <AnimaxxingPressable
+              <View
                 key={section._id}
-                onPress={() => handleSectionPillPress(section._id)}
-                reduceMotion={reduceMotion}
-                style={[styles.tabPill, isActive && styles.tabPillActive]}>
-                <Text
-                  style={[
-                    styles.tabLabel,
-                    isActive && styles.tabLabelActive,
-                  ]}>
-                  {section.title}
-                </Text>
-              </AnimaxxingPressable>
+                onLayout={e => {
+                  const {x, width} = e.nativeEvent.layout;
+                  tabLayoutsRef.current[section._id] = {x, width};
+                  if (section._id === selectedSectionId) {
+                    ensureActiveTabVisible(section._id);
+                  }
+                }}>
+                <AnimaxxingPressable
+                  onPress={() => handleSectionPillPress(section._id)}
+                  reduceMotion={reduceMotion}
+                  style={[styles.tabPill, isActive && styles.tabPillActive]}>
+                  <Text
+                    style={[
+                      styles.tabLabel,
+                      isActive && styles.tabLabelActive,
+                    ]}>
+                    {section.title}
+                  </Text>
+                </AnimaxxingPressable>
+              </View>
             );
           })}
         </ScrollView>

@@ -28,7 +28,6 @@ import {stripRichMarkupToPlainText} from '../utils/richTextParser';
 type Props = StackScreenProps<VisitorStackParamList, 'Main'>;
 
 const TUPOLEV_BG = require('../assets/Tupolev_Logo_historisch.svg.webp');
-const SECTION_FALLBACK = require('../assets/aircraft.png');
 
 const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const initialLocationParam = route.params?.locationId;
@@ -334,23 +333,18 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       let matchIdx = normChunk.indexOf(phrase);
       let matchLen = phrase.length;
 
-      // Fallback when pause/punctuation split long highlighted spans inside this chunk
+      // Fallback when pause/punctuation split a multi-word highlighted phrase inside this chunk:
+      // require both the opening and closing words to appear in order to prevent false triggers.
       if (matchIdx < 0) {
         const words = phrase.split(' ').filter(Boolean);
-        if (words.length >= 3) {
+        if (words.length >= 4) {
           const head3 = words.slice(0, 3).join(' ');
           const tail3 = words.slice(-3).join(' ');
           const headPos = normChunk.indexOf(head3);
           const tailPos = normChunk.indexOf(tail3);
-          if (headPos >= 0) {
+          if (headPos >= 0 && tailPos >= headPos) {
             matchIdx = headPos;
-            matchLen =
-              tailPos >= headPos
-                ? tailPos + tail3.length - headPos
-                : normChunk.length - headPos;
-          } else if (tailPos >= 0) {
-            matchIdx = tailPos;
-            matchLen = tail3.length;
+            matchLen = tailPos + tail3.length - headPos;
           }
         }
       }
@@ -360,18 +354,19 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       }
 
       const exactRatio = matchIdx / normChunk.length;
-      const startRatio = Math.max(0, exactRatio - 0.08);
+      const startRatio = Math.max(0, exactRatio - 0.03);
       if (img.autoCloseOnEnd === false || img.linkedPhraseEndMode === 'manual') {
         return {active: progress >= startRatio, startRatio: exactRatio};
       }
-      if (img.linkedPhraseEndMode === 'phrase') {
-        const endRatio = Math.min(1, (matchIdx + matchLen) / normChunk.length + 0.14);
-        return {
-          active: progress >= startRatio && progress <= endRatio,
-          startRatio: exactRatio,
-        };
-      }
-      return {active: progress >= startRatio, startRatio: exactRatio};
+
+      const endRatio = Math.min(
+        1,
+        (matchIdx + matchLen) / normChunk.length + 0.04,
+      );
+      return {
+        active: progress >= startRatio && progress <= endRatio,
+        startRatio: exactRatio,
+      };
     },
     [normalizePhrase],
   );
@@ -723,35 +718,8 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       ];
     }
 
-    // No cover for this specific section: fall back to images attached to the active
-    // info point (or any info point in the section) so exhibit images still
-    // appear in the media panel.
-    if (activePoint) {
-      const pointImages = imagesByInfoPoint[activePoint._id] ?? [];
-      if (pointImages.length > 0) {
-        return pointImages;
-      }
-    }
-
-    const scopedPoints = selectedSectionId
-      ? infoPoints.filter(ip => ip.sectionId === selectedSectionId)
-      : infoPoints;
-    for (const point of scopedPoints) {
-      const pointImages = imagesByInfoPoint[point._id] ?? [];
-      if (pointImages.length > 0) {
-        return pointImages;
-      }
-    }
-
     return [];
-  }, [
-    activePoint,
-    imagesByInfoPoint,
-    infoPoints,
-    sectionCoverId,
-    sectionCoverPath,
-    selectedSectionId,
-  ]);
+  }, [sectionCoverId, sectionCoverPath]);
 
   const defaultMediaTitle = activePoint
     ? buildBreadcrumb(activePoint)
@@ -886,7 +854,6 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
                 index={displayedMediaIndex}
                 stationLabel={currentLocation?.title || selectedLocationId}
                 title={displayedMediaTitle}
-                fallbackSource={SECTION_FALLBACK}
                 isAutoReading={displayedMediaAutoReading}
                 onIndexChange={nextIdx =>
                   setMediaOverride(prev =>

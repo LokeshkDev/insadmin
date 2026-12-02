@@ -708,13 +708,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
             />
           </View>
         ) : (
-          <View style={styles.empty}>
-            <Text style={styles.emptyGlyph}>▦</Text>
-            <Text style={styles.emptyTitle}>NO EXHIBIT IMAGE</Text>
-            <Text style={styles.emptyHint}>
-              Images linked to highlighted phrases will appear here automatically.
-            </Text>
-          </View>
+          <View style={styles.emptyWhite} />
         )}
 
         {hasDisplayableImage && zoomPct > 100 ? (
@@ -785,7 +779,7 @@ const styles = StyleSheet.create({
   imageStage: {
     flex: 1,
     minHeight: 0,
-    backgroundColor: '#0B1F3A',
+    backgroundColor: '#FFFFFF',
     overflow: 'hidden',
   },
   imageMount: {
@@ -850,12 +844,9 @@ const styles = StyleSheet.create({
     fontWeight: typography.fontWeightBold,
     letterSpacing: 0.4,
   },
-  empty: {
+  emptyWhite: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.lg,
-    gap: 8,
+    backgroundColor: '#FFFFFF',
   },
   fallbackWrap: {
     flex: 1,
@@ -866,25 +857,6 @@ const styles = StyleSheet.create({
   fallbackImage: {
     width: '100%',
     height: '100%',
-  },
-  emptyGlyph: {
-    color: 'rgba(254, 243, 199, 0.7)',
-    fontSize: 40,
-    lineHeight: 44,
-  },
-  emptyTitle: {
-    color: '#FEF3C7',
-    fontFamily: typography.fontMono,
-    fontSize: 12,
-    fontWeight: typography.fontWeightBold,
-    letterSpacing: 1.3,
-  },
-  emptyHint: {
-    color: 'rgba(254, 243, 199, 0.72)',
-    fontFamily: typography.fontSans,
-    fontSize: 12,
-    lineHeight: 17,
-    textAlign: 'center',
   },
   caption: {
     paddingHorizontal: spacing.md,
