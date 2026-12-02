@@ -102,6 +102,9 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   const [sectionTitleInput, setSectionTitleInput] = useState('');
   const [sectionDescInput, setSectionDescInput] = useState('');
   const [sectionOrderInput, setSectionOrderInput] = useState('1');
+  const [sectionLayoutInput, setSectionLayoutInput] = useState<
+    'standard' | 'accordion'
+  >('standard');
   const [sectionModalImagePath, setSectionModalImagePath] = useState<string | null>(
     null,
   );
@@ -173,6 +176,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     setSectionTitleInput('');
     setSectionDescInput('');
     setSectionOrderInput(String(sections.length + 1));
+    setSectionLayoutInput('standard');
     setSectionModalImagePath(null);
     setSectionModalRemoveImg(false);
     setSectionModalOpen(true);
@@ -183,9 +187,28 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     setSectionTitleInput(sec.title);
     setSectionDescInput(sec.description || '');
     setSectionOrderInput(String(sec.displayOrder));
+    setSectionLayoutInput(
+      sec.layoutType === 'accordion' ? 'accordion' : 'standard',
+    );
     setSectionModalImagePath(sectionImages[sec._id] || null);
     setSectionModalRemoveImg(false);
     setSectionModalOpen(true);
+  };
+
+  const switchSectionLayoutMode = (
+    sec: Section,
+    layoutType: 'standard' | 'accordion',
+  ) => {
+    upsertSection({
+      _id: sec._id,
+      locationId: sec.locationId,
+      title: sec.title,
+      description: sec.description,
+      layoutType,
+      displayOrder: sec.displayOrder,
+    });
+    bumpContentRevision();
+    refreshData();
   };
 
   const pickImageForSectionModal = async () => {
@@ -232,6 +255,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
       locationId,
       title: sectionTitleInput.trim(),
       description: sectionDescInput.trim(),
+      layoutType: sectionLayoutInput,
       displayOrder: parseInt(sectionOrderInput, 10) || 1,
     });
     if (sectionModalImagePath) {
@@ -784,6 +808,41 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                 ) : null}
               </View>
 
+              <View style={styles.sectionModeTabsRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.sectionModeTabBtn,
+                    item.layoutType !== 'accordion' &&
+                      styles.sectionModeTabActive,
+                  ]}
+                  onPress={() => switchSectionLayoutMode(item, 'standard')}>
+                  <Text
+                    style={[
+                      styles.sectionModeTabText,
+                      item.layoutType !== 'accordion' &&
+                        styles.sectionModeTabTextActive,
+                    ]}>
+                    📄 Tab 1: Normal (Split + Reader)
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.sectionModeTabBtn,
+                    item.layoutType === 'accordion' &&
+                      styles.sectionModeTabActiveAcc,
+                  ]}
+                  onPress={() => switchSectionLayoutMode(item, 'accordion')}>
+                  <Text
+                    style={[
+                      styles.sectionModeTabText,
+                      item.layoutType === 'accordion' &&
+                        styles.sectionModeTabTextActive,
+                    ]}>
+                    🗂 Tab 2: Accordion UI (Col-12)
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
               {isExpanded ? (
                 <View style={styles.pointsContainer}>
                   {points.map(ip => (
@@ -795,13 +854,15 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                         </Text>
                       </View>
                       <View style={styles.rowActions}>
-                        <TouchableOpacity
-                          style={styles.smallBtn}
-                          onPress={() =>
-                            ttsService.speak(ip.ttsText, language)
-                          }>
-                          <Text style={styles.smallBtnText}>▶ TTS</Text>
-                        </TouchableOpacity>
+                        {item.layoutType !== 'accordion' ? (
+                          <TouchableOpacity
+                            style={styles.smallBtn}
+                            onPress={() =>
+                              ttsService.speak(ip.ttsText, language)
+                            }>
+                            <Text style={styles.smallBtnText}>▶ TTS</Text>
+                          </TouchableOpacity>
+                        ) : null}
                         <TouchableOpacity
                           style={styles.smallBtn}
                           onPress={() =>
@@ -828,7 +889,11 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                   <TouchableOpacity
                     style={styles.addIpBtn}
                     onPress={() => openAddInfoPoint(item._id)}>
-                    <Text style={styles.addIpBtnText}>+ Add Info Point</Text>
+                    <Text style={styles.addIpBtnText}>
+                      {item.layoutType === 'accordion'
+                        ? '+ Add Accordion Item'
+                        : '+ Add Info Point'}
+                    </Text>
                   </TouchableOpacity>
                 </View>
               ) : null}
@@ -873,6 +938,41 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
               keyboardType="numeric"
               style={styles.input}
             />
+            <Text style={styles.fieldLabel}>Section Design Format</Text>
+            <View style={styles.sectionModeTabsRow}>
+              <TouchableOpacity
+                style={[
+                  styles.sectionModeTabBtn,
+                  sectionLayoutInput === 'standard' &&
+                    styles.sectionModeTabActive,
+                ]}
+                onPress={() => setSectionLayoutInput('standard')}>
+                <Text
+                  style={[
+                    styles.sectionModeTabText,
+                    sectionLayoutInput === 'standard' &&
+                      styles.sectionModeTabTextActive,
+                  ]}>
+                  📄 Normal (Split + Reader)
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.sectionModeTabBtn,
+                  sectionLayoutInput === 'accordion' &&
+                    styles.sectionModeTabActiveAcc,
+                ]}
+                onPress={() => setSectionLayoutInput('accordion')}>
+                <Text
+                  style={[
+                    styles.sectionModeTabText,
+                    sectionLayoutInput === 'accordion' &&
+                      styles.sectionModeTabTextActive,
+                  ]}>
+                  🗂 Accordion UI (Col-12)
+                </Text>
+              </TouchableOpacity>
+            </View>
             <Text style={styles.fieldLabel}>Section Card Image</Text>
             <View style={styles.sectionMediaRow}>
               {sectionModalImagePath ? (
@@ -936,136 +1036,176 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
         <View style={styles.modalOverlay}>
           <ScrollView contentContainerStyle={styles.modalScrollCenter}>
             <View style={styles.modalCardWide}>
-              <Text style={styles.modalTitle}>
-                {editingIpId ? 'Edit Info Point' : 'Add Info Point'}
-              </Text>
+              {(() => {
+                const targetSec = sections.find(
+                  s => s._id === ipTargetSectionId,
+                );
+                const isAccModal = targetSec?.layoutType === 'accordion';
+                return (
+                  <>
+                    <Text style={styles.modalTitle}>
+                      {isAccModal
+                        ? editingIpId
+                          ? 'Edit Accordion Item'
+                          : 'Add Accordion Item'
+                        : editingIpId
+                          ? 'Edit Info Point'
+                          : 'Add Info Point'}
+                    </Text>
 
-              <Text style={styles.fieldLabel}>Title</Text>
-              <TextInput
-                value={ipTitleInput}
-                onChangeText={setIpTitleInput}
-                style={styles.input}
-                placeholder="Topic title"
-                placeholderTextColor={colors.textMuted}
-              />
+                    <Text style={styles.fieldLabel}>
+                      {isAccModal ? 'Accordion Header Title' : 'Title'}
+                    </Text>
+                    <TextInput
+                      value={ipTitleInput}
+                      onChangeText={setIpTitleInput}
+                      style={styles.input}
+                      placeholder={
+                        isAccModal ? 'Accordion item heading' : 'Topic title'
+                      }
+                      placeholderTextColor={colors.textMuted}
+                    />
 
-              <Text style={styles.fieldLabel}>
-                Body Text (Format Bold/Italic/Bullets &amp; Highlight any words for Trigger)
-              </Text>
-              <View style={styles.ttsPreviewRow}>
-                {[
-                  {label: 'B Bold', mode: 'b' as const},
-                  {label: 'I Italic', mode: 'i' as const},
-                  {label: 'U Underline', mode: 'u' as const},
-                  {label: 'H3 Subheading', mode: 'h3' as const},
-                  {label: '• Bullet', mode: 'bullet' as const},
-                  {label: '1. Number', mode: 'numbered' as const},
-                ].map(fmt => (
-                  <TouchableOpacity
-                    key={fmt.mode}
-                    style={styles.smallBtn}
-                    onPress={() => applyQuickWordFormat(fmt.mode)}>
-                    <Text style={styles.smallBtnText}>{fmt.label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-              <TextInput
-                value={ipBodyInput}
-                onChangeText={setIpBodyInput}
-                onSelectionChange={e => {
-                  const {start, end} = e.nativeEvent.selection;
-                  setIpBodySelection({start, end});
-                  if (end > start) {
-                    const picked = ipBodyInput.slice(start, end).replace(/<\/?(?:b|i|u|h3)>/gi, '').replace(/\s+/g, ' ').trim();
-                    if (picked.length >= 2) {
-                      setMarkerPhraseInput(picked);
-                    }
-                  }
-                }}
-                style={[styles.input, styles.textArea]}
-                multiline={true}
-                placeholder="Detailed museum exhibit information..."
-                placeholderTextColor={colors.textMuted}
-              />
+                    <Text style={styles.fieldLabel}>
+                      {isAccModal
+                        ? 'Expanded Content (Bold/Italic/Underline/Bullets)'
+                        : 'Body Text (Format Bold/Italic/Bullets & Highlight any words for Trigger)'}
+                    </Text>
+                    <View style={styles.ttsPreviewRow}>
+                      {[
+                        {label: 'B Bold', mode: 'b' as const},
+                        {label: 'I Italic', mode: 'i' as const},
+                        {label: 'U Underline', mode: 'u' as const},
+                        {label: 'H3 Subheading', mode: 'h3' as const},
+                        {label: '• Bullet', mode: 'bullet' as const},
+                        {label: '1. Number', mode: 'numbered' as const},
+                      ].map(fmt => (
+                        <TouchableOpacity
+                          key={fmt.mode}
+                          style={styles.smallBtn}
+                          onPress={() => applyQuickWordFormat(fmt.mode)}>
+                          <Text style={styles.smallBtnText}>{fmt.label}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    <TextInput
+                      value={ipBodyInput}
+                      onChangeText={setIpBodyInput}
+                      onSelectionChange={e => {
+                        const {start, end} = e.nativeEvent.selection;
+                        setIpBodySelection({start, end});
+                        if (!isAccModal && end > start) {
+                          const picked = ipBodyInput
+                            .slice(start, end)
+                            .replace(/<\/?(?:b|i|u|h3)>/gi, '')
+                            .replace(/\s+/g, ' ')
+                            .trim();
+                          if (picked.length >= 2) {
+                            setMarkerPhraseInput(picked);
+                          }
+                        }
+                      }}
+                      style={[styles.input, styles.textArea]}
+                      multiline={true}
+                      placeholder="Detailed museum exhibit information..."
+                      placeholderTextColor={colors.textMuted}
+                    />
 
-              <Text style={styles.fieldLabel}>
-                TTS Narration Script (insert [pause:2s] where reader should pause)
-              </Text>
-              <TextInput
-                value={ipTtsInput}
-                onChangeText={setIpTtsInput}
-                onSelectionChange={e => {
-                  const {start, end} = e.nativeEvent.selection;
-                  if (end > start) {
-                    const picked = ipTtsInput.slice(start, end).replace(/\s+/g, ' ').trim();
-                    if (picked.length >= 2) {
-                      setMarkerPhraseInput(picked);
-                    }
-                  }
-                }}
-                style={[styles.input, styles.textArea]}
-                multiline={true}
-                placeholder="e.g. Look at the HUD. [pause:2s] Now observe the throttle quadrant."
-                placeholderTextColor={colors.textMuted}
-              />
+                    {!isAccModal ? (
+                      <>
+                        <Text style={styles.fieldLabel}>
+                          TTS Narration Script (insert [pause:2s] where reader should pause)
+                        </Text>
+                        <TextInput
+                          value={ipTtsInput}
+                          onChangeText={setIpTtsInput}
+                          onSelectionChange={e => {
+                            const {start, end} = e.nativeEvent.selection;
+                            if (end > start) {
+                              const picked = ipTtsInput
+                                .slice(start, end)
+                                .replace(/\s+/g, ' ')
+                                .trim();
+                              if (picked.length >= 2) {
+                                setMarkerPhraseInput(picked);
+                              }
+                            }
+                          }}
+                          style={[styles.input, styles.textArea]}
+                          multiline={true}
+                          placeholder="e.g. Look at the HUD. [pause:2s] Now observe the throttle quadrant."
+                          placeholderTextColor={colors.textMuted}
+                        />
 
-              <View style={styles.ttsPreviewRow}>
-                {['0.25', '0.50', '0.75', '1', '2', '3'].map(sec => (
-                  <TouchableOpacity
-                    key={sec}
-                    style={styles.smallBtn}
-                    onPress={() =>
-                      setIpTtsInput(prev => {
-                        const base = prev.trimEnd();
-                        return base ? `${base} [pause:${sec}s] ` : `[pause:${sec}s] `;
-                      })
-                    }>
-                    <Text style={styles.smallBtnText}>+ Pause {sec}s</Text>
-                  </TouchableOpacity>
-                ))}
-                <TextInput
-                  value={customPauseInput}
-                  onChangeText={setCustomPauseInput}
-                  keyboardType="decimal-pad"
-                  placeholder="sec (0.25..)"
-                  placeholderTextColor={colors.textMuted}
-                  style={[styles.input, {width: 84, paddingVertical: 5}]}
-                />
-                <TouchableOpacity
-                  style={styles.smallBtn}
-                  onPress={() => {
-                    const val = parseFloat(customPauseInput.trim());
-                    if (Number.isNaN(val) || val < 0.05 || val > 30) {
-                      Alert.alert('Invalid Pause', 'Enter seconds between 0.05 and 30.');
-                      return;
-                    }
-                    const fmt = Number.isInteger(val)
-                      ? String(val)
-                      : val.toFixed(2).replace(/0$/, '');
-                    setIpTtsInput(prev => {
-                      const base = prev.trimEnd();
-                      return base ? `${base} [pause:${fmt}s] ` : `[pause:${fmt}s] `;
-                    });
-                    setCustomPauseInput('');
-                  }}>
-                  <Text style={styles.smallBtnText}>+ Custom Pause</Text>
-                </TouchableOpacity>
-              </View>
+                        <View style={styles.ttsPreviewRow}>
+                          {['0.25', '0.50', '0.75', '1', '2', '3'].map(sec => (
+                            <TouchableOpacity
+                              key={sec}
+                              style={styles.smallBtn}
+                              onPress={() =>
+                                setIpTtsInput(prev => {
+                                  const base = prev.trimEnd();
+                                  return base
+                                    ? `${base} [pause:${sec}s] `
+                                    : `[pause:${sec}s] `;
+                                })
+                              }>
+                              <Text style={styles.smallBtnText}>+ Pause {sec}s</Text>
+                            </TouchableOpacity>
+                          ))}
+                          <TextInput
+                            value={customPauseInput}
+                            onChangeText={setCustomPauseInput}
+                            keyboardType="decimal-pad"
+                            placeholder="sec (0.25..)"
+                            placeholderTextColor={colors.textMuted}
+                            style={[styles.input, {width: 84, paddingVertical: 5}]}
+                          />
+                          <TouchableOpacity
+                            style={styles.smallBtn}
+                            onPress={() => {
+                              const val = parseFloat(customPauseInput.trim());
+                              if (Number.isNaN(val) || val < 0.05 || val > 30) {
+                                Alert.alert(
+                                  'Invalid Pause',
+                                  'Enter seconds between 0.05 and 30.',
+                                );
+                                return;
+                              }
+                              const fmt = Number.isInteger(val)
+                                ? String(val)
+                                : val.toFixed(2).replace(/0$/, '');
+                              setIpTtsInput(prev => {
+                                const base = prev.trimEnd();
+                                return base
+                                  ? `${base} [pause:${fmt}s] `
+                                  : `[pause:${fmt}s] `;
+                              });
+                              setCustomPauseInput('');
+                            }}>
+                            <Text style={styles.smallBtnText}>+ Custom Pause</Text>
+                          </TouchableOpacity>
+                        </View>
 
-              <View style={styles.ttsPreviewRow}>
-                <TouchableOpacity
-                  style={styles.previewTtsBtn}
-                  onPress={() =>
-                    ttsService.speak(ipTtsInput || ipBodyInput, language)
-                  }>
-                  <Text style={styles.previewTtsText}>▶ Preview TTS</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.stopTtsBtn}
-                  onPress={() => ttsService.stop()}>
-                  <Text style={styles.smallBtnText}>⏹ Stop TTS</Text>
-                </TouchableOpacity>
-              </View>
+                        <View style={styles.ttsPreviewRow}>
+                          <TouchableOpacity
+                            style={styles.previewTtsBtn}
+                            onPress={() =>
+                              ttsService.speak(ipTtsInput || ipBodyInput, language)
+                            }>
+                            <Text style={styles.previewTtsText}>▶ Preview TTS</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.stopTtsBtn}
+                            onPress={() => ttsService.stop()}>
+                            <Text style={styles.smallBtnText}>⏹ Stop TTS</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </>
+                    ) : null}
+                  </>
+                );
+              })()}
 
               <View style={styles.markerSection}>
                 <Text style={styles.fieldLabel}>
@@ -1642,6 +1782,38 @@ const styles = StyleSheet.create({
   existingGridMeta: {
     color: colors.accent,
     fontSize: 10,
+  },
+  sectionModeTabsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
+    marginBottom: 4,
+  },
+  sectionModeTabBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+  },
+  sectionModeTabActive: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  sectionModeTabActiveAcc: {
+    backgroundColor: '#0B1F3A',
+    borderColor: colors.highlight,
+  },
+  sectionModeTabText: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: typography.fontWeightBold,
+  },
+  sectionModeTabTextActive: {
+    color: '#FFFFFF',
   },
 });
 

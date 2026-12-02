@@ -24,6 +24,11 @@ const sectionSchema = new Schema<ISection>(
       default: '',
       trim: true,
     },
+    layoutType: {
+      type: String,
+      enum: ['standard', 'accordion'],
+      default: 'standard',
+    },
     displayOrder: {
       type: Number,
       default: 0,

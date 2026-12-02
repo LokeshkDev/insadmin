@@ -5,6 +5,7 @@ import {StackScreenProps} from '@react-navigation/stack';
 import {VisitorStackParamList} from '../navigation/VisitorNavigator';
 import Header from '../components/Header/Header';
 import ScreenBackground from '../components/ScreenBackground/ScreenBackground';
+import AccordionSectionPanel from '../components/AccordionSectionPanel/AccordionSectionPanel';
 import ContentPanel from '../components/ContentPanel/ContentPanel';
 import SectionMediaPanel from '../components/SectionMediaPanel/SectionMediaPanel';
 import TTSControls from '../components/TTSControls/TTSControls';
@@ -730,6 +731,19 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     navigation.navigate('Home');
   };
 
+  const activeSectionObj =
+    sections.find(s => s._id === selectedSectionId) || sections[0] || null;
+  const isAccordionMode = activeSectionObj?.layoutType === 'accordion';
+
+  useEffect(() => {
+    if (isAccordionMode) {
+      ttsService.stop();
+      autoMediaOpenRef.current = false;
+      activeAutoTriggerKeyRef.current = '';
+      setMediaAutoReading(false);
+    }
+  }, [isAccordionMode]);
+
   return (
     <ScreenBackground
       overlayOpacity={0.72}
@@ -745,25 +759,13 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
             navigation.navigate('AdminLogin');
           }}
           isSyncing={isSyncing || isAutoSyncing}
+          showHomeButton={isAccordionMode}
+          onHomePress={handleGoHome}
         />
 
-        <View style={styles.splitRow}>
-          <Animated.View style={[styles.leftPanel, leftPanelAnim]}>
-            <SectionMediaPanel
-              images={mediaImages}
-              index={mediaIndex}
-              stationLabel={currentLocation?.title || selectedLocationId}
-              title={mediaTitle}
-              isAutoReading={
-                mediaAutoReading &&
-                (ttsStatus === 'playing' || ttsStatus === 'paused')
-              }
-              onIndexChange={setMediaIndex}
-            />
-          </Animated.View>
-
-          <View style={styles.rightPanel}>
-            <ContentPanel
+        {isAccordionMode ? (
+          <View style={styles.accordionCol12}>
+            <AccordionSectionPanel
               locationId={selectedLocationId}
               locationTitle={currentLocation?.title}
               locationIntro={currentLocation?.shortIntro}
@@ -771,30 +773,61 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
               infoPoints={infoPoints}
               images={imagesByInfoPoint}
               selectedSectionId={selectedSectionId}
-              selectedInfoPointId={selectedInfoPointId}
               onSectionChange={handleSectionChange}
-              onSectionDoublePress={handleSectionDoublePress}
-              onInfoPointSelect={handleInfoPointSelect}
-              onImagePress={handleImagePress}
-              onTTSPlay={handleTTSPlayForPoint}
             />
           </View>
-        </View>
+        ) : (
+          <View style={styles.splitRow}>
+            <Animated.View style={[styles.leftPanel, leftPanelAnim]}>
+              <SectionMediaPanel
+                images={mediaImages}
+                index={mediaIndex}
+                stationLabel={currentLocation?.title || selectedLocationId}
+                title={mediaTitle}
+                isAutoReading={
+                  mediaAutoReading &&
+                  (ttsStatus === 'playing' || ttsStatus === 'paused')
+                }
+                onIndexChange={setMediaIndex}
+              />
+            </Animated.View>
+
+            <View style={styles.rightPanel}>
+              <ContentPanel
+                locationId={selectedLocationId}
+                locationTitle={currentLocation?.title}
+                locationIntro={currentLocation?.shortIntro}
+                sections={sections}
+                infoPoints={infoPoints}
+                images={imagesByInfoPoint}
+                selectedSectionId={selectedSectionId}
+                selectedInfoPointId={selectedInfoPointId}
+                onSectionChange={handleSectionChange}
+                onSectionDoublePress={handleSectionDoublePress}
+                onInfoPointSelect={handleInfoPointSelect}
+                onImagePress={handleImagePress}
+                onTTSPlay={handleTTSPlayForPoint}
+              />
+            </View>
+          </View>
+        )}
       </View>
 
-      <View style={styles.controlsBarHost}>
-        <TTSControls
-          onPlay={handleGlobalPlay}
-          onPause={() => ttsService.pause()}
-          onStop={handleStopTTS}
-          onReplay={handleGlobalReplay}
-          onPrev={handlePrevPoint}
-          onNext={handleNextPoint}
-          onHome={handleGoHome}
-          canPrev={canPrev}
-          canNext={canNext}
-        />
-      </View>
+      {!isAccordionMode ? (
+        <View style={styles.controlsBarHost}>
+          <TTSControls
+            onPlay={handleGlobalPlay}
+            onPause={() => ttsService.pause()}
+            onStop={handleStopTTS}
+            onReplay={handleGlobalReplay}
+            onPrev={handlePrevPoint}
+            onNext={handleNextPoint}
+            onHome={handleGoHome}
+            canPrev={canPrev}
+            canNext={canNext}
+          />
+        </View>
+      ) : null}
     </ScreenBackground>
   );
 };
@@ -822,6 +855,12 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
     flexDirection: 'row',
+    overflow: 'hidden',
+  },
+  accordionCol12: {
+    flex: 1,
+    minHeight: 0,
+    width: '100%',
     overflow: 'hidden',
   },
   leftPanel: {

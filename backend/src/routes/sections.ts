@@ -40,7 +40,7 @@ router.post(
   verifyToken,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { locationId, title, description, displayOrder } = req.body ?? {};
+      const { locationId, title, description, layoutType, displayOrder } = req.body ?? {};
 
       if (
         typeof locationId !== 'string' ||
@@ -73,6 +73,7 @@ router.post(
         locationId,
         title: title.trim(),
         description: typeof description === 'string' ? description.trim() : '',
+        layoutType: layoutType === 'accordion' ? 'accordion' : 'standard',
         displayOrder: displayOrder ?? 0,
       });
 
@@ -88,7 +89,7 @@ router.put(
   verifyToken,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { locationId, title, description, displayOrder } = req.body ?? {};
+      const { locationId, title, description, layoutType, displayOrder } = req.body ?? {};
       const updates: Record<string, unknown> = {};
 
       if (locationId !== undefined) {
@@ -117,6 +118,16 @@ router.put(
       if (description !== undefined) {
         updates.description =
           typeof description === 'string' ? description.trim() : '';
+      }
+
+      if (layoutType !== undefined) {
+        if (layoutType !== 'standard' && layoutType !== 'accordion') {
+          res
+            .status(400)
+            .json({ error: 'layoutType must be "standard" or "accordion"' });
+          return;
+        }
+        updates.layoutType = layoutType;
       }
 
       if (displayOrder !== undefined) {

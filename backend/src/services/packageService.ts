@@ -232,6 +232,7 @@ export async function buildPackage(
       locationId: sec.locationId,
       title: sec.title,
       description: sec.description || '',
+      layoutType: sec.layoutType === 'accordion' ? 'accordion' : 'standard',
       displayOrder: sec.displayOrder,
       coverImage: cleanCover,
       infoPoints: infoPointsBySection.get(sec._id) ?? [],

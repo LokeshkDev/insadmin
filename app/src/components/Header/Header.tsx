@@ -18,12 +18,16 @@ export interface HeaderProps {
   locationTitle: string;
   isSyncing: boolean;
   onAdminLongPress?: () => void;
+  showHomeButton?: boolean;
+  onHomePress?: () => void;
 }
 
 const Header: React.FC<HeaderProps> = ({
   locationTitle,
   isSyncing,
   onAdminLongPress,
+  showHomeButton = false,
+  onHomePress,
 }) => {
   const tapCountRef = useRef(0);
   const lastTapRef = useRef(0);
@@ -83,6 +87,16 @@ const Header: React.FC<HeaderProps> = ({
       <View style={styles.rightSection}>
         {isSyncing ? (
           <PingBeacon color={colors.highlight} size={9} reduceMotion={reduceMotion} />
+        ) : null}
+        {showHomeButton && onHomePress ? (
+          <TouchableOpacity
+            onPress={onHomePress}
+            activeOpacity={0.8}
+            style={styles.homeBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Return to museum home">
+            <Text style={styles.homeBtnText}>⌂ HOME</Text>
+          </TouchableOpacity>
         ) : null}
       </View>
     </Animated.View>
@@ -149,6 +163,19 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     backgroundColor: colors.highlight,
     marginRight: 4,
+  },
+  homeBtn: {
+    backgroundColor: '#0B3D91',
+    borderRadius: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  homeBtnText: {
+    color: '#FFFFFF',
+    fontFamily: typography.fontMono,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.9,
   },
 });
 

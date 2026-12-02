@@ -327,6 +327,82 @@
     }
     .modal-inline-notice.ok { background: #dcfce7; color: #166534; border-bottom-color: #86efac; }
     .modal-inline-notice.err { background: #fee2e2; color: #991b1b; border-bottom-color: #fca5a5; }
+    .sec-mode-tabs {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+      padding: 6px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      flex-wrap: wrap;
+    }
+    .sec-mode-tab {
+      flex: 1;
+      min-width: 190px;
+      padding: 9px 14px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .sec-mode-tab:hover { background: var(--surface2); color: var(--text); }
+    .sec-mode-tab.active {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+      box-shadow: 0 2px 8px rgba(11, 61, 145, 0.22);
+    }
+    .sec-mode-tab.active.acc {
+      background: #0b1f3a;
+      border-color: var(--amber);
+    }
+    .acc-admin-card {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 8px;
+      overflow: hidden;
+    }
+    .acc-admin-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 14px;
+      cursor: pointer;
+      background: #f8fafc;
+    }
+    .acc-admin-head:hover { background: #eef4fc; }
+    .acc-num-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 28px;
+      height: 24px;
+      border-radius: 5px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 0 6px;
+    }
+    .acc-admin-body {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      font-size: 14px;
+      line-height: 1.65;
+      color: var(--text);
+    }
+    .acc-admin-body p { margin: 0 0 8px 0; }
+    .acc-admin-body ul, .acc-admin-body ol { margin: 4px 0 8px 22px; }
     .ip-media-pane {
       overflow-y: auto;
       background: #f8fafd;
@@ -675,6 +751,18 @@
         <textarea id="secDescInput" placeholder="Short summary shown at top of section page..."></textarea>
         <label>Display Order</label>
         <input id="secOrderInput" type="number" min="1" value="1" />
+        <label>Section App Design Format (choose one)</label>
+        <div class="sec-mode-tabs" style="margin-top:4px">
+          <button type="button" id="secModalTabStandard" class="sec-mode-tab active" onclick="setSectionModalLayoutType('standard')">
+            <span>📄 Normal Split + Reader</span>
+            <span style="font-size:10px;opacity:0.85">col-6 / col-6</span>
+          </button>
+          <button type="button" id="secModalTabAccordion" class="sec-mode-tab" onclick="setSectionModalLayoutType('accordion')">
+            <span>🗂 Accordion UI Design</span>
+            <span style="font-size:10px;opacity:0.85">col-12 only</span>
+          </button>
+        </div>
+        <input type="hidden" id="secLayoutTypeInput" value="standard" />
         <label>Section Card Image (shown on Homepage Section Card)</label>
         <div class="row" style="justify-content:flex-start;align-items:center;gap:10px;flex-wrap:wrap">
           <img id="secCoverPreview" src="" alt="" style="width:92px;height:60px;object-fit:cover;border-radius:6px;border:1px solid var(--border);display:none" />
@@ -688,6 +776,67 @@
       <div class="modal-footer">
         <button class="btn btn-ghost" onclick="closeModal('sectionModal')">Cancel</button>
         <button class="btn btn-green" onclick="submitSectionModal()">Save Section</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- THEMED MODAL: ACCORDION ITEM BUILDER (NO SCREEN READER / NO SPLIT POPUP) -->
+  <div id="accordionItemModal" class="modal-backdrop hidden">
+    <div class="modal-panel" style="max-width:860px">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title" id="accModalTitle">Add Accordion Item</h3>
+          <div class="muted" style="font-size:12px">Full-width Col-12 Accordion Card (No Screen Reader)</div>
+        </div>
+        <button class="btn btn-ghost" onclick="closeModal('accordionItemModal')">✕</button>
+      </div>
+      <div id="accModalNotice" class="modal-inline-notice hidden"></div>
+      <div class="modal-body">
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          <div style="flex:1;min-width:240px">
+            <label style="margin-top:0">Accordion Title *</label>
+            <input id="accTitleInput" placeholder="e.g. Fuel Booster Pump Specifications" />
+          </div>
+          <div style="width:110px">
+            <label style="margin-top:0">Order</label>
+            <input id="accOrderInput" type="number" min="1" value="1" />
+          </div>
+        </div>
+
+        <label>Accordion Expanded Content <span class="muted">(Word formatting supported)</span></label>
+        <div class="word-ribbon" style="position:static;border:1px solid var(--border);border-bottom:none;border-radius:8px 8px 0 0;padding:6px 10px">
+          <div class="word-ribbon-group">
+            <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); execAccWordCmd('bold')"><b>B</b></button>
+            <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); execAccWordCmd('italic')"><i>I</i></button>
+            <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); execAccWordCmd('underline')"><u>U</u></button>
+            <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); execAccWordCmd('insertUnorderedList')">• Bullets</button>
+            <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); execAccWordCmd('insertOrderedList')">1. Numbered</button>
+            <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); execAccWordCmd('formatBlock', 'H3')">H3</button>
+            <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); execAccWordCmd('formatBlock', 'P')">¶ Normal</button>
+            <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); execAccWordCmd('removeFormat')">Clear Format</button>
+          </div>
+        </div>
+        <div id="accBodyEditor" class="word-doc-editor" contenteditable="true"
+          style="border-radius:0 0 8px 8px;min-height:180px;max-height:300px"
+          data-placeholder="Write formatted accordion body text, bullet points, specifications..."
+          onpaste="handleAccEditorPaste(event)"></div>
+
+        <div style="margin-top:14px;padding:12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px">
+          <div class="row" style="margin-bottom:6px">
+            <strong style="font-size:13px;color:var(--accent)">Optional Accordion Image(s)</strong>
+            <span class="muted" style="font-size:11px">Shown cleanly inside the expanded accordion body</span>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <input id="accImgCaption" placeholder="Image caption (optional)" style="flex:1;min-width:160px" />
+            <input id="accImgFile" type="file" accept="image/*" style="flex:1;min-width:170px" />
+            <button type="button" id="accUploadImgBtn" class="btn" onclick="uploadAccItemImage()">+ Upload Photo</button>
+          </div>
+          <div id="accImagesList" class="mini-img-grid" style="margin-top:8px"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal('accordionItemModal')">Cancel</button>
+        <button class="btn btn-green" onclick="submitAccordionItemModal()">Save Accordion Item</button>
       </div>
     </div>
   </div>
@@ -1136,6 +1285,16 @@
           modalNotice.className = 'modal-inline-notice hidden';
         }, 5500);
       }
+      const accModal = document.getElementById('accordionItemModal');
+      const accNotice = document.getElementById('accModalNotice');
+      if (accNotice && accModal && !accModal.classList.contains('hidden')) {
+        accNotice.textContent = msg;
+        accNotice.className = `modal-inline-notice ${ok ? 'ok' : 'err'}`;
+        clearTimeout(window.__accModalNoticeTimer);
+        window.__accModalNoticeTimer = setTimeout(() => {
+          accNotice.className = 'modal-inline-notice hidden';
+        }, 5500);
+      }
     }
 
     async function api(path, opts = {}) {
@@ -1458,6 +1617,23 @@
       } catch (e) { notice(e.message, false); }
     }
 
+    async function switchSectionLayoutTab(secId, layoutType) {
+      const target = layoutType === 'accordion' ? 'accordion' : 'standard';
+      try {
+        await api('/api/sections/' + secId, {
+          method: 'PUT',
+          headers: headers(),
+          body: JSON.stringify({ layoutType: target })
+        });
+        notice(
+          target === 'accordion'
+            ? 'Section set to Accordion Design (Col-12 full width, no split screen or screen reader).'
+            : 'Section set to Normal Design (Split visual + screen reader).'
+        );
+        await loadSections();
+      } catch (e) { notice(e.message, false); }
+    }
+
     async function loadSections() {
       sectionsCache = await api('/api/sections/location/' + selectedLocationId);
       pointsCacheBySection = {};
@@ -1470,6 +1646,7 @@
       for (const sec of sectionsCache) {
         const points = await api('/api/info-points/section/' + sec._id);
         pointsCacheBySection[sec._id] = points;
+        const isAccordion = sec.layoutType === 'accordion';
 
         const box = document.createElement('div');
         box.className = 'card';
@@ -1484,34 +1661,95 @@
           <div class="row">
             <div style="display:flex;align-items:center">${secThumbHtml}<div><strong>${sec.displayOrder}. ${sec.title}</strong>${secDescHtml}</div></div>
             <div class="row">
-              <button class="btn btn-ghost" onclick="openSectionModal('${sec._id}')">Edit</button>
-              <button class="btn btn-ghost" onclick="triggerDirectSectionUpload('${sec._id}')">📷 Upload Image</button>
+              <button class="btn btn-ghost" onclick="openSectionModal('${sec._id}')">Edit Section</button>
+              <button class="btn btn-ghost" onclick="triggerDirectSectionUpload('${sec._id}')">📷 Upload Cover</button>
               <button class="btn btn-amber" onclick="openExistingImagesModal('directSection', '${sec._id}')">🖼 Existing</button>
               <button class="btn btn-red" onclick="deleteSection('${sec._id}')">Delete</button>
-              <button class="btn" onclick="openInfoPointModal('${sec._id}')">+ Info Point</button>
             </div>
+          </div>
+
+          <div class="sec-mode-tabs">
+            <button type="button" class="sec-mode-tab ${!isAccordion ? 'active' : ''}" onclick="switchSectionLayoutTab('${sec._id}', 'standard')">
+              <span>📄 Tab 1: Normal Info Points</span>
+              <span style="font-size:10px;opacity:0.9">${!isAccordion ? '✓ ACTIVE IN APP' : 'Use Normal (Split + Reader)'}</span>
+            </button>
+            <button type="button" class="sec-mode-tab ${isAccordion ? 'active acc' : ''}" onclick="switchSectionLayoutTab('${sec._id}', 'accordion')">
+              <span>🗂 Tab 2: Accordion UI Design</span>
+              <span style="font-size:10px;opacity:0.9">${isAccordion ? '✓ ACTIVE IN APP (Col-12)' : 'Use Accordion (No Split/TTS)'}</span>
+            </button>
+          </div>
+
+          <div class="row" style="margin-top:10px;justify-content:space-between">
+            <span class="muted" style="font-size:12px">
+              ${isAccordion
+                ? 'App renders full-width <strong>Col-12 Accordion cards</strong> (no split panel, no screen reader).'
+                : 'App renders <strong>Col-6 / Col-6 Split</strong> with Screen Reader & highlighted-text visuals.'}
+            </span>
+            ${isAccordion
+              ? `<button class="btn btn-amber" onclick="openAccordionItemModal('${sec._id}')">+ Add Accordion Item</button>`
+              : `<button class="btn" onclick="openInfoPointModal('${sec._id}')">+ Add Info Point</button>`}
           </div>
           <div style="margin-top:10px" id="pts_${sec._id}"></div>
         `;
         wrap.appendChild(box);
         const ptsEl = document.getElementById('pts_' + sec._id);
-        points.forEach(pt => {
-          const pDiv = document.createElement('div');
-          pDiv.className = 'list-item';
-          pDiv.style.background = 'var(--surface)';
-          pDiv.innerHTML = `
-            <div class="row">
-              <strong>${pt.displayOrder}. ${pt.title}</strong>
-              <div class="row">
-                <button class="btn btn-ghost" onclick="openInfoPointModal('${sec._id}', '${pt._id}')">Edit</button>
-                <button class="btn btn-red" onclick="deleteInfoPoint('${pt._id}')">Delete</button>
+        if (points.length === 0) {
+          ptsEl.innerHTML = `<p class="muted" style="margin:6px 0">${isAccordion ? 'No accordion items yet. Click "+ Add Accordion Item" above.' : 'No info points yet. Click "+ Add Info Point" above.'}</p>`;
+        } else if (isAccordion) {
+          points.forEach((pt, idx) => {
+            const accCard = document.createElement('div');
+            accCard.className = 'acc-admin-card';
+            const bodyContent = pt.bodyHtml && pt.bodyHtml.trim() ? sanitizeWordHtml(pt.bodyHtml) : plainTextToWordHtml(pt.body || '');
+            accCard.innerHTML = `
+              <div class="acc-admin-head">
+                <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0">
+                  <span class="acc-num-badge">${String(idx + 1).padStart(2, '0')}</span>
+                  <strong style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtmlAttr(pt.title)}</strong>
+                </div>
+                <div class="row" style="gap:6px">
+                  <button type="button" class="btn btn-ghost" style="padding:5px 10px;font-size:12px" data-accedit>Edit</button>
+                  <button type="button" class="btn btn-red" style="padding:5px 10px;font-size:12px" data-accdel>Delete</button>
+                  <span style="font-weight:800;color:var(--accent);padding:0 4px" data-accarrow>${idx === 0 ? '▾' : '▸'}</span>
+                </div>
               </div>
-            </div>
-            <div class="muted" style="margin-top:6px">${pt.body}</div>
-            <div style="color:var(--amber);font-size:12px;margin-top:6px">🎙 TTS: ${pt.ttsText}</div>
-          `;
-          ptsEl.appendChild(pDiv);
-        });
+              <div class="acc-admin-body ${idx === 0 ? '' : 'hidden'}">${bodyContent}</div>
+            `;
+            const headEl = accCard.querySelector('.acc-admin-head');
+            const bodyEl = accCard.querySelector('.acc-admin-body');
+            const arrowEl = accCard.querySelector('[data-accarrow]');
+            headEl.onclick = () => {
+              const isHidden = bodyEl.classList.toggle('hidden');
+              if (arrowEl) arrowEl.textContent = isHidden ? '▸' : '▾';
+            };
+            accCard.querySelector('[data-accedit]').onclick = (ev) => {
+              ev.stopPropagation();
+              openAccordionItemModal(sec._id, pt._id);
+            };
+            accCard.querySelector('[data-accdel]').onclick = (ev) => {
+              ev.stopPropagation();
+              deleteInfoPoint(pt._id);
+            };
+            ptsEl.appendChild(accCard);
+          });
+        } else {
+          points.forEach(pt => {
+            const pDiv = document.createElement('div');
+            pDiv.className = 'list-item';
+            pDiv.style.background = 'var(--surface)';
+            pDiv.innerHTML = `
+              <div class="row">
+                <strong>${pt.displayOrder}. ${pt.title}</strong>
+                <div class="row">
+                  <button class="btn btn-ghost" onclick="openInfoPointModal('${sec._id}', '${pt._id}')">Edit</button>
+                  <button class="btn btn-red" onclick="deleteInfoPoint('${pt._id}')">Delete</button>
+                </div>
+              </div>
+              <div class="muted" style="margin-top:6px">${pt.body}</div>
+              <div style="color:var(--amber);font-size:12px;margin-top:6px">🎙 TTS: ${pt.ttsText}</div>
+            `;
+            ptsEl.appendChild(pDiv);
+          });
+        }
       }
     }
 
@@ -1570,6 +1808,15 @@
       document.getElementById('secRemoveImgBtn').classList.add('hidden');
     }
 
+    function setSectionModalLayoutType(layout) {
+      const target = layout === 'accordion' ? 'accordion' : 'standard';
+      document.getElementById('secLayoutTypeInput').value = target;
+      const tStd = document.getElementById('secModalTabStandard');
+      const tAcc = document.getElementById('secModalTabAccordion');
+      if (tStd) tStd.className = 'sec-mode-tab' + (target === 'standard' ? ' active' : '');
+      if (tAcc) tAcc.className = 'sec-mode-tab' + (target === 'accordion' ? ' active acc' : '');
+    }
+
     function openSectionModal(secId = null) {
       editingSectionId = secId;
       removeSectionCoverFlag = false;
@@ -1579,6 +1826,7 @@
       document.getElementById('secTitleInput').value = existing ? existing.title : '';
       document.getElementById('secDescInput').value = existing ? (existing.description || '') : '';
       document.getElementById('secOrderInput').value = existing ? existing.displayOrder : (sectionsCache.length + 1);
+      setSectionModalLayoutType(existing?.layoutType || 'standard');
       document.getElementById('secImageInput').value = '';
       const prevEl = document.getElementById('secCoverPreview');
       const remBtn = document.getElementById('secRemoveImgBtn');
@@ -1598,6 +1846,7 @@
       const title = document.getElementById('secTitleInput').value.trim();
       const description = document.getElementById('secDescInput').value.trim();
       const displayOrder = parseInt(document.getElementById('secOrderInput').value, 10) || 1;
+      const layoutType = document.getElementById('secLayoutTypeInput').value === 'accordion' ? 'accordion' : 'standard';
       const secFile = document.getElementById('secImageInput').files?.[0];
       if (!title) { notice('Section title is required.', false); return; }
       try {
@@ -1606,13 +1855,13 @@
           savedSection = await api('/api/sections/' + editingSectionId, {
             method: 'PUT',
             headers: headers(),
-            body: JSON.stringify({ title, description, displayOrder })
+            body: JSON.stringify({ title, description, layoutType, displayOrder })
           });
         } else {
           savedSection = await api('/api/sections', {
             method: 'POST',
             headers: headers(),
-            body: JSON.stringify({ locationId: selectedLocationId, title, description, displayOrder })
+            body: JSON.stringify({ locationId: selectedLocationId, title, description, layoutType, displayOrder })
           });
         }
         const secId = savedSection?._id || editingSectionId;
@@ -1659,6 +1908,173 @@
           } catch (e) { notice(e.message, false); }
         }
       );
+    }
+
+    let accSectionId = null;
+    let accItemId = null;
+    let accImagesCache = [];
+
+    function execAccWordCmd(cmd, value = null) {
+      const editor = document.getElementById('accBodyEditor');
+      if (!editor) return;
+      editor.focus();
+      try { document.execCommand(cmd, false, value); } catch {}
+    }
+
+    function handleAccEditorPaste(e) {
+      const cd = e.clipboardData || window.clipboardData;
+      if (!cd) return;
+      const htmlData = cd.getData('text/html');
+      const textData = cd.getData('text/plain');
+      if (htmlData) {
+        e.preventDefault();
+        document.execCommand('insertHTML', false, sanitizeWordHtml(htmlData) || plainTextToWordHtml(textData));
+      } else if (textData) {
+        e.preventDefault();
+        document.execCommand('insertHTML', false, plainTextToWordHtml(textData));
+      }
+    }
+
+    function renderAccImagesList() {
+      const wrap = document.getElementById('accImagesList');
+      if (!wrap) return;
+      wrap.innerHTML = '';
+      if (accImagesCache.length === 0) {
+        wrap.innerHTML = '<p class="muted" style="grid-column:1/-1;margin:2px 0;font-size:12px">No photos attached to this accordion card.</p>';
+        return;
+      }
+      accImagesCache.forEach(img => {
+        const card = document.createElement('div');
+        card.className = 'mini-img-pick';
+        card.innerHTML = `
+          <img src="${apiBase}/uploads/${encodeURIComponent(img.filename)}" alt="" />
+          <div style="font-size:11px;margin-top:4px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtmlAttr(img.caption || 'Exhibit Photo')}</div>
+          <button type="button" class="btn btn-red" style="padding:3px 6px;font-size:10px;margin-top:4px;width:100%">🗑 Remove Photo</button>
+        `;
+        card.querySelector('button').onclick = () => deleteAccItemImage(img._id);
+        wrap.appendChild(card);
+      });
+    }
+
+    async function openAccordionItemModal(sectionId, itemId = null) {
+      accSectionId = sectionId;
+      accItemId = itemId;
+      accImagesCache = [];
+      const points = pointsCacheBySection[sectionId] || [];
+      const existing = itemId ? points.find(p => p._id === itemId) : null;
+      document.getElementById('accModalTitle').textContent = existing ? 'Edit Accordion Item' : 'Add Accordion Item';
+      document.getElementById('accTitleInput').value = existing ? existing.title : '';
+      document.getElementById('accOrderInput').value = existing ? existing.displayOrder : (points.length + 1);
+      const initialHtml = existing
+        ? (existing.bodyHtml && existing.bodyHtml.trim() ? sanitizeWordHtml(existing.bodyHtml) : plainTextToWordHtml(existing.body || ''))
+        : '';
+      document.getElementById('accBodyEditor').innerHTML = initialHtml;
+      document.getElementById('accImgCaption').value = '';
+      document.getElementById('accImgFile').value = '';
+      if (itemId) {
+        try {
+          accImagesCache = await api('/api/images/info-point/' + itemId);
+        } catch {
+          accImagesCache = [];
+        }
+      }
+      renderAccImagesList();
+      openModal('accordionItemModal');
+    }
+
+    async function saveAccItemDraftIfNeeded() {
+      if (accItemId) return accItemId;
+      const title = document.getElementById('accTitleInput').value.trim();
+      const editor = document.getElementById('accBodyEditor');
+      const bodyHtml = sanitizeWordHtml(editor.innerHTML);
+      const body = extractPlainTextFromWordHtml(bodyHtml || editor.innerHTML);
+      const displayOrder = parseInt(document.getElementById('accOrderInput').value, 10) || 1;
+      if (!title || !body) {
+        notice('Enter Accordion Title and Content first before uploading a photo.', false);
+        return null;
+      }
+      const created = await api('/api/info-points', {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify({ sectionId: accSectionId, title, body, bodyHtml, ttsText: '', displayOrder })
+      });
+      accItemId = created._id;
+      document.getElementById('accModalTitle').textContent = 'Edit Accordion Item';
+      await loadSections();
+      return accItemId;
+    }
+
+    async function uploadAccItemImage() {
+      const fileEl = document.getElementById('accImgFile');
+      if (!fileEl?.files || !fileEl.files[0]) {
+        fileEl?.click();
+        return;
+      }
+      const targetId = await saveAccItemDraftIfNeeded();
+      if (!targetId) return;
+      const cap = document.getElementById('accImgCaption').value.trim();
+      const btn = document.getElementById('accUploadImgBtn');
+      const prev = btn ? btn.textContent : '+ Upload Photo';
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Uploading...'; }
+      try {
+        const prepared = await prepareImageFileForUpload(fileEl.files[0]);
+        const fd = new FormData();
+        fd.append('infoPointId', targetId);
+        fd.append('caption', cap || prepared.name || 'Exhibit Photo');
+        fd.append('image', prepared, prepared.name || 'upload.jpg');
+        await api('/api/images/upload', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + token },
+          body: fd
+        });
+        fileEl.value = '';
+        document.getElementById('accImgCaption').value = '';
+        accImagesCache = await api('/api/images/info-point/' + targetId);
+        renderAccImagesList();
+        notice('Photo added to accordion item!');
+      } catch (e) {
+        notice(e.message || 'Photo upload failed.', false);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = prev; }
+      }
+    }
+
+    async function deleteAccItemImage(imageId) {
+      if (!imageId || !accItemId) return;
+      try {
+        await api('/api/images/' + imageId, { method: 'DELETE', headers: headers() });
+        accImagesCache = await api('/api/images/info-point/' + accItemId);
+        renderAccImagesList();
+        notice('Photo removed from accordion item.');
+      } catch (e) { notice(e.message, false); }
+    }
+
+    async function submitAccordionItemModal() {
+      const title = document.getElementById('accTitleInput').value.trim();
+      const editor = document.getElementById('accBodyEditor');
+      const bodyHtml = sanitizeWordHtml(editor.innerHTML);
+      const body = extractPlainTextFromWordHtml(bodyHtml || editor.innerHTML);
+      const displayOrder = parseInt(document.getElementById('accOrderInput').value, 10) || 1;
+      if (!title) { notice('Accordion title is required.', false); return; }
+      try {
+        if (accItemId) {
+          await api('/api/info-points/' + accItemId, {
+            method: 'PUT',
+            headers: headers(),
+            body: JSON.stringify({ title, body, bodyHtml, ttsText: '', displayOrder })
+          });
+          notice('Accordion item saved.');
+        } else {
+          await api('/api/info-points', {
+            method: 'POST',
+            headers: headers(),
+            body: JSON.stringify({ sectionId: accSectionId, title, body, bodyHtml, ttsText: '', displayOrder })
+          });
+          notice('Accordion item added.');
+        }
+        closeModal('accordionItemModal');
+        await loadSections();
+      } catch (e) { notice(e.message, false); }
     }
 
     function escapeHtmlAttr(str) {

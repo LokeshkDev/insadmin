@@ -33,6 +33,7 @@ export const SectionSchema: Realm.ObjectSchema = {
     locationId: 'string',
     title: 'string',
     description: 'string?',
+    layoutType: 'string?',
     displayOrder: 'int',
   },
 };
@@ -136,25 +137,27 @@ export const ALL_REALM_SCHEMAS: Realm.ObjectSchema[] = [
   ContentVersionSchema,
 ];
 
+const REALM_CONFIG: Realm.Configuration = {
+  schema: ALL_REALM_SCHEMAS,
+  schemaVersion: 9,
+  onMigration: (_oldRealm: Realm, _newRealm: Realm) => {},
+};
+
 let realmInstance: Realm | null = null;
 
-export async function openRealm(): Promise<Realm> {
-  if (realmInstance && !realmInstance.isClosed) {
-    return realmInstance;
+function ensureRealm(): Realm {
+  if (!realmInstance || realmInstance.isClosed) {
+    realmInstance = new Realm(REALM_CONFIG);
   }
-  realmInstance = await Realm.open({
-    schema: ALL_REALM_SCHEMAS,
-    schemaVersion: 8,
-    onMigration: (_oldRealm: Realm, _newRealm: Realm) => {},
-  });
   return realmInstance;
 }
 
+export async function openRealm(): Promise<Realm> {
+  return ensureRealm();
+}
+
 export function getRealm(): Realm {
-  if (!realmInstance || realmInstance.isClosed) {
-    throw new Error('Realm database is not open. Call openRealm() first.');
-  }
-  return realmInstance;
+  return ensureRealm();
 }
 
 export function closeRealm(): void {

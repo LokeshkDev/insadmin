@@ -15,6 +15,7 @@ export interface Section {
   locationId: string;
   title: string;
   description?: string;
+  layoutType?: 'standard' | 'accordion';
   displayOrder: number;
 }
 

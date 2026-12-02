@@ -248,6 +248,8 @@ export function getSections(locationId: string): Section[] {
     locationId: String(item.locationId),
     title: String(item.title),
     description: item.description ? String(item.description) : undefined,
+    layoutType:
+      item.layoutType === 'accordion' ? 'accordion' : 'standard',
     displayOrder: Number(item.displayOrder),
   }));
 }
@@ -257,6 +259,7 @@ export function upsertSection(section: {
   locationId: string;
   title: string;
   description?: string;
+  layoutType?: 'standard' | 'accordion';
   displayOrder?: number;
 }): Section {
   const realm = getRealm();
@@ -269,6 +272,7 @@ export function upsertSection(section: {
       section.description !== undefined
         ? section.description.trim() || undefined
         : undefined,
+    layoutType: section.layoutType === 'accordion' ? 'accordion' : 'standard',
     displayOrder: section.displayOrder ?? existingCount + 1,
   };
   realm.write(() => {

@@ -32,6 +32,7 @@ export interface ISection {
   locationId: string;
   title: string;
   description?: string;
+  layoutType?: 'standard' | 'accordion';
   displayOrder: number;
   coverImage?: ISectionCoverImage | null;
   createdAt?: Date;

@@ -187,6 +187,8 @@ export function applyContentJSON(
             typeof item.description === 'string' && item.description.trim()
               ? item.description.trim()
               : undefined,
+          layoutType:
+            item.layoutType === 'accordion' ? 'accordion' : 'standard',
           displayOrder: Number(item.displayOrder ?? 1),
         },
         Realm.UpdateMode.Modified,
