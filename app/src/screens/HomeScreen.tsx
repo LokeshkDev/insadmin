@@ -102,6 +102,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
   const setSelectedLocation = useContentStore(
     state => state.setSelectedLocation,
   );
+  const contentRevision = useContentStore(state => state.contentRevision);
 
   const [locations, setLocations] = useState<Location[]>([]);
   const [selectedHomeLocId, setSelectedHomeLocId] = useState<string | null>(
@@ -295,6 +296,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
       setAllGroups([]);
     }
   }, [
+    contentRevision,
     selectedHomeLocId,
     loadAllGroups,
     loadSectionCardsForLocation,

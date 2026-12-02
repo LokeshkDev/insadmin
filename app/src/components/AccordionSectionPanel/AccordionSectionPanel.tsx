@@ -25,6 +25,7 @@ import {
   RichBlock,
   parseRichBlocks,
 } from '../../utils/richTextParser';
+import {findPhraseRange} from '../../utils/phraseMatch';
 
 if (
   Platform.OS === 'android' &&
@@ -42,6 +43,7 @@ export interface AccordionSectionPanelProps {
   images: Record<string, ImageItem[]>;
   selectedSectionId: string | null;
   onSectionChange: (sectionId: string) => void;
+  onImagePress?: (images: ImageItem[], index: number) => void;
 }
 
 function normalizeImageUri(localPath: string): string {
@@ -67,6 +69,7 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
   images,
   selectedSectionId,
   onSectionChange,
+  onImagePress,
 }) => {
   const reduceMotion = useReduceMotion();
 
@@ -159,8 +162,168 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
     });
   };
 
+  const renderRunSlice = (
+    runs: InlineStyleRun[],
+    sliceStart: number,
+    sliceEnd: number,
+    baseStyle: TextStyle | undefined,
+    keyPrefix: string,
+  ): React.ReactNode[] => {
+    const nodes: React.ReactNode[] = [];
+    let cursor = 0;
+    runs.forEach((run, rIdx) => {
+      const rStart = cursor;
+      const rEnd = cursor + run.text.length;
+      cursor = rEnd;
+      if (rEnd <= sliceStart || rStart >= sliceEnd) {
+        return;
+      }
+      const piece = run.text.slice(
+        Math.max(0, sliceStart - rStart),
+        Math.min(run.text.length, sliceEnd - rStart),
+      );
+      if (!piece) {
+        return;
+      }
+      if (run.bold || run.italic || run.underline) {
+        nodes.push(
+          <Text
+            key={`${keyPrefix}_r${rIdx}`}
+            style={{
+              fontWeight: run.bold
+                ? typography.fontWeightBold
+                : baseStyle?.fontWeight,
+              fontStyle: run.italic ? 'italic' : undefined,
+              textDecorationLine: run.underline ? 'underline' : undefined,
+            }}>
+            {piece}
+          </Text>,
+        );
+      } else {
+        nodes.push(piece);
+      }
+    });
+    return nodes;
+  };
+
+  const renderHighlightedText = (
+    runs: InlineStyleRun[],
+    fullText: string,
+    itemImages: ImageItem[],
+    baseStyle: TextStyle | undefined,
+    keyPrefix: string,
+  ): React.ReactNode => {
+    const matches: Array<{start: number; end: number; image: ImageItem}> = [];
+    for (const im of itemImages) {
+      const raw = (im.linkedPhrase || '').trim();
+      if (raw.length < 2) {
+        continue;
+      }
+      const range = findPhraseRange(fullText, raw);
+      if (range) {
+        matches.push({start: range.start, end: range.end, image: im});
+      }
+    }
+    if (matches.length === 0) {
+      return <>{renderStyledRuns(runs, baseStyle)}</>;
+    }
+
+    matches.sort((a, b) => a.start - b.start);
+    const merged: typeof matches = [];
+    for (const m of matches) {
+      if (merged.length === 0 || m.start >= merged[merged.length - 1].end) {
+        merged.push(m);
+      }
+    }
+
+    const parts: React.ReactNode[] = [];
+    let cursor = 0;
+    merged.forEach((m, i) => {
+      if (m.start > cursor) {
+        parts.push(
+          ...renderRunSlice(
+            runs,
+            cursor,
+            m.start,
+            baseStyle,
+            `${keyPrefix}_pre${i}`,
+          ),
+        );
+      }
+      const snippet = fullText.slice(m.start, m.end);
+      parts.push(
+        <Text
+          key={`${keyPrefix}_hl_${i}`}
+          style={styles.linkedPhraseText}
+          accessibilityRole="link"
+          accessibilityLabel={`View image for ${snippet}`}
+          onPress={e => {
+            (e as unknown as {stopPropagation?: () => void})?.stopPropagation?.();
+            onImagePress?.([m.image], 0);
+          }}>
+          {renderRunSlice(
+            runs,
+            m.start,
+            m.end,
+            baseStyle,
+            `${keyPrefix}_hl${i}`,
+          )}
+        </Text>,
+      );
+      cursor = m.end;
+    });
+    if (cursor < fullText.length) {
+      parts.push(
+        ...renderRunSlice(
+          runs,
+          cursor,
+          fullText.length,
+          baseStyle,
+          `${keyPrefix}_tail`,
+        ),
+      );
+    }
+    return <>{parts}</>;
+  };
+
+  const renderBlockText = (
+    block: RichBlock,
+    itemImages: ImageItem[],
+    baseStyle: TextStyle | undefined,
+    keyPrefix: string,
+  ): React.ReactNode => {
+    if (block.sentences && block.sentences.length > 0) {
+      const nodes: React.ReactNode[] = [];
+      block.sentences.forEach((seg, si) => {
+        if (si > 0) {
+          nodes.push(' ');
+        }
+        nodes.push(
+          <React.Fragment key={`${keyPrefix}_sent_${si}`}>
+            {renderHighlightedText(
+              seg.runs,
+              seg.text,
+              itemImages,
+              baseStyle,
+              `${keyPrefix}_s${si}`,
+            )}
+          </React.Fragment>,
+        );
+      });
+      return nodes;
+    }
+    return renderHighlightedText(
+      block.runs,
+      block.plainText,
+      itemImages,
+      baseStyle,
+      keyPrefix,
+    );
+  };
+
   const renderRichBody = (point: InfoPoint) => {
     const blocks: RichBlock[] = parseRichBlocks(point.bodyHtml, point.body);
+    const itemImages = images[point._id] ?? [];
     return blocks.map((block, bIdx) => {
       const isHeading = block.type === 'heading';
       const isList = block.type === 'bullet' || block.type === 'numbered';
@@ -179,7 +342,7 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
             </Text>
             <View style={styles.listContent}>
               <Text style={[styles.bodyText, alignStyle]}>
-                {renderStyledRuns(block.runs)}
+                {renderBlockText(block, itemImages, undefined, `blk_${bIdx}`)}
               </Text>
             </View>
           </View>
@@ -196,9 +359,11 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
               isHeading && styles.headingText,
               alignStyle,
             ]}>
-            {renderStyledRuns(
-              block.runs,
+            {renderBlockText(
+              block,
+              itemImages,
               isHeading ? styles.headingText : undefined,
+              `blk_${bIdx}`,
             )}
           </Text>
         </View>
@@ -341,8 +506,16 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
                     <View style={styles.richBodyWrap}>{renderRichBody(pt)}</View>
                     {itemImages.length > 0 ? (
                       <View style={styles.imagesRow}>
-                        {itemImages.map(img => (
-                          <View key={img._id} style={styles.imageCard}>
+                        {itemImages.map((img, imgIdx) => (
+                          <TouchableOpacity
+                            key={img._id}
+                            style={styles.imageCard}
+                            activeOpacity={0.85}
+                            onPress={() => onImagePress?.(itemImages, imgIdx)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Open image${
+                              img.caption ? `: ${img.caption}` : ''
+                            }`}>
                             <Image
                               source={{uri: normalizeImageUri(img.localPath)}}
                               style={styles.cardImage}
@@ -353,7 +526,7 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
                                 {img.caption}
                               </Text>
                             ) : null}
-                          </View>
+                          </TouchableOpacity>
                         ))}
                       </View>
                     ) : null}
@@ -583,6 +756,12 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontSans,
     fontSize: 16,
     lineHeight: 26,
+  },
+  linkedPhraseText: {
+    backgroundColor: 'rgba(245, 158, 11, 0.24)',
+    color: '#9A3412',
+    fontWeight: typography.fontWeightBold,
+    textDecorationLine: 'underline',
   },
   headingText: {
     color: '#0B1F3A',

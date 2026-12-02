@@ -26,6 +26,7 @@ import {
 } from '../../theme/motion';
 import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
+import {findPhraseRange} from '../../utils/phraseMatch';
 import {
   InlineStyleRun,
   RichBlock,
@@ -390,40 +391,11 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
       return <>{renderPlainRunsSlice(0, fullSentence.length, 'plain')}</>;
     }
 
-    const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const buildFlexiblePattern = (rawPhrase: string) => {
-      const words = rawPhrase.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-      if (words.length <= 1) {
-        return escapeRegex(rawPhrase);
-      }
-      return words.map(w => escapeRegex(w)).join('[\\s,;:\\-–—()\'"]*\\s+');
-    };
-
     const matches: Array<{start: number; end: number; image: ImageItem}> = [];
     for (const entry of phrased) {
-      let idx = fullSentence.toLowerCase().indexOf(entry.raw.toLowerCase());
-      let len = entry.raw.length;
-      if (idx < 0) {
-        const cleanBody = entry.raw.replace(/^[,.;:!?()\s]+|[,.;:!?()\s]+$/g, '');
-        if (cleanBody.length >= 2) {
-          idx = fullSentence.toLowerCase().indexOf(cleanBody.toLowerCase());
-          len = cleanBody.length;
-        }
-      }
-      if (idx < 0) {
-        try {
-          const rx = new RegExp(buildFlexiblePattern(entry.raw), 'i');
-          const m = rx.exec(fullSentence);
-          if (m && typeof m.index === 'number') {
-            idx = m.index;
-            len = m[0].length;
-          }
-        } catch {
-          // Ignore malformed regex
-        }
-      }
-      if (idx >= 0) {
-        matches.push({start: idx, end: idx + len, image: entry.image});
+      const range = findPhraseRange(fullSentence, entry.raw);
+      if (range) {
+        matches.push({start: range.start, end: range.end, image: entry.image});
       }
     }
 
@@ -505,21 +477,20 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
             : undefined;
 
       return (
-        <TouchableOpacity
+        <View
           key={`sent_${seg.sentenceIndex}_${segIdx}`}
-          activeOpacity={0.75}
-          onPress={() => onTTSPlay(item, seg.text, seg.sentenceIndex)}
-          onLayout={e => {
-            sentenceYRef.current[`${item._id}_${seg.sentenceIndex}`] =
-              e.nativeEvent.layout.y;
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={`Read from: ${seg.text}`}
           style={[
             styles.sentenceRow,
             isHighlighted && styles.sentenceHighlighted,
           ]}>
           <Text
+            onPress={() => onTTSPlay(item, seg.text, seg.sentenceIndex)}
+            onLayout={e => {
+              sentenceYRef.current[`${item._id}_${seg.sentenceIndex}`] =
+                e.nativeEvent.layout.y;
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Read from: ${seg.text}`}
             style={[
               styles.cardBody,
               isHeading && styles.blockHeadingText,
@@ -533,7 +504,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
               isHeading ? styles.blockHeadingText : undefined,
             )}
           </Text>
-        </TouchableOpacity>
+        </View>
       );
     };
 

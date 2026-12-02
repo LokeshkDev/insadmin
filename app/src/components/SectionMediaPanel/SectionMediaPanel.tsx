@@ -3,8 +3,10 @@ import {
   Animated,
   Easing,
   Image,
+  PanResponder,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import Svg, {Circle, Line, Polygon} from 'react-native-svg';
@@ -64,6 +66,22 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
 
   const pulse = useRef(new Animated.Value(1)).current;
   const arrowThrust = useRef(new Animated.Value(0)).current;
+
+  // Pinch-to-zoom + pan for the exhibit image (replaces the old popup viewer)
+  const zoomScale = useRef(new Animated.Value(1)).current;
+  const zoomX = useRef(new Animated.Value(0)).current;
+  const zoomY = useRef(new Animated.Value(0)).current;
+  const zoomRectRef = useRef({w: 1, h: 1});
+  const zoomRef = useRef({
+    scale: 1,
+    x: 0,
+    y: 0,
+    startScale: 1,
+    startX: 0,
+    startY: 0,
+    startDist: 0,
+  });
+  const [zoomPct, setZoomPct] = useState(100);
 
   const safeIndex = images.length > 0 ? Math.min(index, images.length - 1) : 0;
   const current = images[safeIndex] ?? images[0] ?? null;
@@ -140,6 +158,152 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
     const h = aspect.h * scale;
     return {left: (stage.w - w) / 2, top: (stage.h - h) / 2, w, h};
   }, [aspect, currentUri, stage.h, stage.w]);
+
+  useEffect(() => {
+    zoomRectRef.current = {w: renderedRect.w, h: renderedRect.h};
+  }, [renderedRect.h, renderedRect.w]);
+
+  const zoomPanResponder = useMemo(() => {
+    const MAX_ZOOM = 4;
+    const clampPan = (x: number, y: number, scale: number) => {
+      const {w, h} = zoomRectRef.current;
+      const maxX = Math.max(0, (w * (scale - 1)) / 2);
+      const maxY = Math.max(0, (h * (scale - 1)) / 2);
+      return {
+        x: Math.max(-maxX, Math.min(maxX, x)),
+        y: Math.max(-maxY, Math.min(maxY, y)),
+      };
+    };
+    const apply = (scale: number, x: number, y: number) => {
+      zoomScale.setValue(scale);
+      zoomX.setValue(x);
+      zoomY.setValue(y);
+      setZoomPct(Math.round(scale * 100));
+    };
+    const applyScale = (scale: number) => {
+      const clamped = clampPan(zoomRef.current.x, zoomRef.current.y, scale);
+      zoomRef.current.scale = scale;
+      zoomRef.current.x = clamped.x;
+      zoomRef.current.y = clamped.y;
+      apply(scale, clamped.x, clamped.y);
+    };
+    const reset = () => {
+      zoomRef.current = {
+        ...zoomRef.current,
+        scale: 1,
+        x: 0,
+        y: 0,
+        startScale: 1,
+        startX: 0,
+        startY: 0,
+        startDist: 0,
+      };
+      apply(1, 0, 0);
+    };
+    const touchDistance = (touches: ReadonlyArray<{pageX: number; pageY: number}>) => {
+      if (touches.length < 2) {
+        return 0;
+      }
+      return Math.max(
+        1,
+        Math.hypot(
+          touches[0].pageX - touches[1].pageX,
+          touches[0].pageY - touches[1].pageY,
+        ),
+      );
+    };
+
+    return PanResponder.create({
+      onStartShouldSetPanResponder: evt =>
+        evt.nativeEvent.touches.length >= 2 || zoomRef.current.scale > 1.01,
+      onMoveShouldSetPanResponder: (evt, gs) =>
+        evt.nativeEvent.touches.length >= 2 ||
+        (zoomRef.current.scale > 1.01 &&
+          (Math.abs(gs.dx) > 2 || Math.abs(gs.dy) > 2)),
+      onPanResponderGrant: evt => {
+        const z = zoomRef.current;
+        z.startScale = z.scale;
+        z.startX = z.x;
+        z.startY = z.y;
+        z.startDist = touchDistance(evt.nativeEvent.touches);
+      },
+      onPanResponderMove: (evt, gs) => {
+        const z = zoomRef.current;
+        const touches = evt.nativeEvent.touches;
+        if (touches.length >= 2) {
+          const dist = touchDistance(touches);
+          if (z.startDist <= 1) {
+            z.startDist = dist;
+            z.startScale = z.scale;
+          }
+          const next = Math.max(
+            1,
+            Math.min(MAX_ZOOM, z.startScale * (dist / z.startDist)),
+          );
+          applyScale(next);
+          return;
+        }
+        if (z.scale > 1.01) {
+          const clamped = clampPan(
+            z.startX + gs.dx,
+            z.startY + gs.dy,
+            z.scale,
+          );
+          z.x = clamped.x;
+          z.y = clamped.y;
+          apply(z.scale, z.x, z.y);
+        }
+      },
+      onPanResponderRelease: () => {
+        const z = zoomRef.current;
+        z.startDist = 0;
+        if (z.scale < 1.05) {
+          reset();
+        } else {
+          const clamped = clampPan(z.x, z.y, z.scale);
+          z.x = clamped.x;
+          z.y = clamped.y;
+          apply(z.scale, z.x, z.y);
+        }
+      },
+      onPanResponderTerminate: () => {
+        zoomRef.current.startDist = 0;
+      },
+    });
+  }, [zoomScale, zoomX, zoomY]);
+
+  const resetZoom = () => {
+    zoomRef.current = {
+      ...zoomRef.current,
+      scale: 1,
+      x: 0,
+      y: 0,
+      startScale: 1,
+      startX: 0,
+      startY: 0,
+      startDist: 0,
+    };
+    zoomScale.setValue(1);
+    zoomX.setValue(0);
+    zoomY.setValue(0);
+    setZoomPct(100);
+  };
+
+  useEffect(() => {
+    zoomRef.current = {
+      scale: 1,
+      x: 0,
+      y: 0,
+      startScale: 1,
+      startX: 0,
+      startY: 0,
+      startDist: 0,
+    };
+    zoomScale.setValue(1);
+    zoomX.setValue(0);
+    zoomY.setValue(0);
+    setZoomPct(100);
+  }, [currentUri, zoomScale, zoomX, zoomY]);
 
   const marksSignature = useMemo(
     () =>
@@ -445,7 +609,8 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
           if (width > 0 && height > 0) {
             setStage({w: width, h: height});
           }
-        }}>
+        }}
+        {...zoomPanResponder.panHandlers}>
         {current ? (
           <Animated.View
             style={[
@@ -456,7 +621,12 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
                 width: renderedRect.w,
                 height: renderedRect.h,
                 opacity: stage1Opacity,
-                transform: [{scale: stage1Scale}],
+                transform: [
+                  {translateX: zoomX},
+                  {translateY: zoomY},
+                  {scale: stage1Scale},
+                  {scale: zoomScale},
+                ],
               },
             ]}>
             <Image
@@ -612,6 +782,16 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
             </Text>
           </View>
         )}
+
+        {current && zoomPct > 100 ? (
+          <TouchableOpacity
+            style={styles.zoomReset}
+            onPress={resetZoom}
+            accessibilityRole="button"
+            accessibilityLabel="Reset image zoom">
+            <Text style={styles.zoomResetText}>{zoomPct}% · RESET</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       {current?.caption ? (
@@ -676,6 +856,24 @@ const styles = StyleSheet.create({
   },
   imageMount: {
     position: 'absolute',
+  },
+  zoomReset: {
+    position: 'absolute',
+    right: 10,
+    bottom: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 4,
+    backgroundColor: 'rgba(11, 31, 58, 0.92)',
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+  },
+  zoomResetText: {
+    color: '#FEF3C7',
+    fontFamily: typography.fontMono,
+    fontSize: 10,
+    fontWeight: typography.fontWeightBold,
+    letterSpacing: 0.6,
   },
   image: {
     width: '100%',

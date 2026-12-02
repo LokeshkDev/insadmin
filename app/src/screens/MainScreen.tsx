@@ -8,6 +8,7 @@ import ScreenBackground from '../components/ScreenBackground/ScreenBackground';
 import AccordionSectionPanel from '../components/AccordionSectionPanel/AccordionSectionPanel';
 import ContentPanel from '../components/ContentPanel/ContentPanel';
 import SectionMediaPanel from '../components/SectionMediaPanel/SectionMediaPanel';
+import ImageViewer from '../components/ImageViewer/ImageViewer';
 import TTSControls from '../components/TTSControls/TTSControls';
 import {openRealm} from '../services/db/realmConfig';
 import {getSectionImage, seedInitialData} from '../services/db/realmQueries';
@@ -21,6 +22,7 @@ import {
 } from '../store/contentStore';
 import {useTtsStore} from '../store/ttsStore';
 import {useReduceMotion, useRiseIn} from '../theme/motion';
+import {canonicalizeText} from '../utils/phraseMatch';
 
 type Props = StackScreenProps<VisitorStackParamList, 'Main'>;
 
@@ -80,6 +82,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const [mediaIndex, setMediaIndex] = useState(0);
   const [mediaTitle, setMediaTitle] = useState<string | undefined>(undefined);
   const [mediaAutoReading, setMediaAutoReading] = useState(false);
+  const [zoomViewer, setZoomViewer] = useState<{
+    images: ImageItem[];
+    index: number;
+  } | null>(null);
   const autoMediaOpenRef = useRef(false);
   const activeAutoTriggerKeyRef = useRef('');
 
@@ -286,15 +292,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   );
 
   const normalizePhrase = useCallback((raw?: string): string => {
-    return (raw || '')
-      .toLowerCase()
-      .replace(/\[pause:[^\]]+\]/gi, ' ')
-      .replace(/[–—]/g, '-')
-      .replace(/[’‘]/g, "'")
-      .replace(/[“”]/g, '"')
-      .replace(/[^a-z0-9\s'-]/gi, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
+    return canonicalizeText((raw || '').replace(/\[pause:\s*[^\]]+\]/gi, ' '));
   }, []);
 
   const getImageActiveMatch = useCallback(
@@ -371,29 +369,22 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
           const activeSecCover = selectedSectionId
             ? getSectionImage(selectedSectionId)
             : null;
-          let fallbackCover = activeSecCover;
-          if (!fallbackCover) {
-            for (const sec of sections) {
-              const candidate = getSectionImage(sec._id);
-              if (candidate?.localPath) {
-                fallbackCover = candidate;
-                break;
-              }
-            }
+          if (activeSecCover?.localPath) {
+            setMediaImages([
+              {
+                _id: `cover_${activeSecCover.sectionId}`,
+                infoPointId: '',
+                localPath: activeSecCover.localPath,
+                caption: '',
+                displayOrder: 0,
+              } as ImageItem,
+            ]);
+          } else {
+            const fallbackPointImages = selectedInfoPointId
+              ? imagesByInfoPoint[selectedInfoPointId] ?? []
+              : [];
+            setMediaImages(fallbackPointImages);
           }
-          setMediaImages(
-            fallbackCover?.localPath
-              ? [
-                  {
-                    _id: `cover_${fallbackCover.sectionId}`,
-                    infoPointId: '',
-                    localPath: fallbackCover.localPath,
-                    caption: '',
-                    displayOrder: 0,
-                  },
-                ]
-              : [],
-          );
           setMediaIndex(0);
         }
         return;
@@ -450,7 +441,6 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       getImageActiveMatch,
       imagesByInfoPoint,
       infoPoints,
-      sections,
       selectedInfoPointId,
       selectedSectionId,
     ],
@@ -561,6 +551,16 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     setMediaIndex(index);
   };
 
+  const handleZoomImages = (images: ImageItem[], index: number) => {
+    if (images.length === 0) {
+      return;
+    }
+    setZoomViewer({
+      images,
+      index: Math.max(0, Math.min(index, images.length - 1)),
+    });
+  };
+
   const openSectionImagesGallery = (
     targetLocationId: string,
     preferredSectionId?: string | null,
@@ -646,22 +646,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       ];
     }
 
-    for (const sec of sections) {
-      const cover = getSectionImage(sec._id);
-      if (cover?.localPath) {
-        return [
-          {
-            _id: `cover_${cover.sectionId}`,
-            infoPointId: '',
-            localPath: cover.localPath,
-            caption: '',
-            displayOrder: 0,
-          } as ImageItem,
-        ];
-      }
-    }
-
-    // No section cover image: fall back to images attached to the active
+    // No cover for this specific section: fall back to images attached to the active
     // info point (or any info point in the section) so exhibit images still
     // appear in the media panel.
     if (activePoint) {
@@ -682,13 +667,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     }
 
     return [];
-  }, [
-    activePoint,
-    imagesByInfoPoint,
-    infoPoints,
-    sections,
-    selectedSectionId,
-  ]);
+  }, [activePoint, imagesByInfoPoint, infoPoints, selectedSectionId]);
 
   useEffect(() => {
     if (autoMediaOpenRef.current) {
@@ -800,6 +779,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
               images={imagesByInfoPoint}
               selectedSectionId={selectedSectionId}
               onSectionChange={handleSectionChange}
+              onImagePress={handleZoomImages}
             />
           </View>
         ) : (
@@ -854,6 +834,13 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
           />
         </View>
       ) : null}
+
+      <ImageViewer
+        visible={zoomViewer !== null}
+        images={zoomViewer?.images ?? []}
+        initialIndex={zoomViewer?.index ?? 0}
+        onClose={() => setZoomViewer(null)}
+      />
     </ScreenBackground>
   );
 };
