@@ -101,7 +101,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
         selectionLimit: 1,
         maxWidth: 1600,
         maxHeight: 1600,
-        quality: 0.85,
+        quality: 0.8,
         includeBase64: true,
       });
 

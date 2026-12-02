@@ -504,7 +504,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
         selectionLimit: 1,
         maxWidth: 1600,
         maxHeight: 1600,
-        quality: 0.85,
+        quality: 0.8,
         includeBase64: true,
       });
       if (result.didCancel || !result.assets || result.assets.length === 0) {
