@@ -44,6 +44,12 @@ const RAJALI_CREST = require('../assets/ins-rajali.png');
 const HOME_BG = require('../assets/bg_home.jpg');
 const SECTION_FALLBACK = require('../assets/aircraft.png');
 
+const USE_NATIVE_DRIVER = true;
+const Easing = {
+  ease: (value: number) => value,
+  inOut: (_ease: (value: number) => number) => (value: number) => value,
+};
+
 interface SectionCardData {
   section: Section;
   imagePath: string | null;
@@ -107,11 +113,6 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
   const [showScrollHint, setShowScrollHint] = useState(false);
   const scrollHintBlink = useRef(new Animated.Value(1)).current;
   const scrollHintBob = useRef(new Animated.Value(0)).current;
-  const USE_NATIVE_DRIVER = true;
-  const Easing = {
-    ease: (value: number) => value,
-    inOut: (_ease: (value: number) => number) => (value: number) => value,
-  };
   const isFocused = useIsFocused();
   const scrollRef = useRef<ScrollView>(null);
   const reduceMotion = useReduceMotion();
@@ -537,67 +538,19 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
                     ),
                   ),
                 )}
-
-                {allGroups.length > 0 ? (
-                  <View
-                    key="all_stations_card"
-                    style={{width: cardWidth, height: cardHeight}}>
-                    <AnimaxxingPressable
-                      onPress={handleToggleShowAll}
-                      reduceMotion={reduceMotion}
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        showAll
-                          ? 'Show only current station sections'
-                          : 'Show all locations and their sections'
-                      }
-                      style={[
-                        styles.sectionCard,
-                        styles.allCardSurface,
-                        {width: cardWidth, height: cardHeight},
-                      ]}>
-                      <View
-                        style={[
-                          styles.cardAccentStripe,
-                          styles.allCardStripe,
-                        ]}
-                      />
-                      <View style={styles.cardMediaBox}>
-                        <Image
-                          source={SECTION_FALLBACK}
-                          style={styles.cardFullImage}
-                          resizeMode="contain"
-                        />
-                      </View>
-                      <View style={styles.cardHairline} />
-                      <View style={styles.cardBottomBox}>
-                        <Text style={styles.cardTitle} numberOfLines={2}>
-                          {showAll ? 'Default Station' : 'All Locations'}
-                        </Text>
-                        <View
-                          style={[
-                            styles.cardActionButton,
-                            styles.allActionButton,
-                          ]}>
-                          <Text style={styles.cardActionButtonText}>
-                            {showAll ? 'DEFAULT STATION ↑' : 'ALL →'}
-                          </Text>
-                        </View>
-                      </View>
-                    </AnimaxxingPressable>
-                  </View>
-                ) : null}
               </View>
 
               {showAll ? (
                 <View style={styles.allGroupsWrap}>
                   {showScrollHint ? (
                     <Animated.View
-                      style={{
-                        opacity: scrollHintBlink,
-                        transform: [{translateY: scrollHintBob}],
-                        alignSelf: 'center',
-                      }}>
+                      style={[
+                        styles.scrollHintAnimated,
+                        {
+                          opacity: scrollHintBlink,
+                          transform: [{translateY: scrollHintBob}],
+                        },
+                      ]}>
                       <TouchableOpacity
                         onPress={handleScrollDownHintPress}
                         activeOpacity={0.82}
@@ -633,6 +586,28 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
           )}
         </View>
       </ScrollView>
+
+      {sectionCards.length > 0 && allGroups.length > 0 ? (
+        <View pointerEvents="box-none" style={styles.allFabWrap}>
+          <AnimaxxingPressable
+            onPress={handleToggleShowAll}
+            reduceMotion={reduceMotion}
+            accessibilityRole="button"
+            accessibilityLabel={
+              showAll
+                ? 'Show only current station sections'
+                : 'Show all locations and their sections'
+            }
+            style={[styles.allFab, showAll && styles.allFabActive]}>
+            <View style={styles.allFabIcon}>
+              <Text style={styles.allFabIconText}>▦</Text>
+            </View>
+            <Text style={styles.allFabText}>
+              {showAll ? 'DEFAULT STATION' : 'ALL LOCATIONS'}
+            </Text>
+          </AnimaxxingPressable>
+        </View>
+      ) : null}
 
       {showAll && showScrollHint ? (
         <Animated.View
@@ -773,6 +748,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
+    paddingBottom: 96,
     gap: spacing.md,
   },
   sectionsStage: {
@@ -817,12 +793,6 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
     gap: spacing.lg,
     width: '100%',
-  },
-  allCardSurface: {
-    borderColor: 'rgba(180, 83, 9, 0.45)',
-  },
-  allCardStripe: {
-    backgroundColor: '#B45309',
   },
   sectionCard: {
     borderRadius: 6,
@@ -897,9 +867,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  allActionButton: {
-    backgroundColor: '#B45309',
-  },
   cardActionButtonText: {
     color: '#FFFFFF',
     fontFamily: typography.fontMono,
@@ -969,6 +936,55 @@ const styles = StyleSheet.create({
     zIndex: 50,
     elevation: 50,
   },
+  allFabWrap: {
+    position: 'absolute',
+    left: spacing.lg,
+    bottom: spacing.lg,
+    zIndex: 60,
+    elevation: 60,
+  },
+  allFab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingLeft: 7,
+    paddingRight: 16,
+    paddingVertical: 7,
+    borderRadius: 26,
+    backgroundColor: 'rgba(11, 31, 58, 0.95)',
+    borderWidth: 1.5,
+    borderColor: '#F59E0B',
+    shadowColor: '#0B1F3A',
+    shadowOffset: {width: 0, height: 6},
+    shadowOpacity: 0.32,
+    shadowRadius: 12,
+    elevation: 10,
+  },
+  allFabActive: {
+    backgroundColor: 'rgba(180, 83, 9, 0.96)',
+  },
+  allFabIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(245, 158, 11, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.7)',
+  },
+  allFabIconText: {
+    color: '#FEF3C7',
+    fontSize: 18,
+    fontWeight: typography.fontWeightBold,
+  },
+  allFabText: {
+    color: '#FEF3C7',
+    fontFamily: typography.fontMono,
+    fontSize: 11,
+    fontWeight: typography.fontWeightBold,
+    letterSpacing: 1.1,
+  },
   scrollHintPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -984,6 +1000,9 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.35,
     shadowRadius: 12,
     elevation: 10,
+  },
+  scrollHintAnimated: {
+    alignSelf: 'center',
   },
   scrollHintInlinePill: {
     flexDirection: 'row',
@@ -1012,7 +1031,4 @@ const styles = StyleSheet.create({
 });
 
 export default HomeScreen;
-function setShowScrollHint(arg0: boolean) {
-  throw new Error('Function not implemented.');
-}
 
