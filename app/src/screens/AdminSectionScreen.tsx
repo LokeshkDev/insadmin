@@ -406,10 +406,10 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     if (editingIpId) {
       return editingIpId;
     }
-    if (!ipTitleInput.trim() || !ipBodyInput.trim()) {
+    if (!ipTitleInput.trim()) {
       Alert.alert(
-        'Enter Text First',
-        'Please enter Topic Title and Body Text before linking sentence images.',
+        'Enter Title First',
+        'Please enter Topic Title before uploading or linking images.',
       );
       return null;
     }
@@ -502,17 +502,18 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
       const result = await launchImageLibrary({
         mediaType: 'photo',
         selectionLimit: 1,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        quality: 0.85,
+        includeBase64: true,
       });
       if (result.didCancel || !result.assets || result.assets.length === 0) {
         return;
       }
       const asset = result.assets[0];
-      if (!asset.uri) {
+      if (!asset.uri && !asset.base64) {
         return;
       }
-      const sourcePath = asset.uri.startsWith('file://')
-        ? decodeURIComponent(asset.uri.replace(/^file:\/\//, ''))
-        : asset.uri;
       const mediaDir = `${RNFS.DocumentDirectoryPath}/museum_media`;
       await RNFS.mkdir(mediaDir);
       const rawExt =
@@ -522,7 +523,26 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
       const ext =
         rawExt.replace(/[^a-zA-Z0-9]/g, '').toLowerCase().slice(0, 5) || 'jpg';
       const destPath = `${mediaDir}/exhibit_${Date.now()}.${ext}`;
-      await RNFS.copyFile(sourcePath, destPath);
+      let savedFile = false;
+      if (asset.uri) {
+        const sourcePath = asset.uri.startsWith('file://')
+          ? decodeURIComponent(asset.uri.replace(/^file:\/\//, ''))
+          : asset.uri;
+        try {
+          await RNFS.copyFile(sourcePath, destPath);
+          savedFile = true;
+        } catch {
+          savedFile = false;
+        }
+      }
+      if (!savedFile && asset.base64) {
+        await RNFS.writeFile(destPath, asset.base64, 'base64');
+        savedFile = true;
+      }
+      if (!savedFile) {
+        Alert.alert('Image Error', 'Could not read the selected image file.');
+        return;
+      }
       upsertImage({
         infoPointId: ipId,
         localPath: destPath,

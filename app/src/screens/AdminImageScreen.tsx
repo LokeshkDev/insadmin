@@ -99,6 +99,10 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
       const result = await launchImageLibrary({
         mediaType: 'photo',
         selectionLimit: 1,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        quality: 0.85,
+        includeBase64: true,
       });
 
       if (result.didCancel || !result.assets || result.assets.length === 0) {
@@ -106,21 +110,41 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
       }
 
       const asset = result.assets[0];
-      if (!asset.uri) {
+      if (!asset.uri && !asset.base64) {
         Alert.alert('Image Error', 'Selected image has no readable URI.');
         return;
       }
 
-      const sourcePath = asset.uri.startsWith('file://')
-        ? decodeURIComponent(asset.uri.replace(/^file:\/\//, ''))
-        : asset.uri;
-
       const mediaDir = `${RNFS.DocumentDirectoryPath}/museum_media`;
       await RNFS.mkdir(mediaDir);
 
-      const ext = asset.fileName?.split('.').pop() || 'jpg';
+      const rawExt =
+        asset.fileName?.split('.').pop() ||
+        asset.type?.split('/').pop() ||
+        'jpg';
+      const ext =
+        rawExt.replace(/[^a-zA-Z0-9]/g, '').toLowerCase().slice(0, 5) || 'jpg';
       const destPath = `${mediaDir}/exhibit_${Date.now()}.${ext}`;
-      await RNFS.copyFile(sourcePath, destPath);
+      let savedFile = false;
+      if (asset.uri) {
+        const sourcePath = asset.uri.startsWith('file://')
+          ? decodeURIComponent(asset.uri.replace(/^file:\/\//, ''))
+          : asset.uri;
+        try {
+          await RNFS.copyFile(sourcePath, destPath);
+          savedFile = true;
+        } catch {
+          savedFile = false;
+        }
+      }
+      if (!savedFile && asset.base64) {
+        await RNFS.writeFile(destPath, asset.base64, 'base64');
+        savedFile = true;
+      }
+      if (!savedFile) {
+        Alert.alert('Image Error', 'Could not read the selected image file.');
+        return;
+      }
 
       const created = upsertImage({
         infoPointId: selectedInfoPointId,

@@ -163,13 +163,17 @@ router.get(
         ...infoPoints.map((ip) => ip.ttsText || ip.body || ''),
         ...guidanceSteps.map((g) => g.narrationText || ''),
       ];
+      const skipAudio =
+        req.query.skipAudio === '1' || req.query.skipAudio === 'true';
       const requestedVoice =
         typeof req.query.voice === 'string' ? req.query.voice.trim() : undefined;
       let audioClips: Awaited<ReturnType<typeof ensureVoiceClipsForScripts>> = [];
-      try {
-        audioClips = await ensureVoiceClipsForScripts(voiceScripts, requestedVoice);
-      } catch {
-        audioClips = [];
+      if (!skipAudio) {
+        try {
+          audioClips = await ensureVoiceClipsForScripts(voiceScripts, requestedVoice);
+        } catch {
+          audioClips = [];
+        }
       }
 
       const version = latest?.version || `live-${Date.now()}`;

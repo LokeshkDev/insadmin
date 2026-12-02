@@ -1989,8 +1989,8 @@
       const bodyHtml = sanitizeWordHtml(editor.innerHTML);
       const body = extractPlainTextFromWordHtml(bodyHtml || editor.innerHTML);
       const displayOrder = parseInt(document.getElementById('accOrderInput').value, 10) || 1;
-      if (!title || !body) {
-        notice('Enter Accordion Title and Content first before uploading a photo.', false);
+      if (!title) {
+        notice('Enter Accordion Title first before uploading a photo.', false);
         return null;
       }
       const created = await api('/api/info-points', {
@@ -2008,10 +2008,10 @@
       const fileEl = document.getElementById('accImgFile');
       if (!fileEl?.files || !fileEl.files[0]) {
         fileEl?.click();
-        return;
+        return false;
       }
       const targetId = await saveAccItemDraftIfNeeded();
-      if (!targetId) return;
+      if (!targetId) return false;
       const cap = document.getElementById('accImgCaption').value.trim();
       const btn = document.getElementById('accUploadImgBtn');
       const prev = btn ? btn.textContent : '+ Upload Photo';
@@ -2032,8 +2032,10 @@
         accImagesCache = await api('/api/images/info-point/' + targetId);
         renderAccImagesList();
         notice('Photo added to accordion item!');
+        return true;
       } catch (e) {
         notice(e.message || 'Photo upload failed.', false);
+        return false;
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = prev; }
       }
@@ -2063,15 +2065,20 @@
             headers: headers(),
             body: JSON.stringify({ title, body, bodyHtml, ttsText: '', displayOrder })
           });
-          notice('Accordion item saved.');
         } else {
-          await api('/api/info-points', {
+          const created = await api('/api/info-points', {
             method: 'POST',
             headers: headers(),
             body: JSON.stringify({ sectionId: accSectionId, title, body, bodyHtml, ttsText: '', displayOrder })
           });
-          notice('Accordion item added.');
+          accItemId = created._id;
         }
+        const pendingAccFile = document.getElementById('accImgFile')?.files?.[0];
+        if (pendingAccFile) {
+          const ok = await uploadAccItemImage();
+          if (!ok) return;
+        }
+        notice('Accordion item saved.');
         closeModal('accordionItemModal');
         await loadSections();
       } catch (e) { notice(e.message, false); }
@@ -2527,8 +2534,8 @@
       const bodyHtml = document.getElementById('ipBodyHtmlInput')?.value || '';
       const ttsText = document.getElementById('ipTtsInput').value.trim() || body;
       const displayOrder = parseInt(document.getElementById('ipOrderInput').value, 10) || 1;
-      if (!title || !body) {
-        notice('Enter Topic Title and Description first before linking images.', false);
+      if (!title) {
+        notice('Enter Topic Title first before linking or uploading images.', false);
         return null;
       }
       const created = await api('/api/info-points', {
@@ -2803,12 +2810,12 @@
       if (!fileEl?.files || !fileEl.files[0]) {
         pendingQuickUploadOnPick = true;
         fileEl?.click();
-        return;
+        return false;
       }
       pendingQuickUploadOnPick = false;
 
       const ipId = await ensureInfoPointSavedForMarker();
-      if (!ipId) return;
+      if (!ipId) return false;
 
       const capInput = document.getElementById('ipQuickImgCaption');
       const cap = capInput ? capInput.value.trim() : '';
@@ -2855,8 +2862,10 @@
         notice(trig.linkedPhrase
           ? `Uploaded & linked to "${trig.linkedPhrase.slice(0, 36)}"! Drag box on the photo below to mark part.`
           : 'Image uploaded! Drag box on the photo below to mark part.');
+        return true;
       } catch (e) {
         notice(e.message || 'Image upload failed.', false);
+        return false;
       } finally {
         if (uploadBtn) {
           uploadBtn.disabled = false;
@@ -2992,15 +3001,20 @@
             headers: headers(),
             body: JSON.stringify({ title, body, bodyHtml, ttsText, displayOrder })
           });
-          notice('Info point & image markers saved.');
         } else {
-          await api('/api/info-points', {
+          const created = await api('/api/info-points', {
             method: 'POST',
             headers: headers(),
             body: JSON.stringify({ sectionId: editingIpSectionId, title, body, bodyHtml, ttsText, displayOrder })
           });
-          notice('Info point created.');
+          editingIpId = created._id;
         }
+        const pendingIpFile = document.getElementById('ipQuickImgFile')?.files?.[0];
+        if (pendingIpFile) {
+          const uploadedOk = await quickUploadAndLinkImage();
+          if (!uploadedOk) return;
+        }
+        notice('Info point & image details saved.');
         closeModal('infoPointModal');
         await loadSections();
       } catch (e) { notice(e.message, false); }
@@ -3068,7 +3082,7 @@
     }
 
     async function loadImageInfoPoints() {
-      const bundle = await api('/api/sync/bundle');
+      const bundle = await api('/api/sync/bundle?skipAudio=1');
       allInfoPointsCache = bundle.infoPoints || [];
       allSectionsCache = bundle.sections || [];
       const locFilter = document.getElementById('imgLocationFilter');
@@ -3160,7 +3174,7 @@
       const extMatch = (file.name || '').toLowerCase().match(/\.[a-z0-9]+$/);
       const ext = extMatch ? extMatch[0] : '';
       const webSafeExts = new Set(['.jpg', '.jpeg', '.png', '.webp']);
-      const needsOptimize = file.size > 4 * 1024 * 1024 || !webSafeExts.has(ext);
+      const needsOptimize = file.size > 1.2 * 1024 * 1024 || !webSafeExts.has(ext);
       if (!needsOptimize) {
         return file;
       }
@@ -3169,7 +3183,7 @@
         const url = URL.createObjectURL(file);
         img.onload = () => {
           try {
-            const maxDim = 1920;
+            const maxDim = 1600;
             let w = img.naturalWidth || img.width;
             let h = img.naturalHeight || img.height;
             if (w > maxDim || h > maxDim) {
@@ -3182,18 +3196,18 @@
             canvas.height = h;
             const ctx = canvas.getContext('2d');
             ctx.drawImage(img, 0, 0, w, h);
-            const isPng = ext === '.png' || (file.type || '').toLowerCase() === 'image/png';
-            const outMime = isPng ? 'image/png' : 'image/jpeg';
+            const isSmallPng = ext === '.png' && file.size < 2.2 * 1024 * 1024;
+            const outMime = isSmallPng ? 'image/png' : 'image/jpeg';
             canvas.toBlob((blob) => {
               URL.revokeObjectURL(url);
               if (blob && blob.size > 0) {
                 const base = (file.name || 'photo').replace(/\.[^.]+$/, '');
-                const outName = base + (isPng ? '.png' : '.jpg');
+                const outName = base + (isSmallPng ? '.png' : '.jpg');
                 resolve(new File([blob], outName, { type: outMime }));
               } else {
                 resolve(file);
               }
-            }, outMime, 0.88);
+            }, outMime, 0.85);
           } catch (_e) {
             URL.revokeObjectURL(url);
             resolve(file);
@@ -3217,14 +3231,14 @@
         return;
       }
       if (!fileInput.files || !fileInput.files[0]) {
-        notice('Select an image file first.', false);
+        fileInput.click();
         return;
       }
       try {
         const preparedFile = await prepareImageFileForUpload(fileInput.files[0]);
         const fd = new FormData();
         fd.append('infoPointId', ipId);
-        fd.append('caption', caption);
+        fd.append('caption', caption || preparedFile.name || 'Exhibit Image');
         if (linkedPhrase) fd.append('linkedPhrase', linkedPhrase);
         fd.append('image', preparedFile, preparedFile.name || 'upload.jpg');
         await api('/api/images/upload', {
@@ -3235,7 +3249,7 @@
         fileInput.value = '';
         document.getElementById('imgCaptionInput').value = '';
         if (document.getElementById('imgLinkedPhraseInput')) document.getElementById('imgLinkedPhraseInput').value = '';
-        notice('Image uploaded! Click "Publish Update for Tablets" to package it.');
+        notice('Image uploaded & saved! Click "Publish Update for Tablets" to package it.');
         await loadImagesForSelected();
       } catch (e) { notice(e.message, false); }
     }
