@@ -1,4 +1,4 @@
-import {NativeEventEmitter, NativeModules} from 'react-native';
+import {NativeEventEmitter, NativeModules, Platform} from 'react-native';
 import RNFS from 'react-native-fs';
 import Tts from 'react-native-tts';
 import seedVoiceIndex from '../../assets/seed_voice_index.json';
@@ -211,21 +211,31 @@ function shouldUseNeuralIndianVoice(language?: string): boolean {
   return isEnglishLanguage(language);
 }
 
+function stripSpeechListPrefix(text: string): string {
+  return (text || '').replace(/^(?:[•▪◦-]|\d+[.)])\s+/, '').trim();
+}
+
 function findVoiceClipForText(text: string): string | null {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (!clean) {
     return null;
   }
-  if (mergedVoiceIndex[clean]) {
-    return mergedVoiceIndex[clean];
-  }
-  const norm = normalizeVoiceKey(clean);
-  if (norm && normalizedVoiceIndex[norm]) {
-    return normalizedVoiceIndex[norm];
-  }
-  const loose = looseVoiceKey(clean);
-  if (loose && looseVoiceIndex[loose]) {
-    return looseVoiceIndex[loose];
+  const stripped = stripSpeechListPrefix(clean);
+  for (const candidate of [clean, stripped]) {
+    if (!candidate) {
+      continue;
+    }
+    if (mergedVoiceIndex[candidate]) {
+      return mergedVoiceIndex[candidate];
+    }
+    const norm = normalizeVoiceKey(candidate);
+    if (norm && normalizedVoiceIndex[norm]) {
+      return normalizedVoiceIndex[norm];
+    }
+    const loose = looseVoiceKey(candidate);
+    if (loose && looseVoiceIndex[loose]) {
+      return looseVoiceIndex[loose];
+    }
   }
   return null;
 }
@@ -650,18 +660,17 @@ async function applyPreferredVoice(language?: string): Promise<string> {
 }
 
 function speakWithNativeFallback(chunkText: string) {
-  // Never switch to robotic system TTS when offline Indian Male voice mode is active
-  if (shouldUseNeuralIndianVoice(activeLanguage)) {
-    activePlaybackMode = 'offline_mp3';
+  const spokenText = stripSpeechListPrefix(chunkText) || chunkText.trim();
+  if (!spokenText) {
     if (useTtsStore.getState().status === 'playing') {
-      handleTtsFinish();
+      handleTtsFinish(true);
     }
     return;
   }
   activePlaybackMode = 'native';
   startChunkProgressTicker(playbackGeneration, chunkEstimatedDurationMs);
   try {
-    ttsNative.speak(chunkText);
+    ttsNative.speak(spokenText);
   } catch {
     useTtsStore.getState().setStatus('stopped');
   }
@@ -752,12 +761,10 @@ function speakCurrentChunk(generation: number) {
     }
 
     if (NARRATION_TIMING.offlineOnlyVisitorPlayback) {
-      // Strictly offline during visitor sessions; advance immediately without waiting on missing silence
-      store.setAudioUnavailableReason(
-        `Offline audio clip unavailable for this segment (${APPROVED_VOICE_PROFILE.voiceId} offline bundle).`,
-      );
-      activePlaybackMode = 'offline_mp3';
-      handleTtsFinish(true);
+      // No pre-bundled MP3 clip exists for this edited/new segment: read it cleanly
+      // via the configured on-device TTS engine instead of skipping silently.
+      store.setAudioUnavailableReason(null);
+      speakWithNativeFallback(chunk.text);
       return;
     }
 
@@ -1198,7 +1205,11 @@ export const ttsService = {
     }
 
     try {
-      if (!wasBetween && typeof ttsNative.pause === 'function') {
+      if (
+        !wasBetween &&
+        Platform.OS === 'ios' &&
+        typeof ttsNative.pause === 'function'
+      ) {
         ttsNative.pause();
         nativePaused = true;
       } else {
@@ -1240,7 +1251,11 @@ export const ttsService = {
       store.setStatus('playing');
       return;
     }
-    if (nativePaused && typeof ttsNative.resume === 'function') {
+    if (
+      nativePaused &&
+      Platform.OS === 'ios' &&
+      typeof ttsNative.resume === 'function'
+    ) {
       try {
         ttsNative.resume();
         nativePaused = false;

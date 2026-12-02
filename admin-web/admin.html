@@ -2244,15 +2244,25 @@
       return lines.join('\n\n').trim();
     }
 
+    let ipLastSyncedBody = '';
+
     function syncWordEditorToFields() {
       const editor = document.getElementById('ipBodyEditor');
       const hiddenPlain = document.getElementById('ipBodyInput');
       const hiddenHtml = document.getElementById('ipBodyHtmlInput');
+      const ttsEl = document.getElementById('ipTtsInput');
       if (!editor || !hiddenPlain || !hiddenHtml) return;
       const sanitized = sanitizeWordHtml(editor.innerHTML);
       const plain = extractPlainTextFromWordHtml(sanitized || editor.innerHTML);
       hiddenHtml.value = sanitized;
       hiddenPlain.value = plain;
+      if (ttsEl) {
+        const curTts = ttsEl.value.trim();
+        if (!curTts || curTts === ipLastSyncedBody) {
+          ttsEl.value = plain;
+        }
+      }
+      ipLastSyncedBody = plain.trim();
     }
 
     function execWordCmd(cmd, value = null) {
@@ -2374,10 +2384,11 @@
       }
       document.getElementById('ipBodyInput').value = existing ? (existing.body || '') : '';
       document.getElementById('ipBodyHtmlInput').value = initialHtml;
+      ipLastSyncedBody = (document.getElementById('ipBodyInput').value || '').trim();
+      document.getElementById('ipTtsInput').value = existing ? (existing.ttsText || ipLastSyncedBody) : '';
       if (editorEl && initialHtml && !(existing && existing.body)) {
         syncWordEditorToFields();
       }
-      document.getElementById('ipTtsInput').value = existing ? existing.ttsText : '';
       document.getElementById('ipOrderInput').value = existing ? existing.displayOrder : (points.length + 1);
       document.getElementById('ipTriggerPhraseInput').value = '';
       const mc = document.getElementById('ipTriggerManualCloseCheck');
@@ -2423,19 +2434,25 @@
     }
 
     function splitTtsChunksForTrigger(rawText) {
-      const normalized = (rawText || '').replace(/\s+/g, ' ').trim();
+      const normalized = String(rawText || '').replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').trim();
       if (!normalized) return [];
+      const splitBlockLines = (txt) =>
+        String(txt || '')
+          .split(/\n+/)
+          .map(line => line.trim())
+          .filter(Boolean)
+          .flatMap(line => splitSentencesForSelect(line));
       const tagRegex = /(?:\[|\{\{)\s*pause\s*:\s*\d+(?:\.\d+)?\s*(?:ms|s|sec|secs|seconds)?\s*(?:\]|\}\})/gi;
       const chunks = [];
       let lastIdx = 0;
       let m = null;
       while ((m = tagRegex.exec(normalized)) !== null) {
         const before = normalized.slice(lastIdx, m.index).trim();
-        if (before) chunks.push(...splitSentencesForSelect(before));
+        if (before) chunks.push(...splitBlockLines(before));
         lastIdx = tagRegex.lastIndex;
       }
       const tail = normalized.slice(lastIdx).trim();
-      if (tail) chunks.push(...splitSentencesForSelect(tail));
+      if (tail) chunks.push(...splitBlockLines(tail));
       return chunks;
     }
 
@@ -2632,10 +2649,20 @@
       if (Array.isArray(img.highlightMarks) && img.highlightMarks.length > 0) {
         return img.highlightMarks
           .filter(m => typeof m.x === 'number' && typeof m.w === 'number' && m.w > 0 && m.h > 0)
-          .map(m => ({ x: m.x, y: m.y, w: m.w, h: m.h, label: m.label || '' }));
+          .map(m => {
+            const hasAngle = typeof m.arrowAngle === 'number' && Number.isFinite(m.arrowAngle);
+            return {
+              x: m.x,
+              y: m.y,
+              w: m.w,
+              h: m.h,
+              label: m.label || '',
+              arrowAngle: hasAngle ? (((Math.round(m.arrowAngle) % 360) + 360) % 360) : null
+            };
+          });
       }
       if (typeof img.highlightX === 'number' && typeof img.highlightW === 'number' && img.highlightW > 0 && img.highlightH > 0) {
-        return [{ x: img.highlightX, y: img.highlightY ?? 0.35, w: img.highlightW, h: img.highlightH, label: img.highlightLabel || '' }];
+        return [{ x: img.highlightX, y: img.highlightY ?? 0.35, w: img.highlightW, h: img.highlightH, label: img.highlightLabel || '', arrowAngle: null }];
       }
       return [];
     }
@@ -2754,6 +2781,21 @@
     function updateInlineMarkLabel(idx, val) {
       if (ipInlineMarks[idx]) {
         ipInlineMarks[idx].label = val;
+      }
+    }
+
+    function updateInlineMarkAngle(idx, angleVal, sourceEl) {
+      if (!ipInlineMarks[idx]) return;
+      if (angleVal === null || angleVal === undefined || angleVal === '') {
+        ipInlineMarks[idx].arrowAngle = null;
+      } else {
+        const n = Number(angleVal);
+        ipInlineMarks[idx].arrowAngle = Number.isFinite(n) ? (((Math.round(n) % 360) + 360) % 360) : null;
+      }
+      renderMultiMarksOverlay('ipInlineBoxesLayer', 'ipInlineHlArrow', 'inlineArrowHead', ipInlineMarks, 'ipInlineHlBox', null);
+      const badge = sourceEl?.closest('.hl-mark-item')?.querySelector('[data-angle-badge]');
+      if (badge) {
+        badge.textContent = typeof ipInlineMarks[idx].arrowAngle === 'number' ? `${ipInlineMarks[idx].arrowAngle}°` : 'Auto';
       }
     }
 
@@ -3304,14 +3346,35 @@
           marks.forEach((m) => {
             const cx = (m.x + m.w / 2) * 100;
             const cy = (m.y + m.h / 2) * 100;
-            const fromBelow = m.y < 0.24;
-            const tipY = fromBelow ? Math.min(96, (m.y + m.h) * 100 + 1) : Math.max(4, m.y * 100 - 1);
-            const tailY = fromBelow ? Math.min(98, tipY + 18) : Math.max(2, tipY - 18);
-            const tailX = cx < 50 ? Math.min(94, cx + 8) : Math.max(6, cx - 8);
+            let tipX = cx;
+            let tipY = cy;
+            let tailX = cx;
+            let tailY = cy;
+            if (typeof m.arrowAngle === 'number' && Number.isFinite(m.arrowAngle)) {
+              const deg = ((m.arrowAngle % 360) + 360) % 360;
+              const rad = (deg * Math.PI) / 180;
+              const dirX = Math.sin(rad);
+              const dirY = -Math.cos(rad);
+              const halfW = (m.w * 100) / 2;
+              const halfH = (m.h * 100) / 2;
+              const tx = Math.abs(dirX) > 1e-4 ? halfW / Math.abs(dirX) : Infinity;
+              const ty = Math.abs(dirY) > 1e-4 ? halfH / Math.abs(dirY) : Infinity;
+              const edgeDist = Math.min(tx, ty) + 1.5;
+              const arrowLen = 17;
+              tipX = Math.max(3, Math.min(97, cx - dirX * edgeDist));
+              tipY = Math.max(3, Math.min(97, cy - dirY * edgeDist));
+              tailX = Math.max(2, Math.min(98, tipX - dirX * arrowLen));
+              tailY = Math.max(2, Math.min(98, tipY - dirY * arrowLen));
+            } else {
+              const fromBelow = m.y < 0.24;
+              tipY = fromBelow ? Math.min(96, (m.y + m.h) * 100 + 1) : Math.max(4, m.y * 100 - 1);
+              tailY = fromBelow ? Math.min(98, tipY + 18) : Math.max(2, tipY - 18);
+              tailX = cx < 50 ? Math.min(94, cx + 8) : Math.max(6, cx - 8);
+            }
             linesSvg += `
-              <line x1="${tailX.toFixed(1)}" y1="${tailY.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${tipY.toFixed(1)}"
+              <line x1="${tailX.toFixed(1)}" y1="${tailY.toFixed(1)}" x2="${tipX.toFixed(1)}" y2="${tipY.toFixed(1)}"
                 stroke="#0b1f3a" stroke-width="3.2" stroke-linecap="round" />
-              <line x1="${tailX.toFixed(1)}" y1="${tailY.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${tipY.toFixed(1)}"
+              <line x1="${tailX.toFixed(1)}" y1="${tailY.toFixed(1)}" x2="${tipX.toFixed(1)}" y2="${tipY.toFixed(1)}"
                 stroke="#f59e0b" stroke-width="2" stroke-linecap="round" marker-end="url(#${markerId})" />
               <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2" fill="#f59e0b" stroke="#0b1f3a" stroke-width="0.8" />
             `;
@@ -3321,7 +3384,7 @@
       }
     }
 
-    function renderMarksListUI(listId, countId, marks, onUpdateFnName, onRemoveFnName) {
+    function renderMarksListUI(listId, countId, marks, onUpdateFnName, onRemoveFnName, onAngleFnName) {
       const countEl = document.getElementById(countId);
       if (countEl) countEl.textContent = String(marks.length);
       const wrap = document.getElementById(listId);
@@ -3334,11 +3397,25 @@
       marks.forEach((m, idx) => {
         const row = document.createElement('div');
         row.className = 'hl-mark-item';
+        row.style.flexWrap = 'wrap';
         const safeLabel = (m.label || '').replace(/"/g, '&quot;');
+        const hasAngle = typeof m.arrowAngle === 'number' && Number.isFinite(m.arrowAngle);
+        const curDeg = hasAngle ? (((Math.round(m.arrowAngle) % 360) + 360) % 360) : 180;
+        const angleBadgeText = hasAngle ? `${curDeg}°` : 'Auto';
         row.innerHTML = `
-          <strong style="color:var(--amber);font-size:12px;min-width:26px">#${idx + 1}</strong>
-          <input value="${safeLabel}" placeholder="Optional part label..." oninput="${onUpdateFnName}(${idx}, this.value)" />
-          <button type="button" class="btn btn-red" style="padding:5px 10px;font-size:12px" onclick="${onRemoveFnName}(${idx})">✕ Remove</button>
+          <div style="display:flex;align-items:center;gap:8px;width:100%">
+            <strong style="color:var(--amber);font-size:12px;min-width:26px">#${idx + 1}</strong>
+            <input value="${safeLabel}" placeholder="Optional part label..." oninput="${onUpdateFnName}(${idx}, this.value)" style="flex:1" />
+            <button type="button" class="btn btn-red" style="padding:5px 10px;font-size:12px" onclick="${onRemoveFnName}(${idx})">✕ Remove</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;width:100%;padding-left:34px;margin-top:6px">
+            <span class="muted" style="font-size:11px;white-space:nowrap">🧭 Arrow 360°:</span>
+            <input type="range" min="0" max="359" step="1" value="${curDeg}"
+              oninput="${onAngleFnName}(${idx}, Number(this.value), this)"
+              style="flex:1;margin:0;cursor:pointer;accent-color:#f59e0b" />
+            <span data-angle-badge style="min-width:42px;text-align:center;font-size:11px;font-weight:700;color:var(--amber)">${angleBadgeText}</span>
+            <button type="button" class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="${onAngleFnName}(${idx}, null, this)">Auto</button>
+          </div>
         `;
         wrap.appendChild(row);
       });
@@ -3346,12 +3423,27 @@
 
     function renderInlineMarksUI(draftState = null) {
       renderMultiMarksOverlay('ipInlineBoxesLayer', 'ipInlineHlArrow', 'inlineArrowHead', ipInlineMarks, 'ipInlineHlBox', draftState);
-      renderMarksListUI('ipInlineMarksList', 'ipInlineMarksCount', ipInlineMarks, 'updateInlineMarkLabel', 'removeInlineMark');
+      renderMarksListUI('ipInlineMarksList', 'ipInlineMarksCount', ipInlineMarks, 'updateInlineMarkLabel', 'removeInlineMark', 'updateInlineMarkAngle');
     }
 
     function renderModalHighlightBox(draftState = null) {
       renderMultiMarksOverlay('captionBoxesLayer', 'captionHighlightArrow', 'adminArrowHead', modalMarks, 'captionHighlightBox', draftState);
-      renderMarksListUI('captionMarksList', 'captionMarksCount', modalMarks, 'updateModalMarkLabel', 'removeModalMark');
+      renderMarksListUI('captionMarksList', 'captionMarksCount', modalMarks, 'updateModalMarkLabel', 'removeModalMark', 'updateModalMarkAngle');
+    }
+
+    function updateModalMarkAngle(idx, angleVal, sourceEl) {
+      if (!modalMarks[idx]) return;
+      if (angleVal === null || angleVal === undefined || angleVal === '') {
+        modalMarks[idx].arrowAngle = null;
+      } else {
+        const n = Number(angleVal);
+        modalMarks[idx].arrowAngle = Number.isFinite(n) ? (((Math.round(n) % 360) + 360) % 360) : null;
+      }
+      renderMultiMarksOverlay('captionBoxesLayer', 'captionHighlightArrow', 'adminArrowHead', modalMarks, 'captionHighlightBox', null);
+      const badge = sourceEl?.closest('.hl-mark-item')?.querySelector('[data-angle-badge]');
+      if (badge) {
+        badge.textContent = typeof modalMarks[idx].arrowAngle === 'number' ? `${modalMarks[idx].arrowAngle}°` : 'Auto';
+      }
     }
 
     function clearModalHighlight() {

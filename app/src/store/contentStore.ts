@@ -42,6 +42,7 @@ export interface ImageHighlightMark {
   w: number;
   h: number;
   label?: string;
+  arrowAngle?: number;
 }
 
 export interface ImageItem {

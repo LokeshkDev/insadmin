@@ -57,6 +57,7 @@ export interface IImageHighlightMark {
   w: number;
   h: number;
   label?: string;
+  arrowAngle?: number | null;
 }
 
 export interface IImage {

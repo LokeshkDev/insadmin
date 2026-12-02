@@ -17,6 +17,13 @@ function parseUnitClamp(v: unknown): number | null {
   return Number(n.toFixed(4));
 }
 
+function parseArrowAngle(v: unknown): number | null {
+  if (v === undefined || v === null || v === '' || v === 'null') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  return ((Math.round(n) % 360) + 360) % 360;
+}
+
 function parseHighlightMarksInput(raw: unknown): IImageHighlightMark[] | undefined {
   if (raw === undefined) {
     return undefined;
@@ -47,12 +54,14 @@ function parseHighlightMarksInput(raw: unknown): IImageHighlightMark[] | undefin
     if (x === null || y === null || w === null || h === null || w <= 0 || h <= 0) {
       continue;
     }
+    const arrowAngle = parseArrowAngle(obj.arrowAngle);
     normalized.push({
       x,
       y,
       w: Math.min(1 - x, w),
       h: Math.min(1 - y, h),
       label: typeof obj.label === 'string' ? obj.label.trim() : '',
+      ...(arrowAngle !== null ? { arrowAngle } : {}),
     });
   }
   return normalized;

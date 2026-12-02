@@ -251,6 +251,7 @@ interface SyncImageEntry {
     w: number;
     h: number;
     label?: string;
+    arrowAngle?: number;
   }>;
   updatedAt?: string;
 }

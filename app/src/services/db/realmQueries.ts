@@ -51,6 +51,17 @@ function normalizeMarksList(
       }
       const cx = Math.max(0, Math.min(1, x));
       const cy = Math.max(0, Math.min(1, y));
+      const rawAngle =
+        typeof obj.arrowAngle === 'number'
+          ? obj.arrowAngle
+          : Number(obj.arrowAngle);
+      const arrowAngle =
+        obj.arrowAngle !== undefined &&
+        obj.arrowAngle !== null &&
+        obj.arrowAngle !== '' &&
+        Number.isFinite(rawAngle)
+          ? ((Math.round(rawAngle) % 360) + 360) % 360
+          : undefined;
       result.push({
         x: cx,
         y: cy,
@@ -60,6 +71,7 @@ function normalizeMarksList(
           typeof obj.label === 'string' && obj.label.trim()
             ? obj.label.trim()
             : undefined,
+        ...(arrowAngle !== undefined ? {arrowAngle} : {}),
       });
     }
   }

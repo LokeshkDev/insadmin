@@ -30,6 +30,7 @@ import {
   InfoPoint,
   useContentStore,
 } from '../store/contentStore';
+import {computeHighlightArrowGeometry} from '../utils/arrowGeometry';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
 import {spacing} from '../theme/spacing';
@@ -462,54 +463,43 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
                           style={StyleSheet.absoluteFill}
                           pointerEvents="none">
                           {highlightMarks.map((mark, idx) => {
-                            const cx = (mark.x + mark.w / 2) * w;
-                            const cy = (mark.y + mark.h / 2) * h;
-                            const fromBelow = mark.y < 0.24;
-                            const tipY = fromBelow
-                              ? Math.min(h - 6, (mark.y + mark.h) * h + 2)
-                              : Math.max(6, mark.y * h - 2);
-                            const tailY = fromBelow
-                              ? Math.min(h - 4, tipY + 34)
-                              : Math.max(4, tipY - 34);
-                            const tailX =
-                              cx < w / 2
-                                ? Math.min(w - 10, cx + 16)
-                                : Math.max(10, cx - 16);
-                            const angle = Math.atan2(tipY - tailY, cx - tailX);
-                            const headLen = 11;
-                            const p1x = cx - headLen * Math.cos(angle - Math.PI / 6);
-                            const p1y = tipY - headLen * Math.sin(angle - Math.PI / 6);
-                            const p2x = cx - headLen * Math.cos(angle + Math.PI / 6);
-                            const p2y = tipY - headLen * Math.sin(angle + Math.PI / 6);
+                            const g = computeHighlightArrowGeometry(
+                              mark,
+                              idx,
+                              highlightMarks.length,
+                              w,
+                              h,
+                              {headLen: 11, arrowLength: 34},
+                            );
                             return (
                               <React.Fragment key={`admin_arrow_${idx}`}>
                                 <Line
-                                  x1={tailX}
-                                  y1={tailY}
-                                  x2={cx}
-                                  y2={tipY}
+                                  x1={g.tailX}
+                                  y1={g.tailY}
+                                  x2={g.tipX}
+                                  y2={g.tipY}
                                   stroke="#0B1F3A"
                                   strokeWidth={6}
                                   strokeLinecap="round"
                                 />
                                 <Line
-                                  x1={tailX}
-                                  y1={tailY}
-                                  x2={cx}
-                                  y2={tipY}
+                                  x1={g.tailX}
+                                  y1={g.tailY}
+                                  x2={g.tipX}
+                                  y2={g.tipY}
                                   stroke="#F59E0B"
                                   strokeWidth={3}
                                   strokeLinecap="round"
                                 />
                                 <Polygon
-                                  points={`${cx},${tipY} ${p1x},${p1y} ${p2x},${p2y}`}
+                                  points={`${g.tipX},${g.tipY} ${g.p1x},${g.p1y} ${g.p2x},${g.p2y}`}
                                   fill="#F59E0B"
                                   stroke="#0B1F3A"
                                   strokeWidth={1.5}
                                 />
                                 <Circle
-                                  cx={cx}
-                                  cy={cy}
+                                  cx={g.cx}
+                                  cy={g.cy}
                                   r={4}
                                   fill="#F59E0B"
                                   stroke="#0B1F3A"
@@ -528,31 +518,87 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
 
             {highlightMarks.length > 0 ? (
               <View style={styles.marksListBox}>
-                {highlightMarks.map((m, idx) => (
-                  <View key={`mark_row_${idx}`} style={styles.markRow}>
-                    <Text style={styles.markNum}>#{idx + 1}</Text>
-                    <TextInput
-                      value={m.label || ''}
-                      onChangeText={val =>
-                        setHighlightMarks(prev =>
-                          prev.map((item, i) =>
-                            i === idx ? {...item, label: val} : item,
-                          ),
-                        )
-                      }
-                      style={[styles.input, styles.markLabelInput]}
-                      placeholder={`Part label #${idx + 1} (optional)`}
-                      placeholderTextColor={colors.textMuted}
-                    />
-                    <TouchableOpacity
-                      style={[styles.smallBtn, styles.deleteBtn]}
-                      onPress={() =>
-                        setHighlightMarks(prev => prev.filter((_, i) => i !== idx))
-                      }>
-                      <Text style={styles.deleteBtnText}>Remove</Text>
-                    </TouchableOpacity>
-                  </View>
-                ))}
+                {highlightMarks.map((m, idx) => {
+                  const hasAngle =
+                    typeof m.arrowAngle === 'number' &&
+                    Number.isFinite(m.arrowAngle);
+                  const curDeg = hasAngle ? Math.round(m.arrowAngle as number) : 180;
+                  const stepRotate = (delta: number) => {
+                    const next = (((curDeg + delta) % 360) + 360) % 360;
+                    setHighlightMarks(prev =>
+                      prev.map((item, i) =>
+                        i === idx ? {...item, arrowAngle: next} : item,
+                      ),
+                    );
+                  };
+                  return (
+                    <View key={`mark_row_${idx}`} style={styles.markRowWrap}>
+                      <View style={styles.markRow}>
+                        <Text style={styles.markNum}>#{idx + 1}</Text>
+                        <TextInput
+                          value={m.label || ''}
+                          onChangeText={val =>
+                            setHighlightMarks(prev =>
+                              prev.map((item, i) =>
+                                i === idx ? {...item, label: val} : item,
+                              ),
+                            )
+                          }
+                          style={[styles.input, styles.markLabelInput]}
+                          placeholder={`Part label #${idx + 1} (optional)`}
+                          placeholderTextColor={colors.textMuted}
+                        />
+                        <TouchableOpacity
+                          style={[styles.smallBtn, styles.deleteBtn]}
+                          onPress={() =>
+                            setHighlightMarks(prev =>
+                              prev.filter((_, i) => i !== idx),
+                            )
+                          }>
+                          <Text style={styles.deleteBtnText}>Remove</Text>
+                        </TouchableOpacity>
+                      </View>
+                      <View style={styles.angleBar}>
+                        <Text style={styles.angleBadge}>
+                          {hasAngle ? `${curDeg}°` : 'Auto'}
+                        </Text>
+                        <TouchableOpacity
+                          style={styles.angleBtn}
+                          onPress={() => stepRotate(-45)}>
+                          <Text style={styles.angleBtnText}>↺ -45°</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.angleBtn}
+                          onPress={() => stepRotate(-15)}>
+                          <Text style={styles.angleBtnText}>-15°</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.angleBtn}
+                          onPress={() => stepRotate(15)}>
+                          <Text style={styles.angleBtnText}>+15°</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.angleBtn}
+                          onPress={() => stepRotate(45)}>
+                          <Text style={styles.angleBtnText}>↻ +45°</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.angleBtn}
+                          onPress={() =>
+                            setHighlightMarks(prev =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? {...item, arrowAngle: undefined}
+                                  : item,
+                              ),
+                            )
+                          }>
+                          <Text style={styles.angleBtnText}>Auto</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  );
+                })}
               </View>
             ) : null}
 
@@ -862,13 +908,45 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   marksListBox: {
-    gap: 6,
+    gap: 8,
     marginTop: 4,
+  },
+  markRowWrap: {
+    gap: 6,
+    paddingBottom: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
   },
   markRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  angleBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 32,
+    flexWrap: 'wrap',
+  },
+  angleBadge: {
+    color: colors.highlight,
+    fontSize: 11,
+    fontWeight: typography.fontWeightBold,
+    minWidth: 38,
+  },
+  angleBtn: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  angleBtnText: {
+    color: colors.text,
+    fontSize: 11,
+    fontWeight: typography.fontWeightSemibold,
   },
   markNum: {
     color: colors.highlight,

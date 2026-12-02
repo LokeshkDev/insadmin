@@ -108,6 +108,7 @@ const imageSchema = new Schema<IImage>(
           w: { type: Number, required: true },
           h: { type: Number, required: true },
           label: { type: String, default: '', trim: true },
+          arrowAngle: { type: Number, required: false, default: null },
         },
       ],
       default: [],

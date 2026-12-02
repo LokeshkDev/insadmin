@@ -168,6 +168,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   const [ipTitleInput, setIpTitleInput] = useState('');
   const [ipBodyInput, setIpBodyInput] = useState('');
   const [ipTtsInput, setIpTtsInput] = useState('');
+  const [ipOrigBodySnapshot, setIpOrigBodySnapshot] = useState('');
   const [ipOrderInput, setIpOrderInput] = useState('1');
   const [ipImages, setIpImages] = useState<ImageItem[]>([]);
   const [markerPhraseInput, setMarkerPhraseInput] = useState('');
@@ -366,6 +367,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     setIpTitleInput('');
     setIpBodyInput('');
     setIpTtsInput('');
+    setIpOrigBodySnapshot('');
     setIpOrderInput(String(count + 1));
     setIpImages([]);
     setMarkerPhraseInput('');
@@ -379,6 +381,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     setIpTitleInput(ip.title);
     setIpBodyInput(bodyHtmlToQuickMarkup(ip.bodyHtml, ip.body));
     setIpTtsInput(ip.ttsText);
+    setIpOrigBodySnapshot((ip.body || '').trim());
     setIpOrderInput(String(ip.displayOrder));
     const loadedImgs = getImages(ip._id);
     setIpImages(loadedImgs);
@@ -423,12 +426,19 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     }
     const plain = stripRichMarkupToPlainText(ipBodyInput.trim());
     const html = convertQuickMarkupToBodyHtml(ipBodyInput.trim());
+    const nextBody = plain || ipBodyInput.trim();
+    const syncedTts =
+      !ipTtsInput.trim() ||
+      (ipOrigBodySnapshot.length > 0 &&
+        ipTtsInput.trim() === ipOrigBodySnapshot)
+        ? nextBody
+        : ipTtsInput.trim();
     const saved = upsertInfoPoint({
       sectionId: ipTargetSectionId,
       title: ipTitleInput.trim(),
-      body: plain || ipBodyInput.trim(),
+      body: nextBody,
       bodyHtml: html,
-      ttsText: ipTtsInput.trim() || plain || ipBodyInput.trim(),
+      ttsText: syncedTts,
       displayOrder: parseInt(ipOrderInput, 10) || 1,
     });
     setEditingIpId(saved._id);
@@ -660,13 +670,20 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     }
     const plain = stripRichMarkupToPlainText(ipBodyInput.trim());
     const html = convertQuickMarkupToBodyHtml(ipBodyInput.trim());
+    const nextBody = plain || ipBodyInput.trim();
+    const syncedTts =
+      !ipTtsInput.trim() ||
+      (ipOrigBodySnapshot.length > 0 &&
+        ipTtsInput.trim() === ipOrigBodySnapshot)
+        ? nextBody
+        : ipTtsInput.trim();
     upsertInfoPoint({
       _id: editingIpId,
       sectionId: ipTargetSectionId,
       title: ipTitleInput.trim(),
-      body: plain || ipBodyInput.trim(),
+      body: nextBody,
       bodyHtml: html,
-      ttsText: ipTtsInput.trim() || plain || ipBodyInput.trim(),
+      ttsText: syncedTts,
       displayOrder: parseInt(ipOrderInput, 10) || 1,
     });
     bumpContentRevision();

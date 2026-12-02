@@ -1,5 +1,6 @@
 import React from 'react';
-import {Animated, StyleSheet, Text, TouchableOpacity} from 'react-native';
+import {Animated, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
+import {useTtsStore} from '../../store/ttsStore';
 import {
   useReduceMotion,
   useRiseIn,
@@ -20,12 +21,15 @@ export interface TTSControlsProps {
 }
 
 const TTSControls: React.FC<TTSControlsProps> = ({
+  onPlay,
+  onPause,
   onPrev,
   onNext,
   onHome,
   canPrev,
   canNext,
 }) => {
+  const ttsStatus = useTtsStore(state => state.status);
   const reduceMotion = useReduceMotion();
   const barEnterStyle = useRiseIn({
     delay: 140,
@@ -33,6 +37,10 @@ const TTSControls: React.FC<TTSControlsProps> = ({
     distance: 18,
     reduceMotion,
   });
+
+  const isReadingOrPaused =
+    ttsStatus === 'playing' || ttsStatus === 'paused';
+  const isPaused = ttsStatus === 'paused';
 
   return (
     <Animated.View style={[styles.container, barEnterStyle]}>
@@ -43,21 +51,40 @@ const TTSControls: React.FC<TTSControlsProps> = ({
         hitSlop={{top: 6, bottom: 6, left: 6, right: 6}}
         style={[styles.navBtn, !canPrev && styles.navBtnDisabled]}
         accessibilityRole="button"
-        accessibilityLabel="Previous topic">
+        accessibilityLabel="Previous section">
         <Text style={[styles.navBtnText, !canPrev && styles.navBtnTextDisabled]}>
           ← Prev
         </Text>
       </TouchableOpacity>
 
-      <TouchableOpacity
-        onPress={onHome}
-        activeOpacity={0.76}
-        hitSlop={{top: 6, bottom: 6, left: 6, right: 6}}
-        style={styles.homeBtn}
-        accessibilityRole="button"
-        accessibilityLabel="Return to home screen">
-        <Text style={styles.homeBtnText}>⌂ Home</Text>
-      </TouchableOpacity>
+      <View style={styles.centerCluster}>
+        <TouchableOpacity
+          onPress={onHome}
+          activeOpacity={0.76}
+          hitSlop={{top: 6, bottom: 6, left: 6, right: 6}}
+          style={styles.homeBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Return to home screen">
+          <Text style={styles.homeBtnText}>⌂ Home</Text>
+        </TouchableOpacity>
+
+        {isReadingOrPaused ? (
+          <TouchableOpacity
+            onPress={() => (isPaused ? onPlay?.() : onPause?.())}
+            activeOpacity={0.8}
+            hitSlop={{top: 6, bottom: 6, left: 6, right: 6}}
+            style={[
+              styles.roundTtsBtn,
+              isPaused ? styles.roundTtsBtnResume : styles.roundTtsBtnPause,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={
+              isPaused ? 'Resume screen reader' : 'Pause screen reader'
+            }>
+            <Text style={styles.roundTtsBtnIcon}>{isPaused ? '▶' : '⏸'}</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
 
       <TouchableOpacity
         onPress={onNext}
@@ -70,7 +97,7 @@ const TTSControls: React.FC<TTSControlsProps> = ({
           !canNext && styles.navBtnDisabled,
         ]}
         accessibilityRole="button"
-        accessibilityLabel="Next topic">
+        accessibilityLabel="Next section">
         <Text
           style={[
             styles.navBtnText,
@@ -111,6 +138,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#0B3D91',
     borderColor: '#0B3D91',
   },
+  centerCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+  },
   homeBtn: {
     height: 38,
     minWidth: 96,
@@ -121,6 +154,28 @@ const styles = StyleSheet.create({
     backgroundColor: '#0B1F3A',
     borderWidth: 1,
     borderColor: '#0B1F3A',
+  },
+  roundTtsBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+  },
+  roundTtsBtnPause: {
+    backgroundColor: '#D97706',
+    borderColor: '#F59E0B',
+  },
+  roundTtsBtnResume: {
+    backgroundColor: '#0B3D91',
+    borderColor: '#2563EB',
+  },
+  roundTtsBtnIcon: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: typography.fontWeightBold,
+    lineHeight: 18,
   },
   homeBtnText: {
     color: '#FFFFFF',

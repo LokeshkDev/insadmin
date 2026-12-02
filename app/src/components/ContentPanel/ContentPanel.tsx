@@ -516,6 +516,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
             accessibilityLabel={`Read from: ${seg.text}`}
             style={[
               styles.cardBody,
+              styles.sentenceTextBlock,
               isHeading && styles.blockHeadingText,
               alignStyle,
               isHighlighted && styles.sentenceHighlightedText,
@@ -924,6 +925,9 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontSans,
     fontSize: typography.bodyMD,
     lineHeight: 25,
+  },
+  sentenceTextBlock: {
+    width: '100%',
   },
   blockParagraphWrap: {
     marginBottom: 6,

@@ -24,6 +24,7 @@ import {
 } from '../../theme/motion';
 import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
+import {computeHighlightArrowGeometry} from '../../utils/arrowGeometry';
 
 export interface ImageHighlightMark {
   x: number;
@@ -31,6 +32,7 @@ export interface ImageHighlightMark {
   w: number;
   h: number;
   label?: string;
+  arrowAngle?: number;
 }
 
 export interface ImageViewerItem {
@@ -716,48 +718,16 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
                       {(() => {
                         const rw = Math.max(1, renderedRect.w);
                         const rh = Math.max(1, renderedRect.h);
-                        const geometries = activeMarks.map((mark, idx) => {
-                          const cx = (mark.x + mark.w / 2) * rw;
-                          const cy = (mark.y + mark.h / 2) * rh;
-                          const fromBelow = mark.y < 0.24;
-                          const tipY = fromBelow
-                            ? Math.min(rh - 8, (mark.y + mark.h) * rh + 3)
-                            : Math.max(8, mark.y * rh - 3);
-                          const tailY = fromBelow
-                            ? Math.min(rh - 10, tipY + 46)
-                            : Math.max(10, tipY - 46);
-                          const tailX =
-                            cx < rw / 2
-                              ? Math.min(rw - 16, cx + 22)
-                              : Math.max(16, cx - 22);
-                          const angle = Math.atan2(tipY - tailY, cx - tailX);
-                          const headLen = 14;
-                          const p1x = cx - headLen * Math.cos(angle - Math.PI / 6);
-                          const p1y = tipY - headLen * Math.sin(angle - Math.PI / 6);
-                          const p2x = cx - headLen * Math.cos(angle + Math.PI / 6);
-                          const p2y = tipY - headLen * Math.sin(angle + Math.PI / 6);
-                          const badgeText = mark.label
-                            ? activeMarks.length > 1
-                              ? `${idx + 1}. ${mark.label}`
-                              : mark.label
-                            : activeMarks.length > 1
-                              ? `#${idx + 1}`
-                              : '';
-                          return {
+                        const geometries = activeMarks.map((mark, idx) =>
+                          computeHighlightArrowGeometry(
+                            mark,
                             idx,
-                            cx,
-                            cy,
-                            fromBelow,
-                            tipY,
-                            tailY,
-                            tailX,
-                            p1x,
-                            p1y,
-                            p2x,
-                            p2y,
-                            badgeText,
-                          };
-                        });
+                            activeMarks.length,
+                            rw,
+                            rh,
+                            {headLen: 14, arrowLength: 46},
+                          ),
+                        );
 
                         return (
                           <Animated.View
@@ -781,7 +751,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
                                   <Line
                                     x1={g.tailX}
                                     y1={g.tailY}
-                                    x2={g.cx}
+                                    x2={g.tipX}
                                     y2={g.tipY}
                                     stroke="#0B1F3A"
                                     strokeWidth={7}
@@ -790,14 +760,14 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
                                   <Line
                                     x1={g.tailX}
                                     y1={g.tailY}
-                                    x2={g.cx}
+                                    x2={g.tipX}
                                     y2={g.tipY}
                                     stroke="#F59E0B"
                                     strokeWidth={3.5}
                                     strokeLinecap="round"
                                   />
                                   <Polygon
-                                    points={`${g.cx},${g.tipY} ${g.p1x},${g.p1y} ${g.p2x},${g.p2y}`}
+                                    points={`${g.tipX},${g.tipY} ${g.p1x},${g.p1y} ${g.p2x},${g.p2y}`}
                                     fill="#F59E0B"
                                     stroke="#0B1F3A"
                                     strokeWidth={2}
@@ -820,13 +790,8 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
                                   style={[
                                     styles.highlightBadge,
                                     {
-                                      left: Math.max(
-                                        8,
-                                        Math.min(rw - 180, g.tailX - 60),
-                                      ),
-                                      top: g.fromBelow
-                                        ? Math.min(rh - 28, g.tailY + 6)
-                                        : Math.max(4, g.tailY - 28),
+                                      left: g.badgeLeft,
+                                      top: g.badgeTop,
                                     },
                                   ]}>
                                   <Text style={styles.highlightBadgeText}>

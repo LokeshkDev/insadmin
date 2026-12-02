@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import Svg, {Circle, Line, Polygon} from 'react-native-svg';
 import {ImageItem} from '../../store/contentStore';
+import {computeHighlightArrowGeometry} from '../../utils/arrowGeometry';
 import {
   DRAMATIC_OUT,
   PingBeacon,
@@ -315,7 +316,10 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
   const marksSignature = useMemo(
     () =>
       marks
-        .map(m => `${m.x.toFixed(3)}:${m.y.toFixed(3)}:${m.w.toFixed(3)}:${m.h.toFixed(3)}:${m.label || ''}`)
+        .map(
+          m =>
+            `${m.x.toFixed(3)}:${m.y.toFixed(3)}:${m.w.toFixed(3)}:${m.h.toFixed(3)}:${m.label || ''}:${typeof m.arrowAngle === 'number' ? m.arrowAngle : 'auto'}`,
+        )
         .join('|'),
     [marks],
   );
@@ -492,102 +496,11 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
     }
     const rw = renderedRect.w;
     const rh = renderedRect.h;
-
-    return marks.map((mark, idx) => {
-      const boxLeft = mark.x * rw;
-      const boxRight = (mark.x + mark.w) * rw;
-      const boxTop = mark.y * rh;
-      const boxBottom = (mark.y + mark.h) * rh;
-      const cx = (mark.x + mark.w / 2) * rw;
-      const cy = (mark.y + mark.h / 2) * rh;
-
-      const spaceAbove = boxTop;
-      const spaceBelow = rh - boxBottom;
-      const spaceLeft = boxLeft;
-      const spaceRight = rw - boxRight;
-
-      let tipX = cx;
-      let tipY = cy;
-      let tailX = cx;
-      let tailY = cy;
-      let fromBelow = false;
-      let horizontalMode = false;
-
-      if (spaceAbove >= 42 || spaceBelow >= 42) {
-        fromBelow = spaceAbove < 52 && spaceBelow >= spaceAbove;
-        tipX = cx;
-        tipY = fromBelow
-          ? Math.min(rh - 8, boxBottom + 3)
-          : Math.max(8, boxTop - 3);
-        tailY = fromBelow
-          ? Math.min(rh - 12, tipY + Math.min(50, Math.max(26, spaceBelow - 10)))
-          : Math.max(12, tipY - Math.min(50, Math.max(26, spaceAbove - 10)));
-        tailX =
-          cx < rw / 2
-            ? Math.min(rw - 18, cx + 22)
-            : Math.max(18, cx - 22);
-      } else {
-        // Fallback when mark fills most vertical space: point horizontally from wider side
-        horizontalMode = true;
-        const fromLeft = spaceLeft >= spaceRight;
-        tipY = cy;
-        tipX = fromLeft
-          ? Math.max(8, boxLeft - 2)
-          : Math.min(rw - 8, boxRight + 2);
-        tailX = fromLeft
-          ? Math.max(12, tipX - 38)
-          : Math.min(rw - 12, tipX + 38);
-        tailY = cy < rh / 2 ? Math.min(rh - 18, cy + 16) : Math.max(18, cy - 16);
-      }
-
-      const dx = tipX - tailX;
-      const dy = tipY - tailY;
-      const vecLen = Math.max(1, Math.hypot(dx, dy));
-      const ux = dx / vecLen;
-      const uy = dy / vecLen;
-
-      const angle = Math.atan2(dy, dx);
-      const headLen = 15;
-      const p1x = tipX - headLen * Math.cos(angle - Math.PI / 6);
-      const p1y = tipY - headLen * Math.sin(angle - Math.PI / 6);
-      const p2x = tipX - headLen * Math.cos(angle + Math.PI / 6);
-      const p2y = tipY - headLen * Math.sin(angle + Math.PI / 6);
-
-      const badgeText = mark.label
-        ? marks.length > 1
-          ? `${idx + 1}. ${mark.label}`
-          : mark.label
-        : marks.length > 1
-          ? `#${idx + 1}`
-          : '';
-
-      const badgeWidthEst = Math.min(180, Math.max(84, badgeText.length * 7.2 + 20));
-      const badgeLeft = horizontalMode
-        ? Math.max(6, Math.min(Math.max(6, rw - badgeWidthEst - 6), Math.min(tailX, rw - badgeWidthEst) - 10))
-        : Math.max(6, Math.min(Math.max(6, rw - badgeWidthEst - 6), tailX - badgeWidthEst / 2));
-      const badgeTop = fromBelow
-        ? Math.min(Math.max(6, rh - 26), tailY + 4)
-        : Math.max(4, Math.min(Math.max(4, rh - 26), tailY - 26));
-
-      return {
-        idx,
-        cx,
-        cy,
-        ux,
-        uy,
-        tipX,
-        tipY,
-        tailX,
-        tailY,
-        p1x,
-        p1y,
-        p2x,
-        p2y,
-        badgeText,
-        badgeLeft,
-        badgeTop,
-      };
-    });
+    return marks.map((mark, idx) =>
+      computeHighlightArrowGeometry(mark, idx, marks.length, rw, rh, {
+        headLen: 15,
+      }),
+    );
   }, [marks, renderedRect.h, renderedRect.w]);
 
   return (

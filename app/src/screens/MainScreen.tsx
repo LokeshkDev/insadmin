@@ -277,6 +277,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   );
 
   const handleSectionChange = (sectionId: string) => {
+    ttsService.stop();
     autoMediaOpenRef.current = false;
     autoMediaStickyRef.current = false;
     autoMediaPointIdRef.current = null;
@@ -558,10 +559,19 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     setSelectedInfoPoint(infoPoint._id);
     setCurrentInfoPointId(infoPoint._id);
 
-    const script =
-      infoPoint.ttsText?.trim() ||
+    const renderedPlain =
       stripRichMarkupToPlainText(infoPoint.bodyHtml || infoPoint.body) ||
       infoPoint.body;
+    const rawTts = (infoPoint.ttsText || '').trim();
+    let script = rawTts || renderedPlain;
+    if (isExplicitParagraphTap && startSentenceText && rawTts) {
+      const canTarget = canonicalizeText(startSentenceText);
+      const canScript = canonicalizeText(rawTts);
+      if (canTarget.length >= 2 && !canScript.includes(canTarget)) {
+        // Fallback when rich body was updated with new paragraphs/bullets while ttsText stayed stale
+        script = renderedPlain;
+      }
+    }
     const chunkIdx = isExplicitParagraphTap
       ? ttsService.getSentenceChunkIndex(
           script,
@@ -680,8 +690,17 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     sectionPoints.findIndex(ip => ip._id === selectedInfoPointId),
   );
   const activePoint = sectionPoints[activePointIndex] || infoPoints[0] || null;
-  const canPrev = activePointIndex > 0;
-  const canNext = activePointIndex < sectionPoints.length - 1;
+  const activeSectionIndex = Math.max(
+    0,
+    sections.findIndex(s => s._id === selectedSectionId),
+  );
+  const useSectionNav = sections.length > 1;
+  const canPrev = useSectionNav
+    ? activeSectionIndex > 0
+    : activePointIndex > 0;
+  const canNext = useSectionNav
+    ? activeSectionIndex < sections.length - 1
+    : activePointIndex < sectionPoints.length - 1;
   const currentLocation = locations.find(l => l._id === selectedLocationId);
 
   const sectionCover =
@@ -776,6 +795,13 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     if (!canPrev) {
       return;
     }
+    if (useSectionNav) {
+      const prevSec = sections[activeSectionIndex - 1];
+      if (prevSec) {
+        handleSectionChange(prevSec._id);
+      }
+      return;
+    }
     const prevPoint = sectionPoints[activePointIndex - 1];
     if (prevPoint) {
       handleTTSPlayForPoint(prevPoint);
@@ -784,6 +810,13 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
 
   const handleNextPoint = () => {
     if (!canNext) {
+      return;
+    }
+    if (useSectionNav) {
+      const nextSec = sections[activeSectionIndex + 1];
+      if (nextSec) {
+        handleSectionChange(nextSec._id);
+      }
       return;
     }
     const nextPoint = sectionPoints[activePointIndex + 1];
