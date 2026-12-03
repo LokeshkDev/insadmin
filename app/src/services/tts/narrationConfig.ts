@@ -33,15 +33,25 @@ export interface IndianMaleVoiceOption {
   label: string;
   shortLabel: string;
   badge: string;
+  nativePitch: number;
 }
 
 export const FREE_INDIAN_MALE_VOICES: readonly IndianMaleVoiceOption[] = [
+  {
+    id: 'en-IN-DilipYoung',
+    prefKey: 'neural:en-IN-DilipYoung',
+    label: '🇮🇳 Dilip Young (Indian Male · Younger, en-IN Free)',
+    shortLabel: 'Dilip Young (en-IN)',
+    badge: 'Younger · +12Hz · Free Offline',
+    nativePitch: 1.12,
+  },
   {
     id: 'en-IN-PrabhatYoung',
     prefKey: 'neural:en-IN-PrabhatYoung',
     label: '🇮🇳 Prabhat Young (Indian Male · Energetic, en-IN)',
     shortLabel: 'Prabhat Young (en-IN)',
     badge: 'Young · +7Hz · Free Offline',
+    nativePitch: 1.07,
   },
   {
     id: 'en-IN-PrabhatWarm',
@@ -49,6 +59,7 @@ export const FREE_INDIAN_MALE_VOICES: readonly IndianMaleVoiceOption[] = [
     label: '🇮🇳 Prabhat Warm (Indian Guide · Natural, en-IN)',
     shortLabel: 'Prabhat Warm (en-IN)',
     badge: 'Warm · +4Hz · Free Offline',
+    nativePitch: 1.04,
   },
   {
     id: 'en-IN-PrabhatNeural',
@@ -56,18 +67,29 @@ export const FREE_INDIAN_MALE_VOICES: readonly IndianMaleVoiceOption[] = [
     label: '🇮🇳 Prabhat Classic (Indian Male · Standard, en-IN)',
     shortLabel: 'Prabhat Classic (en-IN)',
     badge: 'Bundled · Standard',
+    nativePitch: 1.0,
   },
 ];
 
-export function resolveSelectedIndianVoiceId(voicePreference?: string): string {
+export function resolveSelectedIndianVoiceProfile(
+  voicePreference?: string,
+): IndianMaleVoiceOption {
   const pref = (voicePreference || 'indian_male').trim();
   if (pref.startsWith('neural:')) {
     const id = pref.slice('neural:'.length).trim();
-    if (FREE_INDIAN_MALE_VOICES.some(v => v.id === id)) {
-      return id;
+    const matched = FREE_INDIAN_MALE_VOICES.find(v => v.id === id);
+    if (matched) {
+      return matched;
     }
   }
-  return APPROVED_VOICE_PROFILE.voiceId;
+  return (
+    FREE_INDIAN_MALE_VOICES.find(v => v.id === APPROVED_VOICE_PROFILE.voiceId) ||
+    FREE_INDIAN_MALE_VOICES[FREE_INDIAN_MALE_VOICES.length - 1]
+  );
+}
+
+export function resolveSelectedIndianVoiceId(voicePreference?: string): string {
+  return resolveSelectedIndianVoiceProfile(voicePreference).id;
 }
 
 export const HOMEPAGE_WELCOME_SCRIPT = 'Welcome to TUPOLEV 142M WALKTHROUGH MUSEUM.';

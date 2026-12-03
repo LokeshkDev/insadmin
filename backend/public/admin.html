@@ -2317,29 +2317,88 @@
     }
 
     function highlightPhrasesInPreviewElement(containerEl, phrasedImages) {
+      const normalizeWithMap = (str) => {
+        let norm = '';
+        const map = [];
+        let pendingSpace = false;
+        for (let i = 0; i < str.length; i += 1) {
+          const ch = str[i];
+          if (/\s/.test(ch) || !/[a-z0-9]/i.test(ch)) {
+            if (norm.length > 0) pendingSpace = true;
+            continue;
+          }
+          if (pendingSpace) {
+            norm += ' ';
+            map.push(i);
+            pendingSpace = false;
+          }
+          norm += ch.toLowerCase();
+          map.push(i);
+        }
+        return { norm, map };
+      };
+
+      const wrapTextSlice = (tn, startOffset, endOffset, im) => {
+        const val = tn.nodeValue || '';
+        const frag = document.createDocumentFragment();
+        if (startOffset > 0) {
+          frag.appendChild(document.createTextNode(val.slice(0, startOffset)));
+        }
+        const mark = document.createElement('mark');
+        mark.className = 'word-mark';
+        mark.title = 'Click to edit image & marks';
+        mark.appendChild(document.createTextNode(val.slice(startOffset, endOffset)));
+        mark.onclick = () => openInlineMarkerForImage(im._id);
+        frag.appendChild(mark);
+        if (endOffset < val.length) {
+          frag.appendChild(document.createTextNode(val.slice(endOffset)));
+        }
+        tn.parentNode.replaceChild(frag, tn);
+        return mark;
+      };
+
       phrasedImages.forEach(im => {
         const phrase = (im.linkedPhrase || '').trim();
         if (phrase.length < 2) return;
-        const regex = new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+        const needle = normalizeWithMap(phrase).norm;
+        if (!needle) return;
+
         const walker = document.createTreeWalker(containerEl, NodeFilter.SHOW_TEXT, null);
-        const textNodes = [];
+        const nodes = [];
+        let fullText = '';
         let node = null;
+        let lastBlockEl = null;
         while ((node = walker.nextNode())) {
           if (node.parentElement && node.parentElement.closest('mark.word-mark')) continue;
-          textNodes.push(node);
+          const blockEl = node.parentElement ? node.parentElement.closest('p,li,h1,h2,h3,h4,div') : null;
+          if (lastBlockEl && blockEl && blockEl !== lastBlockEl && fullText.length > 0) {
+            fullText += ' ';
+          }
+          lastBlockEl = blockEl || lastBlockEl;
+          const start = fullText.length;
+          const val = node.nodeValue || '';
+          fullText += val;
+          nodes.push({ node, start, end: fullText.length });
         }
-        for (const tn of textNodes) {
-          const val = tn.nodeValue || '';
-          const m = regex.exec(val);
-          if (!m) continue;
-          const idx = m.index;
-          const matchLen = m[0].length;
-          const frag = document.createDocumentFragment();
-          if (idx > 0) frag.appendChild(document.createTextNode(val.slice(0, idx)));
-          const mark = document.createElement('mark');
-          mark.className = 'word-mark';
-          mark.title = 'Click to edit image & marks';
-          mark.appendChild(document.createTextNode(`${val.slice(idx, idx + matchLen)} 🖼`));
+
+        const hay = normalizeWithMap(fullText);
+        const at = hay.norm.indexOf(needle);
+        if (at < 0) return;
+
+        const matchStart = hay.map[at];
+        const matchEnd = hay.map[at + needle.length - 1] + 1;
+
+        let lastMark = null;
+        for (let i = nodes.length - 1; i >= 0; i -= 1) {
+          const entry = nodes[i];
+          const s = Math.max(entry.start, matchStart);
+          const e = Math.min(entry.end, matchEnd);
+          if (s >= e) continue;
+          const mark = wrapTextSlice(entry.node, s - entry.start, e - entry.start, im);
+          if (!lastMark) lastMark = mark;
+        }
+        if (lastMark) {
+          lastMark.appendChild(document.createTextNode(' 🖼'));
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
           delBtn.className = 'word-mark-del';
@@ -2349,14 +2408,7 @@
             ev.stopPropagation();
             removeHighlightTextFromImage(im._id);
           };
-          mark.appendChild(delBtn);
-          mark.onclick = () => openInlineMarkerForImage(im._id);
-          frag.appendChild(mark);
-          if (idx + matchLen < val.length) {
-            frag.appendChild(document.createTextNode(val.slice(idx + matchLen)));
-          }
-          tn.parentNode.replaceChild(frag, tn);
-          break;
+          lastMark.appendChild(delBtn);
         }
       });
     }

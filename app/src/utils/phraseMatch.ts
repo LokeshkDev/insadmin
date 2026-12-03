@@ -97,3 +97,128 @@ export function findPhraseRange(
 export function containsPhrase(haystack: string, phrase: string): boolean {
   return findPhraseRange(haystack, phrase) !== null;
 }
+
+export interface SegmentPhraseSlice {
+  segmentIdx: number;
+  start: number;
+  end: number;
+  startRatio: number;
+  endRatio: number;
+}
+
+export interface SegmentPhraseMatch {
+  slices: SegmentPhraseSlice[];
+  startSegmentIdx: number;
+  endSegmentIdx: number;
+  startRatioInFirst: number;
+  endRatioInLast: number;
+  globalStartRatio: number;
+}
+
+/**
+ * Matches `phrase` across a sequence of ordered segments (sentences or TTS chunks),
+ * handling single-word, partial-word, single-sentence, and multi-sentence highlights,
+ * and projects the matched range back onto each overlapping segment.
+ */
+export function findPhraseAcrossSegments(
+  segments: string[],
+  phrase: string,
+): SegmentPhraseMatch | null {
+  const cleanPhrase = (phrase || '')
+    .replace(/\[pause:\s*[^\]]+\]/gi, ' ')
+    .trim();
+  if (!cleanPhrase || segments.length === 0) {
+    return null;
+  }
+
+  const segMeta: Array<{
+    idx: number;
+    text: string;
+    start: number;
+    end: number;
+  }> = [];
+  const pieces: string[] = [];
+  let cursor = 0;
+  for (let i = 0; i < segments.length; i += 1) {
+    const raw = segments[i] || '';
+    if (i > 0) {
+      pieces.push(' ');
+      cursor += 1;
+    }
+    const start = cursor;
+    pieces.push(raw);
+    cursor += raw.length;
+    segMeta.push({idx: i, text: raw, start, end: cursor});
+  }
+
+  const joined = pieces.join('');
+  if (!joined.trim()) {
+    return null;
+  }
+
+  const hay = buildCanonical(joined);
+  const needle = buildCanonical(cleanPhrase);
+  if (!needle.norm) {
+    return null;
+  }
+
+  const at = hay.norm.indexOf(needle.norm);
+  if (at < 0) {
+    return null;
+  }
+
+  const matchStart = hay.map[at];
+  const lastNormIdx = at + needle.norm.length - 1;
+  const matchEnd = hay.map[lastNormIdx] + 1;
+
+  const slices: SegmentPhraseSlice[] = [];
+  for (const seg of segMeta) {
+    if (!seg.text) {
+      continue;
+    }
+    const overlapStart = Math.max(seg.start, matchStart);
+    let overlapEnd = Math.min(seg.end, matchEnd);
+    if (overlapStart >= overlapEnd) {
+      continue;
+    }
+    // Extend over immediately trailing punctuation inside this segment only
+    // (never past a segment boundary, and never over letters of an incomplete word).
+    while (overlapEnd < seg.end && !isWordChar(joined[overlapEnd])) {
+      overlapEnd += 1;
+    }
+    let localStart = overlapStart - seg.start;
+    let localEnd = overlapEnd - seg.start;
+    while (localStart < localEnd && WHITESPACE_RE.test(seg.text[localStart])) {
+      localStart += 1;
+    }
+    while (localEnd > localStart && WHITESPACE_RE.test(seg.text[localEnd - 1])) {
+      localEnd -= 1;
+    }
+    if (localStart >= localEnd) {
+      continue;
+    }
+    const len = Math.max(1, seg.text.length);
+    slices.push({
+      segmentIdx: seg.idx,
+      start: localStart,
+      end: localEnd,
+      startRatio: localStart / len,
+      endRatio: localEnd / len,
+    });
+  }
+
+  if (slices.length === 0) {
+    return null;
+  }
+
+  const first = slices[0];
+  const last = slices[slices.length - 1];
+  return {
+    slices,
+    startSegmentIdx: first.segmentIdx,
+    endSegmentIdx: last.segmentIdx,
+    startRatioInFirst: first.startRatio,
+    endRatioInLast: last.endRatio,
+    globalStartRatio: matchStart / Math.max(1, joined.length),
+  };
+}

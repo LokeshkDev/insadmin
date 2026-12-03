@@ -26,7 +26,10 @@ import {
 } from '../../theme/motion';
 import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
-import {canonicalizeText, findPhraseRange} from '../../utils/phraseMatch';
+import {
+  canonicalizeText,
+  findPhraseAcrossSegments,
+} from '../../utils/phraseMatch';
 import {
   InlineStyleRun,
   RichBlock,
@@ -390,7 +393,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
   const renderRunsWithHighlights = (
     runs: InlineStyleRun[],
     fullSentence: string,
-    itemImages: ImageItem[],
+    precomputedRanges: Array<{start: number; end: number; image: ImageItem}>,
     baseStyle?: TextStyle,
   ) => {
     const runStyleFor = (r: InlineStyleRun): TextStyle => ({
@@ -432,29 +435,15 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
       return nodes;
     };
 
-    const phrased = itemImages
-      .map(im => ({image: im, raw: (im.linkedPhrase || '').trim()}))
-      .filter(entry => entry.raw.length >= 2);
-
-    if (phrased.length === 0) {
+    if (precomputedRanges.length === 0) {
       return <>{renderPlainRunsSlice(0, fullSentence.length, 'plain')}</>;
     }
 
-    const matches: Array<{start: number; end: number; image: ImageItem}> = [];
-    for (const entry of phrased) {
-      const range = findPhraseRange(fullSentence, entry.raw);
-      if (range) {
-        matches.push({start: range.start, end: range.end, image: entry.image});
-      }
-    }
-
-    if (matches.length === 0) {
-      return <>{renderPlainRunsSlice(0, fullSentence.length, 'plain')}</>;
-    }
-
-    matches.sort((a, b) => a.start - b.start);
-    const merged: typeof matches = [];
-    for (const m of matches) {
+    const sorted = [...precomputedRanges].sort(
+      (a, b) => a.start - b.start || b.end - a.end,
+    );
+    const merged: typeof sorted = [];
+    for (const m of sorted) {
       if (merged.length === 0 || m.start >= merged[merged.length - 1].end) {
         merged.push(m);
       }
@@ -511,6 +500,37 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
       parsed.flatSentences,
     );
 
+    const flatSegTexts = parsed.flatSentences.map(s => s.sentence.text);
+    const perSentenceRanges: Record<
+      number,
+      Array<{start: number; end: number; image: ImageItem}>
+    > = {};
+    for (const img of itemImages) {
+      const raw = (img.linkedPhrase || '').trim();
+      if (raw.length < 2) {
+        continue;
+      }
+      const matched = findPhraseAcrossSegments(flatSegTexts, raw);
+      if (!matched) {
+        continue;
+      }
+      for (const slice of matched.slices) {
+        const segIdx =
+          parsed.flatSentences[slice.segmentIdx]?.sentence.sentenceIndex;
+        if (segIdx === undefined) {
+          continue;
+        }
+        if (!perSentenceRanges[segIdx]) {
+          perSentenceRanges[segIdx] = [];
+        }
+        perSentenceRanges[segIdx].push({
+          start: slice.start,
+          end: slice.end,
+          image: img,
+        });
+      }
+    }
+
     const renderSentenceRow = (
       seg: RichSentenceSegment,
       block: RichBlock,
@@ -550,7 +570,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
             {renderRunsWithHighlights(
               seg.runs,
               seg.text,
-              itemImages,
+              perSentenceRanges[seg.sentenceIndex] ?? [],
               isHeading ? styles.blockHeadingText : undefined,
             )}
           </Text>

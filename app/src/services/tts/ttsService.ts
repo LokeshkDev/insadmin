@@ -9,10 +9,12 @@ import {splitSentences as splitPlainSentences} from '../../utils/sentenceSplitte
 import {
   APPROVED_VOICE_PROFILE,
   FREE_INDIAN_MALE_VOICES,
+  HOMEPAGE_WELCOME_SCRIPT,
   NARRATION_TIMING,
   OFFLINE_AUDIO_PATHS,
   resolvePunctuationPauseMs,
   resolveSelectedIndianVoiceId,
+  resolveSelectedIndianVoiceProfile,
 } from './narrationConfig';
 
 type TtsEventName =
@@ -354,9 +356,12 @@ async function loadVoiceIndexFromDisk(): Promise<void> {
   const activeVoiceId = getActiveNeuralVoiceId();
   const profileIndexPath = getVoiceIndexPathForId(activeVoiceId);
   const seedMap = seedVoiceIndex as Record<string, string>;
-  const nextIndex: Record<string, string> = {
-    ...seedMap,
-  };
+  const isClassicDefaultVoice =
+    activeVoiceId === APPROVED_VOICE_PROFILE.voiceId;
+  // Never overwrite custom youth presets (e.g. Dilip Young) with bundled Classic clips.
+  const nextIndex: Record<string, string> = isClassicDefaultVoice
+    ? {...seedMap}
+    : {};
   try {
     const exists = await RNFS.exists(profileIndexPath);
     if (exists) {
@@ -591,6 +596,8 @@ function scoreIndianMaleVoice(voice: TtsVoiceInfo): number {
 
 async function applyPreferredVoice(language?: string): Promise<string> {
   const pref = useSettingsStore.getState().voicePreference || 'indian_male';
+  const selectedProfile = resolveSelectedIndianVoiceProfile(pref);
+  const profilePitch = pref === 'system_default' ? 1.0 : selectedProfile.nativePitch;
   const targetLocale = resolveLocale(language);
 
   try {
@@ -633,16 +640,16 @@ async function applyPreferredVoice(language?: string): Promise<string> {
       const best = ranked[0];
       if (best && typeof ttsNative.setDefaultVoice === 'function') {
         await ttsNative.setDefaultVoice(best.id);
-        await ttsNative.setDefaultPitch(1.0);
       }
+      await ttsNative.setDefaultPitch(profilePitch);
 
       if (shouldUseNeuralIndianVoice(language) && Object.keys(mergedVoiceIndex).length > 0) {
-        activeVoiceLabel = getActiveVoiceDisplayLabel(getActiveNeuralVoiceId());
+        activeVoiceLabel = getActiveVoiceDisplayLabel(selectedProfile.id);
         return activeVoiceLabel;
       }
 
       if (best) {
-        activeVoiceLabel = `${best.name || best.id} (${best.language})`;
+        activeVoiceLabel = `${selectedProfile.shortLabel} · ${best.name || best.language}`;
         return activeVoiceLabel;
       }
     }
@@ -650,8 +657,13 @@ async function applyPreferredVoice(language?: string): Promise<string> {
     await ttsNative.setDefaultPitch(1.0);
     activeVoiceLabel = `System (${targetLocale})`;
   } catch {
+    await Promise.resolve(ttsNative.setDefaultPitch(profilePitch)).catch(
+      () => undefined,
+    );
     if (shouldUseNeuralIndianVoice(language) && Object.keys(mergedVoiceIndex).length > 0) {
-      activeVoiceLabel = getActiveVoiceDisplayLabel(getActiveNeuralVoiceId());
+      activeVoiceLabel = getActiveVoiceDisplayLabel(selectedProfile.id);
+    } else if (pref !== 'system_default') {
+      activeVoiceLabel = `${selectedProfile.shortLabel} (Device TTS)`;
     } else {
       activeVoiceLabel = `Default (${targetLocale})`;
     }
@@ -708,9 +720,11 @@ function playOfflineClipOrFallback(
     ) {
       return;
     }
-    const seedAlt = !clipSource.startsWith('asset://')
-      ? findSeedFallbackClip(chunkText)
-      : null;
+    const seedAlt =
+      !clipSource.startsWith('asset://') &&
+      getActiveNeuralVoiceId() === APPROVED_VOICE_PROFILE.voiceId
+        ? findSeedFallbackClip(chunkText)
+        : null;
     if (seedAlt && OfflineAudioPlayer) {
       OfflineAudioPlayer.playSource(seedAlt, speedRate).catch(() => {
         if (
@@ -1089,7 +1103,10 @@ export const ttsService = {
 
     try {
       await ttsNative.setDefaultRate(useTtsStore.getState().speechRate || 0.45);
-      await ttsNative.setDefaultPitch(1.04);
+      const initialProfile = resolveSelectedIndianVoiceProfile(
+        useSettingsStore.getState().voicePreference,
+      );
+      await ttsNative.setDefaultPitch(initialProfile.nativePitch);
       await applyPreferredVoice('en');
     } catch {
       // Continue gracefully if voice defaults cannot be queried
@@ -1445,6 +1462,10 @@ export const ttsService = {
     return activeVoiceLabel;
   },
 
+  getActiveChunkTexts(): string[] {
+    return chunkQueue.map(c => c.text);
+  },
+
   async getVoicesDetailed(): Promise<TtsVoiceInfo[]> {
     try {
       const voices = await ttsNative.voices();
@@ -1553,7 +1574,12 @@ export const ttsService = {
       // Ignore native TTS stop errors
     }
 
+    const customWelcome =
+      getActiveNeuralVoiceId() !== APPROVED_VOICE_PROFILE.voiceId
+        ? findVoiceClipForText(HOMEPAGE_WELCOME_SCRIPT)
+        : null;
     const candidates = [
+      customWelcome,
       OFFLINE_AUDIO_PATHS.welcomeSourceUri,
       findVoiceClipForText('Welcome to I N S RAJALI.'),
     ].filter((v): v is string => Boolean(v));

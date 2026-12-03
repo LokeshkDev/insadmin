@@ -1,6 +1,5 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
-  Image,
   LayoutAnimation,
   Platform,
   ScrollView,
@@ -12,12 +11,10 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import {getSectionImage} from '../../services/db/realmQueries';
 import {
   ImageItem,
   InfoPoint,
   Section,
-  useContentStore,
 } from '../../store/contentStore';
 import {
   AnimaxxingPressable,
@@ -30,7 +27,6 @@ import {
   RichBlock,
   parseRichBlocks,
 } from '../../utils/richTextParser';
-import {findPhraseRange} from '../../utils/phraseMatch';
 
 if (
   Platform.OS === 'android' &&
@@ -51,34 +47,16 @@ export interface AccordionSectionPanelProps {
   onImagePress?: (images: ImageItem[], index: number) => void;
 }
 
-function normalizeImageUri(localPath: string): string {
-  if (
-    localPath.startsWith('file://') ||
-    localPath.startsWith('content://') ||
-    localPath.startsWith('http://') ||
-    localPath.startsWith('https://') ||
-    localPath.startsWith('data:') ||
-    localPath.startsWith('blob:')
-  ) {
-    return localPath;
-  }
-  return `file://${localPath}`;
-}
-
 const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
   locationId,
   locationTitle,
   locationIntro,
   sections,
   infoPoints,
-  images,
   selectedSectionId,
   onSectionChange,
-  onImagePress,
 }) => {
   const reduceMotion = useReduceMotion();
-  const contentRevision = useContentStore(state => state.contentRevision);
-  const [failedCoverUri, setFailedCoverUri] = useState<string | null>(null);
   const tabsScrollRef = useRef<ScrollView | null>(null);
   const tabsViewportWidthRef = useRef(0);
   const tabsContentWidthRef = useRef(0);
@@ -128,20 +106,6 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
   const topDesc =
     (activeSec?.description || '').trim() || (locationIntro || '').trim();
   const stationLabel = (locationTitle || locationId).toUpperCase();
-
-  const coverSecId = activeSec?._id ?? selectedSectionId;
-  let activeSectionCoverUri: string | null = null;
-  if (coverSecId && contentRevision >= 0) {
-    try {
-      const cover = getSectionImage(coverSecId);
-      activeSectionCoverUri = cover?.localPath
-        ? normalizeImageUri(cover.localPath)
-        : null;
-    } catch {
-      activeSectionCoverUri = null;
-    }
-  }
-  const coverImage = activeSectionCoverUri;
 
   const allExpanded =
     displayedPoints.length > 0 &&
@@ -196,133 +160,8 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
     });
   };
 
-  const renderRunSlice = (
-    runs: InlineStyleRun[],
-    sliceStart: number,
-    sliceEnd: number,
-    baseStyle: TextStyle | undefined,
-    keyPrefix: string,
-  ): React.ReactNode[] => {
-    const nodes: React.ReactNode[] = [];
-    let cursor = 0;
-    runs.forEach((run, rIdx) => {
-      const rStart = cursor;
-      const rEnd = cursor + run.text.length;
-      cursor = rEnd;
-      if (rEnd <= sliceStart || rStart >= sliceEnd) {
-        return;
-      }
-      const piece = run.text.slice(
-        Math.max(0, sliceStart - rStart),
-        Math.min(run.text.length, sliceEnd - rStart),
-      );
-      if (!piece) {
-        return;
-      }
-      if (run.bold || run.italic || run.underline) {
-        nodes.push(
-          <Text
-            key={`${keyPrefix}_r${rIdx}`}
-            style={{
-              fontWeight: run.bold
-                ? typography.fontWeightBold
-                : baseStyle?.fontWeight,
-              fontStyle: run.italic ? 'italic' : undefined,
-              textDecorationLine: run.underline ? 'underline' : undefined,
-            }}>
-            {piece}
-          </Text>,
-        );
-      } else {
-        nodes.push(piece);
-      }
-    });
-    return nodes;
-  };
-
-  const renderHighlightedText = (
-    runs: InlineStyleRun[],
-    fullText: string,
-    itemImages: ImageItem[],
-    baseStyle: TextStyle | undefined,
-    keyPrefix: string,
-  ): React.ReactNode => {
-    const matches: Array<{start: number; end: number; image: ImageItem}> = [];
-    for (const im of itemImages) {
-      const raw = (im.linkedPhrase || '').trim();
-      if (raw.length < 2) {
-        continue;
-      }
-      const range = findPhraseRange(fullText, raw);
-      if (range) {
-        matches.push({start: range.start, end: range.end, image: im});
-      }
-    }
-    if (matches.length === 0) {
-      return <>{renderStyledRuns(runs, baseStyle)}</>;
-    }
-
-    matches.sort((a, b) => a.start - b.start);
-    const merged: typeof matches = [];
-    for (const m of matches) {
-      if (merged.length === 0 || m.start >= merged[merged.length - 1].end) {
-        merged.push(m);
-      }
-    }
-
-    const parts: React.ReactNode[] = [];
-    let cursor = 0;
-    merged.forEach((m, i) => {
-      if (m.start > cursor) {
-        parts.push(
-          ...renderRunSlice(
-            runs,
-            cursor,
-            m.start,
-            baseStyle,
-            `${keyPrefix}_pre${i}`,
-          ),
-        );
-      }
-      const snippet = fullText.slice(m.start, m.end);
-      parts.push(
-        <Text
-          key={`${keyPrefix}_hl_${i}`}
-          style={styles.linkedPhraseText}
-          accessibilityRole="link"
-          accessibilityLabel={`View image for ${snippet}`}
-          onPress={e => {
-            (e as unknown as {stopPropagation?: () => void})?.stopPropagation?.();
-            onImagePress?.([m.image], 0);
-          }}>
-          {renderRunSlice(
-            runs,
-            m.start,
-            m.end,
-            baseStyle,
-            `${keyPrefix}_hl${i}`,
-          )}
-        </Text>,
-      );
-      cursor = m.end;
-    });
-    if (cursor < fullText.length) {
-      parts.push(
-        ...renderRunSlice(
-          runs,
-          cursor,
-          fullText.length,
-          baseStyle,
-          `${keyPrefix}_tail`,
-        ),
-      );
-    }
-    return <>{parts}</>;
-  };
-
   const renderBlockText = (
     block: RichBlock,
-    itemImages: ImageItem[],
     baseStyle: TextStyle | undefined,
     keyPrefix: string,
   ): React.ReactNode => {
@@ -334,30 +173,17 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
         }
         nodes.push(
           <React.Fragment key={`${keyPrefix}_sent_${si}`}>
-            {renderHighlightedText(
-              seg.runs,
-              seg.text,
-              itemImages,
-              baseStyle,
-              `${keyPrefix}_s${si}`,
-            )}
+            {renderStyledRuns(seg.runs, baseStyle)}
           </React.Fragment>,
         );
       });
       return nodes;
     }
-    return renderHighlightedText(
-      block.runs,
-      block.plainText,
-      itemImages,
-      baseStyle,
-      keyPrefix,
-    );
+    return renderStyledRuns(block.runs, baseStyle);
   };
 
   const renderRichBody = (point: InfoPoint) => {
     const blocks: RichBlock[] = parseRichBlocks(point.bodyHtml, point.body);
-    const itemImages = images[point._id] ?? [];
     return blocks.map((block, bIdx) => {
       const isHeading = block.type === 'heading';
       const isList = block.type === 'bullet' || block.type === 'numbered';
@@ -376,7 +202,7 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
             </Text>
             <View style={styles.listContent}>
               <Text style={[styles.bodyText, alignStyle]}>
-                {renderBlockText(block, itemImages, undefined, `blk_${bIdx}`)}
+                {renderBlockText(block, undefined, `blk_${bIdx}`)}
               </Text>
             </View>
           </View>
@@ -395,7 +221,6 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
             ]}>
             {renderBlockText(
               block,
-              itemImages,
               isHeading ? styles.headingText : undefined,
               `blk_${bIdx}`,
             )}
@@ -408,14 +233,6 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
   return (
     <View style={styles.container}>
       <View style={styles.headerCard}>
-        {coverImage && failedCoverUri !== coverImage ? (
-          <Image
-            source={{uri: coverImage}}
-            onError={() => setFailedCoverUri(coverImage)}
-            style={styles.headerCoverImage}
-            resizeMode="cover"
-          />
-        ) : null}
         <View style={styles.headerTopRow}>
           <View style={styles.headerTextCol}>
             {activeSec ? (
@@ -519,7 +336,6 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
         ) : (
           displayedPoints.map((pt, idx) => {
             const isOpen = Boolean(expandedMap[pt._id]);
-            const itemImages = images[pt._id] ?? [];
             return (
               <View
                 key={pt._id}
@@ -563,32 +379,6 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
                 {isOpen ? (
                   <View style={styles.accordionBody}>
                     <View style={styles.richBodyWrap}>{renderRichBody(pt)}</View>
-                    {itemImages.length > 0 ? (
-                      <View style={styles.imagesRow}>
-                        {itemImages.map((img, imgIdx) => (
-                          <TouchableOpacity
-                            key={img._id}
-                            style={styles.imageCard}
-                            activeOpacity={0.85}
-                            onPress={() => onImagePress?.(itemImages, imgIdx)}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Open image${
-                              img.caption ? `: ${img.caption}` : ''
-                            }`}>
-                            <Image
-                              source={{uri: normalizeImageUri(img.localPath)}}
-                              style={styles.cardImage}
-                              resizeMode="contain"
-                            />
-                            {img.caption ? (
-                              <Text style={styles.imageCaption} numberOfLines={2}>
-                                {img.caption}
-                              </Text>
-                            ) : null}
-                          </TouchableOpacity>
-                        ))}
-                      </View>
-                    ) : null}
                   </View>
                 ) : null}
               </View>
@@ -618,13 +408,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: 12,
     marginBottom: spacing.sm,
-  },
-  headerCoverImage: {
-    width: '100%',
-    height: 160,
-    borderRadius: 4,
-    marginBottom: 10,
-    backgroundColor: '#0B1F3A',
   },
   headerTopRow: {
     flexDirection: 'row',
@@ -816,12 +599,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 26,
   },
-  linkedPhraseText: {
-    backgroundColor: 'rgba(245, 158, 11, 0.24)',
-    color: '#9A3412',
-    fontWeight: typography.fontWeightBold,
-    textDecorationLine: 'underline',
-  },
   headingText: {
     color: '#0B1F3A',
     fontFamily: typography.fontSerif,
@@ -846,35 +623,6 @@ const styles = StyleSheet.create({
   listContent: {
     flex: 1,
     minWidth: 0,
-  },
-  imagesRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.md,
-    marginTop: 4,
-  },
-  imageCard: {
-    width: 320,
-    maxWidth: '100%',
-    backgroundColor: '#0B1F3A',
-    borderRadius: 6,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(11, 31, 58, 0.25)',
-  },
-  cardImage: {
-    width: '100%',
-    height: 190,
-  },
-  imageCaption: {
-    backgroundColor: '#FFFFFF',
-    color: '#334155',
-    fontFamily: typography.fontSans,
-    fontSize: 12,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(11, 31, 58, 0.12)',
   },
   emptyBox: {
     backgroundColor: 'rgba(255, 255, 255, 0.85)',

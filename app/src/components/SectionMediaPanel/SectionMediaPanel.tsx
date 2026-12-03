@@ -94,6 +94,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
   const hasDisplayableImage = Boolean(
     current && currentUri && failedUri !== currentUri,
   );
+  const isStageReady = stage.w > 1 && stage.h > 1;
 
   const marks = useMemo(() => {
     if (!current) {
@@ -336,7 +337,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
     stage3Opacity.stopAnimation();
     stage3Scale.stopAnimation();
 
-    if (!hasDisplayableImage || reduceMotion) {
+    if (!hasDisplayableImage || reduceMotion || !isStageReady || marks.length === 0) {
       stage1Opacity.setValue(1);
       stage1Scale.setValue(1);
       stage2Opacity.setValue(1);
@@ -433,6 +434,8 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
     return () => anim.stop();
   }, [
     hasDisplayableImage,
+    isStageReady,
+    marks.length,
     reduceMotion,
     stage1Opacity,
     stage1Scale,
@@ -535,11 +538,15 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
           <Animated.View
             style={[
               styles.imageMount,
+              isStageReady
+                ? {
+                    left: renderedRect.left,
+                    top: renderedRect.top,
+                    width: renderedRect.w,
+                    height: renderedRect.h,
+                  }
+                : StyleSheet.absoluteFillObject,
               {
-                left: renderedRect.left,
-                top: renderedRect.top,
-                width: renderedRect.w,
-                height: renderedRect.h,
                 opacity: stage1Opacity,
                 transform: [
                   {translateX: zoomX},
@@ -550,7 +557,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
               },
             ]}>
             <Image
-              key={currentUri}
+              key={`${current._id}_${currentUri}`}
               source={{uri: currentUri}}
               onLoad={e => {
                 if (failedUri === currentUri) {

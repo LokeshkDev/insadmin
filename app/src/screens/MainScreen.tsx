@@ -22,7 +22,7 @@ import {
 } from '../store/contentStore';
 import {useTtsStore} from '../store/ttsStore';
 import {useReduceMotion, useRiseIn} from '../theme/motion';
-import {canonicalizeText} from '../utils/phraseMatch';
+import {canonicalizeText, findPhraseAcrossSegments} from '../utils/phraseMatch';
 import {stripRichMarkupToPlainText} from '../utils/richTextParser';
 
 type Props = StackScreenProps<VisitorStackParamList, 'Main'>;
@@ -79,6 +79,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   );
 
   const [isSyncing] = useState(false);
+  const [realmReady, setRealmReady] = useState(false);
   const [mediaOverride, setMediaOverride] = useState<{
     images: ImageItem[];
     index: number;
@@ -137,6 +138,9 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     const init = async () => {
       await openRealm();
       seedInitialData();
+      if (mounted) {
+        setRealmReady(true);
+      }
       await ttsService.init();
 
       if (!mounted) {
@@ -146,7 +150,9 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       setLocations(allLocs);
       const startLoc =
         initialLocationParam || assignedLocation || allLocs[0]?._id || 'cockpit';
-      setSelectedLocation(startLoc);
+      if (useContentStore.getState().selectedLocationId !== startLoc) {
+        setSelectedLocation(startLoc);
+      }
       loadContentForLocation(startLoc, language, initialSectionParam);
     };
 
@@ -217,6 +223,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
           if (!active) {
             return;
           }
+          setRealmReady(true);
           const currentLang = useSettingsStore.getState().language;
           const currentAssigned = useSettingsStore.getState().assignedLocation;
           const contentState = useContentStore.getState();
@@ -378,6 +385,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       progress: number,
       ttsPointId: string | null,
       isBetweenSentences = false,
+      sentenceIdx1Based = 0,
     ) => {
       const clearAutoOverride = () => {
         const wasAutoOpen = autoMediaOpenRef.current;
@@ -400,17 +408,6 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
         return;
       }
 
-      if (isBetweenSentences) {
-        if (
-          autoMediaOpenRef.current &&
-          (!autoMediaStickyRef.current ||
-            autoMediaPointIdRef.current !== activeTtsPointId)
-        ) {
-          clearAutoOverride();
-        }
-        return;
-      }
-
       const pointImages = imagesByInfoPoint[activeTtsPointId] ?? [];
       const phrasedImages = pointImages.filter(
         img => img.linkedPhrase && img.linkedPhrase.trim().length > 0,
@@ -420,12 +417,96 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
         return;
       }
 
+      const activeChunks = ttsService.getActiveChunkTexts();
+      const activeChunkIdx =
+        activeChunks.length > 0
+          ? sentenceIdx1Based > 0 && sentenceIdx1Based <= activeChunks.length
+            ? sentenceIdx1Based - 1
+            : activeChunks.findIndex(c => c === chunkText)
+          : -1;
+
       const pt = infoPoints.find(ip => ip._id === activeTtsPointId) || null;
       const activeEntries = phrasedImages
-        .map(img => ({
-          img,
-          match: getImageActiveMatch(img, chunkText, progress),
-        }))
+        .map(img => {
+          const isManual =
+            img.autoCloseOnEnd === false || img.linkedPhraseEndMode === 'manual';
+          if (activeChunkIdx >= 0 && activeChunks.length > 0) {
+            const multi = findPhraseAcrossSegments(
+              activeChunks,
+              img.linkedPhrase || '',
+            );
+            if (multi) {
+              const inRange =
+                activeChunkIdx >= multi.startSegmentIdx &&
+                activeChunkIdx <= multi.endSegmentIdx;
+              if (!inRange) {
+                return {
+                  img,
+                  match: {
+                    active: isManual && activeChunkIdx > multi.endSegmentIdx,
+                    startRatio: multi.globalStartRatio,
+                  },
+                };
+              }
+              const isSingle = multi.startSegmentIdx === multi.endSegmentIdx;
+              const startRatio = Math.max(0, multi.startRatioInFirst - 0.03);
+              const endRatio = Math.min(1, multi.endRatioInLast + 0.04);
+
+              if (isSingle) {
+                if (isBetweenSentences) {
+                  return {
+                    img,
+                    match: {active: isManual, startRatio: multi.globalStartRatio},
+                  };
+                }
+                const active = isManual
+                  ? progress >= startRatio
+                  : progress >= startRatio && progress <= endRatio;
+                return {
+                  img,
+                  match: {active, startRatio: multi.globalStartRatio},
+                };
+              }
+
+              // Multi-sentence highlighted text: stay visible smoothly between boundary
+              // chunks until the final chunk passes its endRatio.
+              if (activeChunkIdx === multi.startSegmentIdx) {
+                const active = isBetweenSentences
+                  ? true
+                  : progress >= startRatio;
+                return {
+                  img,
+                  match: {active, startRatio: multi.globalStartRatio},
+                };
+              }
+              if (activeChunkIdx < multi.endSegmentIdx) {
+                return {
+                  img,
+                  match: {active: true, startRatio: multi.globalStartRatio},
+                };
+              }
+              // Final chunk of multi-sentence highlight
+              if (isBetweenSentences) {
+                return {
+                  img,
+                  match: {active: isManual, startRatio: multi.globalStartRatio},
+                };
+              }
+              const active = isManual ? true : progress <= endRatio;
+              return {
+                img,
+                match: {active, startRatio: multi.globalStartRatio},
+              };
+            }
+          }
+          if (isBetweenSentences) {
+            return {img, match: {active: false, startRatio: -1}};
+          }
+          return {
+            img,
+            match: getImageActiveMatch(img, chunkText, progress),
+          };
+        })
         .filter(entry => entry.match.active);
 
       // When multiple highlighted phrases exist in the same sentence, switch smoothly to the
@@ -491,6 +572,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       s.chunkProgress,
       currentTtsInfoPointId,
       s.isBetweenSentences,
+      s.currentSentenceIndex,
     );
   }, [
     ttsStatus,
@@ -505,7 +587,8 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
         state.chunkProgress === prevState.chunkProgress &&
         state.currentChunkText === prevState.currentChunkText &&
         state.status === prevState.status &&
-        state.isBetweenSentences === prevState.isBetweenSentences
+        state.isBetweenSentences === prevState.isBetweenSentences &&
+        state.currentSentenceIndex === prevState.currentSentenceIndex
       ) {
         return;
       }
@@ -515,6 +598,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
         state.chunkProgress,
         state.currentInfoPointId,
         state.isBetweenSentences,
+        state.currentSentenceIndex,
       );
     });
     return () => unsub();
@@ -698,10 +782,14 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     : activePointIndex < sectionPoints.length - 1;
   const currentLocation = locations.find(l => l._id === selectedLocationId);
 
-  const sectionCover =
-    selectedSectionId && contentRevision >= 0
-      ? getSectionImage(selectedSectionId)
-      : null;
+  let sectionCover = null;
+  if (selectedSectionId && (realmReady || contentRevision >= 0)) {
+    try {
+      sectionCover = getSectionImage(selectedSectionId);
+    } catch {
+      sectionCover = null;
+    }
+  }
   const sectionCoverId = sectionCover?.sectionId || selectedSectionId || '';
   const sectionCoverPath = sectionCover?.localPath || '';
 

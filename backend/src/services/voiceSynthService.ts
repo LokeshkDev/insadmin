@@ -15,6 +15,14 @@ export interface VoiceProfileConfig {
 }
 
 export const VOICE_PROFILES: Record<string, VoiceProfileConfig> = {
+  'en-IN-DilipYoung': {
+    id: 'en-IN-DilipYoung',
+    baseVoice: INDIAN_MALE_VOICE,
+    displayName: 'Dilip Young (Indian Male · Younger, en-IN)',
+    language: 'en-IN',
+    pitch: '+12Hz',
+    rate: 1.06,
+  },
   'en-IN-PrabhatYoung': {
     id: 'en-IN-PrabhatYoung',
     baseVoice: INDIAN_MALE_VOICE,

@@ -141,6 +141,23 @@ const KioskInfoScreen: React.FC<Props> = () => {
     const nextId = resolveSelectedIndianVoiceId(pref);
     const cnt = await ttsService.getOfflineVoicePackCount(nextId);
     setOfflinePackCount(cnt);
+
+    // Automatically download free offline clips when switching to a neural profile
+    // that isn't cached yet on this device, so selecting it changes playback immediately.
+    if (pref.startsWith('neural:') && cnt === 0 && packDownloadPct === null) {
+      setPackDownloadPct(0);
+      const res = await ttsService.downloadIndianVoicePack(
+        nextId,
+        serverUrl,
+        pct => setPackDownloadPct(pct),
+      );
+      setPackDownloadPct(null);
+      if (res.success && res.clipCount > 0) {
+        setOfflinePackCount(res.clipCount);
+        const refreshed = await ttsService.applyVoiceSettings('en');
+        setActiveVoiceLabel(refreshed);
+      }
+    }
   };
 
   const handleDownloadSelectedEnInVoicePack = async () => {
