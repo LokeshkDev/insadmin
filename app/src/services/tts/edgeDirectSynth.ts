@@ -1,8 +1,8 @@
 /**
- * Pure-JS client for free Microsoft Edge Neural TTS (`hi-IN-MadhurNeural` for Himesh en-IN).
+ * Pure-JS client for free Microsoft Edge Neural TTS (`en-IN-NeerjaNeural`).
  *
  * Used by the tablet app whenever the configured backend server does not yet expose
- * the requested voice profile (`en-IN-HimeshNeural`), so free internet voices
+ * the requested voice profile (`en-IN-NeerjaNeural`), so free internet voices
  * work immediately over Wi-Fi/Metro without waiting for a server redeploy.
  */
 
@@ -288,9 +288,9 @@ export interface DirectEdgeSynthProfile {
 }
 
 const DIRECT_PROFILES: Record<string, DirectEdgeSynthProfile> = {
-  'en-IN-HimeshNeural': {
-    voiceName: 'hi-IN-MadhurNeural',
-    locale: 'hi-IN',
+  'en-IN-NeerjaNeural': {
+    voiceName: 'en-IN-NeerjaNeural',
+    locale: 'en-IN',
     pitch: '+0Hz',
     rate: '+0%',
   },
@@ -299,7 +299,7 @@ const DIRECT_PROFILES: Record<string, DirectEdgeSynthProfile> = {
 export function resolveDirectEdgeProfile(
   voiceId: string,
 ): DirectEdgeSynthProfile {
-  return DIRECT_PROFILES[voiceId] || DIRECT_PROFILES['en-IN-HimeshNeural'];
+  return DIRECT_PROFILES[voiceId] || DIRECT_PROFILES['en-IN-NeerjaNeural'];
 }
 
 /**

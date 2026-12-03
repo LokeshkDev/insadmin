@@ -2,7 +2,7 @@
  * Shared museum narration configuration for INS Rajali Aircraft Explorer.
  *
  * Uses free downloadable Indian-accent neural voice across the application:
- * - Himesh (Indian Male, en-IN Default)
+ * - Neerja (Indian Female, en-IN Default)
  * with configurable punctuation pause baselines.
  */
 export interface NarrationTimingConfig {
@@ -21,10 +21,10 @@ export const NARRATION_TIMING: NarrationTimingConfig = {
 };
 
 export const APPROVED_VOICE_PROFILE = {
-  voiceId: 'en-IN-HimeshNeural',
-  displayName: 'Himesh (Indian Male · Free, en-IN)',
-  provider: 'Free Edge Neural (Himesh en-IN · Offline Download)',
-  licenseNote: 'Free downloadable Indian Male (Himesh, en-IN) neural speech asset.',
+  voiceId: 'en-IN-NeerjaNeural',
+  displayName: 'Neerja (Indian Female · Free, en-IN)',
+  provider: 'Free Edge Neural (Neerja en-IN · Offline Download)',
+  licenseNote: 'Free downloadable Indian Female (Neerja, en-IN) neural speech asset.',
 } as const;
 
 export interface IndianMaleVoiceOption {
@@ -39,10 +39,10 @@ export interface IndianMaleVoiceOption {
 
 export const FREE_INDIAN_MALE_VOICES: readonly IndianMaleVoiceOption[] = [
   {
-    id: 'en-IN-HimeshNeural',
-    prefKey: 'neural:en-IN-HimeshNeural',
-    label: '🇮🇳 Himesh (Indian Male · en-IN Free Default)',
-    shortLabel: 'Himesh (en-IN)',
+    id: 'en-IN-NeerjaNeural',
+    prefKey: 'neural:en-IN-NeerjaNeural',
+    label: '🇮🇳 Neerja (Indian Female · en-IN Free Default)',
+    shortLabel: 'Neerja (en-IN)',
     badge: 'Default · Indian Accent · Free Offline',
     language: 'en-IN',
     nativePitch: 1.0,
@@ -52,7 +52,7 @@ export const FREE_INDIAN_MALE_VOICES: readonly IndianMaleVoiceOption[] = [
 export function resolveSelectedIndianVoiceProfile(
   voicePreference?: string,
 ): IndianMaleVoiceOption {
-  const pref = (voicePreference || 'neural:en-IN-HimeshNeural').trim();
+  const pref = (voicePreference || 'neural:en-IN-NeerjaNeural').trim();
   if (pref.startsWith('neural:')) {
     const id = pref.slice('neural:'.length).trim();
     const matched = FREE_INDIAN_MALE_VOICES.find(v => v.id === id);
@@ -67,7 +67,8 @@ export function resolveSelectedIndianVoiceId(voicePreference?: string): string {
   return resolveSelectedIndianVoiceProfile(voicePreference).id;
 }
 
-export const HOMEPAGE_WELCOME_SCRIPT = 'Welcome to TUPOLEV 142M WALKTHROUGH MUSEUM.';
+export const HOMEPAGE_WELCOME_SCRIPT =
+  'Namaste, Welcome to I N S 312, TUPOLEV 142M Walkthrough Museum.';
 
 /**
  * Relative asset paths inside android/app/src/main/assets/

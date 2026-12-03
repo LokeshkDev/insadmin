@@ -421,7 +421,7 @@ const KioskInfoScreen: React.FC<Props> = () => {
           </View>
 
           <Text style={styles.fieldLabel}>
-            Narrator Voice · Himesh (en-IN Free Default)
+            Narrator Voice · Neerja (en-IN Free Default)
           </Text>
           <Text style={styles.subText}>
             Active: {activeVoiceLabel}

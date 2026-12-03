@@ -2,8 +2,8 @@ import crypto from 'crypto';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { VoiceClip } from '../db/models/VoiceClip';
 
-export const INDIAN_MALE_BASE_VOICE = 'hi-IN-MadhurNeural';
-export const DEFAULT_VOICE_ID = 'en-IN-HimeshNeural';
+export const INDIAN_FEMALE_BASE_VOICE = 'en-IN-NeerjaNeural';
+export const DEFAULT_VOICE_ID = 'en-IN-NeerjaNeural';
 
 export interface VoiceProfileConfig {
   id: string;
@@ -16,10 +16,10 @@ export interface VoiceProfileConfig {
 }
 
 export const VOICE_PROFILES: Record<string, VoiceProfileConfig> = {
-  'en-IN-HimeshNeural': {
-    id: 'en-IN-HimeshNeural',
-    baseVoice: INDIAN_MALE_BASE_VOICE,
-    displayName: 'Himesh (Indian Male · Free, en-IN)',
+  'en-IN-NeerjaNeural': {
+    id: 'en-IN-NeerjaNeural',
+    baseVoice: INDIAN_FEMALE_BASE_VOICE,
+    displayName: 'Neerja (Indian Female · Free, en-IN)',
     language: 'en-IN',
     pitch: '+0Hz',
     rate: 1.0,
@@ -206,45 +206,12 @@ async function streamSingleSentence(
   return combined;
 }
 
-async function synthesizeWithNarakeetHimesh(
-  spokenText: string
-): Promise<Buffer | null> {
-  const apiKey = (process.env.NARAKEET_API_KEY || '').trim();
-  if (!apiKey) {
-    return null;
-  }
-  const resp = await fetch(
-    'https://api.narakeet.com/text-to-speech/mp3?voice=himesh&language=en-IN',
-    {
-      method: 'POST',
-      headers: {
-        'x-api-key': apiKey,
-        accept: 'application/octet-stream',
-        'content-type': 'text/plain; charset=utf-8',
-      },
-      body: spokenText,
-    }
-  );
-  if (!resp.ok) {
-    return null;
-  }
-  const arr = await resp.arrayBuffer();
-  const buf = Buffer.from(arr);
-  return buf.length > 0 ? buf : null;
-}
-
 export async function synthesizeSentenceMp3(
   sentenceText: string,
   voiceId?: string
 ): Promise<Buffer> {
   const profile = resolveVoiceProfile(voiceId);
   const clean = sentenceText.replace(/\s+/g, ' ').trim();
-  const narakeetBuf = await synthesizeWithNarakeetHimesh(
-    formatHumanExpressiveSpeech(clean)
-  ).catch(() => null);
-  if (narakeetBuf) {
-    return narakeetBuf;
-  }
 
   let lastErr: unknown;
   for (let attempt = 0; attempt < 2; attempt += 1) {

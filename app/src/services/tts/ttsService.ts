@@ -116,7 +116,7 @@ const OfflineAudioPlayer = NativeModules.OfflineAudioPlayer as
 
 const VOICE_CACHE_DIR = `${RNFS.DocumentDirectoryPath}/museum_voice`;
 const VOICE_PROFILE_MARKER_PATH = `${VOICE_CACHE_DIR}/voice_profile.txt`;
-const CURRENT_VOICE_MARKER = 'en-IN-Himesh-clean-v5';
+const CURRENT_VOICE_MARKER = 'en-IN-Neerja-clean-v6';
 const serverVoiceSupportCache = new Map<string, Set<string> | null>();
 
 async function serverSupportsVoice(
@@ -155,7 +155,7 @@ async function serverSupportsVoice(
 
 function getVoiceIndexPathForId(voiceId: string): string {
   const safe = voiceId.replace(/[^a-zA-Z0-9_-]/g, '');
-  return `${VOICE_CACHE_DIR}/voice_index_${safe || 'en-IN-HimeshNeural'}.json`;
+  return `${VOICE_CACHE_DIR}/voice_index_${safe || 'en-IN-NeerjaNeural'}.json`;
 }
 
 function getActiveNeuralVoiceId(): string {
@@ -167,7 +167,7 @@ function getActiveVoiceDisplayLabel(
   offlineClipCount = Object.keys(mergedVoiceIndex).length,
 ): string {
   const opt = FREE_INDIAN_MALE_VOICES.find(v => v.id === voiceId);
-  const base = opt ? opt.shortLabel : 'Himesh (en-IN)';
+  const base = opt ? opt.shortLabel : 'Neerja (en-IN)';
   return offlineClipCount > 0
     ? `${base} (Offline · ${offlineClipCount} clips)`
     : `${base} (Online Neural)`;
@@ -249,7 +249,7 @@ function shouldUseNeuralIndianVoice(language?: string): boolean {
     return false;
   }
   const pref =
-    useSettingsStore.getState().voicePreference || 'neural:en-IN-HimeshNeural';
+    useSettingsStore.getState().voicePreference || 'neural:en-IN-NeerjaNeural';
   if (pref === 'system_default' || pref.startsWith('voice:')) {
     return false;
   }
@@ -455,7 +455,7 @@ async function loadVoiceIndexFromDisk(): Promise<void> {
   rebuildVoiceLookupTables(nextIndex);
 }
 
-let activeVoiceLabel = 'Himesh (Indian Male · en-IN)';
+let activeVoiceLabel = 'Neerja (Indian Female · en-IN)';
 let lastAppliedVoiceKey = '';
 
 let initialized = false;
@@ -600,7 +600,7 @@ function parseScriptToChunks(rawText: string): SpeechChunk[] {
 
 function resolveLocale(language?: string): string {
   const pref =
-    useSettingsStore.getState().voicePreference || 'neural:en-IN-HimeshNeural';
+    useSettingsStore.getState().voicePreference || 'neural:en-IN-NeerjaNeural';
   const profileLang =
     pref === 'system_default'
       ? 'en-US'
@@ -626,6 +626,7 @@ function resolveLocale(language?: string): string {
 function scoreVoiceForProfile(
   voice: TtsVoiceInfo,
   targetLocale = 'en-US',
+  preferFemale = true,
 ): number {
   const idLower = (voice.id || '').toLowerCase();
   const nameLower = (voice.name || '').toLowerCase();
@@ -657,7 +658,13 @@ function scoreVoiceForProfile(
     idLower.includes('jenny') ||
     idLower.includes('aria');
 
-  if (isFemale) {
+  if (preferFemale) {
+    if (isFemale) {
+      score += 80;
+    } else if (idLower.includes('male') || nameLower.includes('male')) {
+      score -= 40;
+    }
+  } else if (isFemale) {
     score -= 80;
   } else if (desiredLower === 'en-us') {
     if (
@@ -700,7 +707,7 @@ function scoreVoiceForProfile(
 
 async function applyPreferredVoice(language?: string): Promise<string> {
   const pref =
-    useSettingsStore.getState().voicePreference || 'neural:en-IN-HimeshNeural';
+    useSettingsStore.getState().voicePreference || 'neural:en-IN-NeerjaNeural';
   const selectedProfile = resolveSelectedIndianVoiceProfile(pref);
   const profilePitch = pref === 'system_default' ? 1.0 : selectedProfile.nativePitch;
   const targetLocale = resolveLocale(language);
@@ -747,10 +754,11 @@ async function applyPreferredVoice(language?: string): Promise<string> {
                 ? l.startsWith('en')
                 : l.startsWith(targetPrefix);
             });
+      const preferFemaleVoice = selectedProfile.id === 'en-IN-NeerjaNeural';
       const ranked = [...candidates].sort(
         (a, b) =>
-          scoreVoiceForProfile(b, targetLocale) -
-          scoreVoiceForProfile(a, targetLocale),
+          scoreVoiceForProfile(b, targetLocale, preferFemaleVoice) -
+          scoreVoiceForProfile(a, targetLocale, preferFemaleVoice),
       );
       const best = ranked[0];
       if (best && typeof ttsNative.setDefaultVoice === 'function') {
@@ -1170,7 +1178,7 @@ export const ttsService = {
   async init(): Promise<void> {
     if (initialized) {
       const currentPref =
-        useSettingsStore.getState().voicePreference || 'neural:en-IN-HimeshNeural';
+        useSettingsStore.getState().voicePreference || 'neural:en-IN-NeerjaNeural';
       const targetKey = `${currentPref}::${resolveLocale('en')}`;
       if (lastAppliedVoiceKey !== targetKey) {
         await loadVoiceIndexFromDisk();
@@ -1289,7 +1297,7 @@ export const ttsService = {
     }
 
     const activePref =
-      useSettingsStore.getState().voicePreference || 'neural:en-IN-HimeshNeural';
+      useSettingsStore.getState().voicePreference || 'neural:en-IN-NeerjaNeural';
     const targetLocale = resolveLocale(language || 'en');
     const expectedVoiceKey = `${activePref}::${targetLocale}`;
 
@@ -1514,8 +1522,7 @@ export const ttsService = {
         // directly from free Microsoft Edge Neural TTS for local Realm scripts.
         const uniqueSentences = new Set<string>([
           HOMEPAGE_WELCOME_SCRIPT,
-          'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.',
-          'Namaste. Welcome to the INS Rajali Naval Museum. I am Himesh, your audio guide.',
+          'Namaste, Welcome to I N S 312, TUPOLEV 142M Walkthrough Museum.',
         ]);
         try {
           const allLocs = getLocations();
@@ -1706,7 +1713,7 @@ export const ttsService = {
     await applyPreferredVoice('en');
     const voiceId = getActiveNeuralVoiceId();
     const sample =
-      'Namaste. Welcome to the INS Rajali Naval Museum. I am Himesh, your audio guide.';
+      'Namaste, Welcome to I N S 312, TUPOLEV 142M Walkthrough Museum.';
     if (shouldUseNeuralIndianVoice('en')) {
       const chunks = parseScriptToChunks(sample);
       await Promise.all(

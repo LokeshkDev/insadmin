@@ -42,7 +42,7 @@ const DEFAULT_SETTINGS = {
   voiceoverEffectsEnabled: true,
   sentencePauseMs: NARRATION_TIMING.fullStopPauseMs,
   idleTimeoutMinutes: 30,
-  voicePreference: 'neural:en-IN-HimeshNeural',
+  voicePreference: 'neural:en-IN-NeerjaNeural',
   speechRate: 0.45,
 };
 
@@ -68,7 +68,7 @@ export const useSettingsStore = create<SettingsState>()(
     {
       name: 'navy-aircraft-museum-settings',
       storage: createJSONStorage(() => AsyncStorage),
-      version: 6,
+      version: 7,
       migrate: (persistedState: unknown, version: number) => {
         const state = (persistedState as Record<string, unknown>) || {};
         if (
@@ -81,14 +81,15 @@ export const useSettingsStore = create<SettingsState>()(
         const savedPref =
           typeof state.voicePreference === 'string' ? state.voicePreference : '';
         if (
-          version < 6 ||
+          version < 7 ||
           savedPref === 'indian_male' ||
+          savedPref === 'neural:en-IN-HimeshNeural' ||
           savedPref === 'neural:en-US-MikeNeural' ||
           savedPref === 'neural:en-IN-DilipYoung' ||
           savedPref.startsWith('neural:en-IN-Prabhat') ||
           savedPref.startsWith('neural:zh-CN-')
         ) {
-          state.voicePreference = 'neural:en-IN-HimeshNeural';
+          state.voicePreference = 'neural:en-IN-NeerjaNeural';
         }
         if (typeof state.speechRate !== 'number' || !Number.isFinite(state.speechRate)) {
           state.speechRate = 0.45;

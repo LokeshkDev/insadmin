@@ -164,8 +164,7 @@ router.get(
           .map((sec) => sec._id)
       );
       const voiceScripts = [
-        'Namaste. Welcome to the INS Rajali Naval Museum. I am Himesh, your audio guide.',
-        'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.',
+        'Namaste, Welcome to I N S 312, TUPOLEV 142M Walkthrough Museum.',
         ...infoPoints
           .filter((ip) => !accordionSectionIds.has(ip.sectionId))
           .map((ip) => ip.ttsText || ip.body || ''),
