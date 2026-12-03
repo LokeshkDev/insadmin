@@ -73,23 +73,30 @@ router.post(
         return;
       }
 
-      const sectionExists = await Section.exists({ _id: sectionId });
-      if (!sectionExists) {
+      const targetSection = await Section.findById(sectionId)
+        .select('layoutType')
+        .lean();
+      if (!targetSection) {
         res.status(404).json({ error: 'Section not found' });
         return;
       }
 
+      const isAccordionSection = targetSection.layoutType === 'accordion';
       const infoPoint = await InfoPoint.create({
         _id: uuidv4(),
         sectionId,
         title: title.trim(),
         body: typeof body === 'string' ? body : '',
         bodyHtml: sanitizeBodyHtml(bodyHtml),
-        ttsText: typeof ttsText === 'string' ? ttsText : '',
+        ttsText: isAccordionSection
+          ? ''
+          : typeof ttsText === 'string'
+            ? ttsText
+            : '',
         displayOrder: displayOrder ?? 0,
       });
 
-      const script = infoPoint.ttsText || infoPoint.body;
+      const script = isAccordionSection ? '' : infoPoint.ttsText || infoPoint.body;
       if (script) {
         ensureVoiceClipsForScripts([script]).catch(() => undefined);
       }
@@ -177,7 +184,13 @@ router.put(
         return;
       }
 
-      const script = updated.ttsText || updated.body;
+      const parentSection = await Section.findById(updated.sectionId)
+        .select('layoutType')
+        .lean();
+      const script =
+        parentSection?.layoutType === 'accordion'
+          ? ''
+          : updated.ttsText || updated.body;
       if (script) {
         ensureVoiceClipsForScripts([script]).catch(() => undefined);
       }

@@ -1,7 +1,12 @@
 import {NativeEventEmitter, NativeModules, Platform} from 'react-native';
 import RNFS from 'react-native-fs';
 import Tts from 'react-native-tts';
-import {getAllInfoPoints, getGuidanceSteps, getLocations} from '../db/realmQueries';
+import {
+  getAllInfoPoints,
+  getGuidanceSteps,
+  getLocations,
+  getSections,
+} from '../db/realmQueries';
 import {useSettingsStore} from '../../store/settingsStore';
 import {useTtsStore} from '../../store/ttsStore';
 import {canonicalizeText} from '../../utils/phraseMatch';
@@ -111,7 +116,7 @@ const OfflineAudioPlayer = NativeModules.OfflineAudioPlayer as
 
 const VOICE_CACHE_DIR = `${RNFS.DocumentDirectoryPath}/museum_voice`;
 const VOICE_PROFILE_MARKER_PATH = `${VOICE_CACHE_DIR}/voice_profile.txt`;
-const CURRENT_VOICE_MARKER = 'en-US-Mike-clean-v4';
+const CURRENT_VOICE_MARKER = 'en-IN-Himesh-clean-v5';
 const serverVoiceSupportCache = new Map<string, Set<string> | null>();
 
 async function serverSupportsVoice(
@@ -150,16 +155,22 @@ async function serverSupportsVoice(
 
 function getVoiceIndexPathForId(voiceId: string): string {
   const safe = voiceId.replace(/[^a-zA-Z0-9_-]/g, '');
-  return `${VOICE_CACHE_DIR}/voice_index_${safe || 'en-US-MikeNeural'}.json`;
+  return `${VOICE_CACHE_DIR}/voice_index_${safe || 'en-IN-HimeshNeural'}.json`;
 }
 
 function getActiveNeuralVoiceId(): string {
   return resolveSelectedIndianVoiceId(useSettingsStore.getState().voicePreference);
 }
 
-function getActiveVoiceDisplayLabel(voiceId: string): string {
+function getActiveVoiceDisplayLabel(
+  voiceId: string,
+  offlineClipCount = Object.keys(mergedVoiceIndex).length,
+): string {
   const opt = FREE_INDIAN_MALE_VOICES.find(v => v.id === voiceId);
-  return opt ? `${opt.shortLabel} (Offline)` : 'Mike (en-US Offline)';
+  const base = opt ? opt.shortLabel : 'Himesh (en-IN)';
+  return offlineClipCount > 0
+    ? `${base} (Offline · ${offlineClipCount} clips)`
+    : `${base} (Online Neural)`;
 }
 
 function normalizeVoiceKey(text: string): string {
@@ -238,7 +249,7 @@ function shouldUseNeuralIndianVoice(language?: string): boolean {
     return false;
   }
   const pref =
-    useSettingsStore.getState().voicePreference || 'neural:en-US-MikeNeural';
+    useSettingsStore.getState().voicePreference || 'neural:en-IN-HimeshNeural';
   if (pref === 'system_default' || pref.startsWith('voice:')) {
     return false;
   }
@@ -444,7 +455,7 @@ async function loadVoiceIndexFromDisk(): Promise<void> {
   rebuildVoiceLookupTables(nextIndex);
 }
 
-let activeVoiceLabel = 'Mike · American Male (en-US)';
+let activeVoiceLabel = 'Himesh (Indian Male · en-IN)';
 let lastAppliedVoiceKey = '';
 
 let initialized = false;
@@ -589,7 +600,7 @@ function parseScriptToChunks(rawText: string): SpeechChunk[] {
 
 function resolveLocale(language?: string): string {
   const pref =
-    useSettingsStore.getState().voicePreference || 'neural:en-US-MikeNeural';
+    useSettingsStore.getState().voicePreference || 'neural:en-IN-HimeshNeural';
   const profileLang =
     pref === 'system_default'
       ? 'en-US'
@@ -689,7 +700,7 @@ function scoreVoiceForProfile(
 
 async function applyPreferredVoice(language?: string): Promise<string> {
   const pref =
-    useSettingsStore.getState().voicePreference || 'neural:en-US-MikeNeural';
+    useSettingsStore.getState().voicePreference || 'neural:en-IN-HimeshNeural';
   const selectedProfile = resolveSelectedIndianVoiceProfile(pref);
   const profilePitch = pref === 'system_default' ? 1.0 : selectedProfile.nativePitch;
   const targetLocale = resolveLocale(language);
@@ -748,7 +759,7 @@ async function applyPreferredVoice(language?: string): Promise<string> {
       await ttsNative.setDefaultPitch(profilePitch);
       lastAppliedVoiceKey = `${pref}::${targetLocale}`;
 
-      if (shouldUseNeuralIndianVoice(language) && Object.keys(mergedVoiceIndex).length > 0) {
+      if (shouldUseNeuralIndianVoice(language)) {
         activeVoiceLabel = getActiveVoiceDisplayLabel(selectedProfile.id);
         return activeVoiceLabel;
       }
@@ -767,7 +778,7 @@ async function applyPreferredVoice(language?: string): Promise<string> {
       () => undefined,
     );
     lastAppliedVoiceKey = `${pref}::${targetLocale}`;
-    if (shouldUseNeuralIndianVoice(language) && Object.keys(mergedVoiceIndex).length > 0) {
+    if (shouldUseNeuralIndianVoice(language)) {
       activeVoiceLabel = getActiveVoiceDisplayLabel(selectedProfile.id);
     } else if (pref !== 'system_default') {
       activeVoiceLabel = `${selectedProfile.shortLabel} (Device TTS)`;
@@ -1158,6 +1169,13 @@ export const ttsService = {
 
   async init(): Promise<void> {
     if (initialized) {
+      const currentPref =
+        useSettingsStore.getState().voicePreference || 'neural:en-IN-HimeshNeural';
+      const targetKey = `${currentPref}::${resolveLocale('en')}`;
+      if (lastAppliedVoiceKey !== targetKey) {
+        await loadVoiceIndexFromDisk();
+        await applyPreferredVoice('en');
+      }
       attachPlaybackListeners();
       return;
     }
@@ -1177,7 +1195,13 @@ export const ttsService = {
     }
 
     try {
-      await ttsNative.setDefaultRate(useTtsStore.getState().speechRate || 0.45);
+      const persistedRate = useSettingsStore.getState().speechRate;
+      const effectiveRate =
+        typeof persistedRate === 'number' && Number.isFinite(persistedRate)
+          ? persistedRate
+          : useTtsStore.getState().speechRate || 0.45;
+      useTtsStore.getState().setSpeechRate(effectiveRate);
+      await ttsNative.setDefaultRate(effectiveRate);
       const initialProfile = resolveSelectedIndianVoiceProfile(
         useSettingsStore.getState().voicePreference,
       );
@@ -1265,7 +1289,7 @@ export const ttsService = {
     }
 
     const activePref =
-      useSettingsStore.getState().voicePreference || 'neural:en-US-MikeNeural';
+      useSettingsStore.getState().voicePreference || 'neural:en-IN-HimeshNeural';
     const targetLocale = resolveLocale(language || 'en');
     const expectedVoiceKey = `${activePref}::${targetLocale}`;
 
@@ -1429,6 +1453,7 @@ export const ttsService = {
       OfflineAudioPlayer.setRate(clamped * 2.0).catch(() => undefined);
     }
     store.setSpeechRate(clamped);
+    useSettingsStore.getState().setSpeechRate(clamped);
   },
 
   async applyVoiceSettings(language?: string): Promise<string> {
@@ -1490,10 +1515,17 @@ export const ttsService = {
         const uniqueSentences = new Set<string>([
           HOMEPAGE_WELCOME_SCRIPT,
           'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.',
+          'Namaste. Welcome to the INS Rajali Naval Museum. I am Himesh, your audio guide.',
         ]);
         try {
           const allLocs = getLocations();
+          const accordionSectionIds = new Set<string>();
           for (const loc of allLocs) {
+            for (const sec of getSections(loc._id)) {
+              if (sec.layoutType === 'accordion') {
+                accordionSectionIds.add(sec._id);
+              }
+            }
             if (loc.shortIntro) {
               for (const c of parseScriptToChunks(loc.shortIntro)) {
                 uniqueSentences.add(c.text);
@@ -1501,6 +1533,9 @@ export const ttsService = {
             }
           }
           for (const ip of getAllInfoPoints()) {
+            if (accordionSectionIds.has(ip.sectionId)) {
+              continue;
+            }
             const script = (ip.ttsText || ip.body || '').trim();
             if (script) {
               for (const c of parseScriptToChunks(script)) {
@@ -1667,12 +1702,18 @@ export const ttsService = {
 
   async previewIndianVoice(): Promise<void> {
     await this.init();
+    await loadVoiceIndexFromDisk();
     await applyPreferredVoice('en');
+    const voiceId = getActiveNeuralVoiceId();
     const sample =
-      'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.';
+      'Namaste. Welcome to the INS Rajali Naval Museum. I am Himesh, your audio guide.';
     if (shouldUseNeuralIndianVoice('en')) {
-      const voiceId = getActiveNeuralVoiceId();
-      await fetchAndCacheNeuralClip(sample, voiceId).catch(() => null);
+      const chunks = parseScriptToChunks(sample);
+      await Promise.all(
+        chunks.map(chunk =>
+          fetchAndCacheNeuralClip(chunk.text, voiceId).catch(() => null),
+        ),
+      );
     }
     this.speak(sample, 'en');
   },

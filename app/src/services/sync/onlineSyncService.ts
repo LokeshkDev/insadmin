@@ -269,7 +269,7 @@ function getVoiceIndexPathForActivePref(): string {
   const voiceId = resolveSelectedIndianVoiceId(
     useSettingsStore.getState().voicePreference,
   ).replace(/[^a-zA-Z0-9_-]/g, '');
-  return `${VOICE_CACHE_DIR}/voice_index_${voiceId || 'en-US-MikeNeural'}.json`;
+  return `${VOICE_CACHE_DIR}/voice_index_${voiceId || 'en-IN-HimeshNeural'}.json`;
 }
 
 async function downloadVoiceClips(

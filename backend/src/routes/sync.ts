@@ -158,9 +158,17 @@ router.get(
             : generatedAt,
         }));
 
+      const accordionSectionIds = new Set(
+        sections
+          .filter((sec) => sec.layoutType === 'accordion')
+          .map((sec) => sec._id)
+      );
       const voiceScripts = [
+        'Namaste. Welcome to the INS Rajali Naval Museum. I am Himesh, your audio guide.',
         'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.',
-        ...infoPoints.map((ip) => ip.ttsText || ip.body || ''),
+        ...infoPoints
+          .filter((ip) => !accordionSectionIds.has(ip.sectionId))
+          .map((ip) => ip.ttsText || ip.body || ''),
         ...guidanceSteps.map((g) => g.narrationText || ''),
       ];
       const skipAudio =
@@ -170,7 +178,13 @@ router.get(
       let audioClips: Awaited<ReturnType<typeof ensureVoiceClipsForScripts>> = [];
       if (!skipAudio) {
         try {
-          audioClips = await ensureVoiceClipsForScripts(voiceScripts, requestedVoice);
+          const timeoutPromise = new Promise<[]>((resolve) =>
+            setTimeout(() => resolve([]), 12000)
+          );
+          audioClips = await Promise.race([
+            ensureVoiceClipsForScripts(voiceScripts, requestedVoice),
+            timeoutPromise,
+          ]);
         } catch {
           audioClips = [];
         }

@@ -13,13 +13,32 @@ export interface RichSentenceSegment {
   sentenceIndex: number;
 }
 
+export interface RichTableCell {
+  runs: InlineStyleRun[];
+  plainText: string;
+  align?: 'left' | 'center' | 'right';
+  isHeader?: boolean;
+  colSpan?: number;
+  rowSpan?: number;
+  spokenStart?: number;
+  spokenEnd?: number;
+}
+
+export interface RichTableRow {
+  isHeader?: boolean;
+  cells: RichTableCell[];
+  spokenText: string;
+  sentenceIndex: number;
+}
+
 export interface RichBlock {
-  type: 'paragraph' | 'heading' | 'bullet' | 'numbered';
+  type: 'paragraph' | 'heading' | 'bullet' | 'numbered' | 'table';
   align?: 'left' | 'center' | 'right';
   listIndex?: number;
   plainText: string;
   runs: InlineStyleRun[];
   sentences: RichSentenceSegment[];
+  tableRows?: RichTableRow[];
 }
 
 function decodeHtmlEntities(input: string): string {
@@ -321,6 +340,153 @@ function parseHtmlToRichBlocks(
   let currentRuns: InlineStyleRun[] = [];
   let sentenceCounter = initialSentenceIndex;
 
+  // Table accumulator state
+  let inTable = false;
+  let inThead = false;
+  let inRow = false;
+  let inCell = false;
+  let currentRowIsHeader = false;
+  let currentRowCells: Array<{
+    runs: InlineStyleRun[];
+    plainText: string;
+    align?: 'left' | 'center' | 'right';
+    isHeader?: boolean;
+    colSpan?: number;
+    rowSpan?: number;
+  }> = [];
+  let currentCellIsHeader = false;
+  let currentCellAlign: 'left' | 'center' | 'right' | undefined;
+  let currentCellColSpan = 1;
+  let currentCellRowSpan = 1;
+  let currentCellRuns: InlineStyleRun[] = [];
+  let pendingTableRows: Array<{
+    isHeader?: boolean;
+    cells: typeof currentRowCells;
+  }> = [];
+
+  const parsePositiveSpan = (attrText: string, attrName: 'colspan' | 'rowspan'): number => {
+    const m = attrText.match(
+      new RegExp(`${attrName}\\s*=\\s*(?:"(\\d+)"|'(\\d+)'|(\\d+))`, 'i'),
+    );
+    const num = parseInt(m?.[1] || m?.[2] || m?.[3] || '1', 10);
+    return Number.isFinite(num) && num > 1 ? Math.min(num, 12) : 1;
+  };
+
+  const finalizeCell = () => {
+    if (!inCell) {
+      return;
+    }
+    const normRuns = trimRunsEdges(normalizeInlineRuns(currentCellRuns));
+    const plain = normRuns.map(r => r.text).join('').replace(/\s+/g, ' ').trim();
+    currentRowCells.push({
+      runs: normRuns.length > 0 ? normRuns : [{text: plain}],
+      plainText: plain,
+      align: currentCellAlign,
+      isHeader: currentCellIsHeader,
+      colSpan: currentCellColSpan > 1 ? currentCellColSpan : undefined,
+      rowSpan: currentCellRowSpan > 1 ? currentCellRowSpan : undefined,
+    });
+    currentCellRuns = [];
+    inCell = false;
+    currentCellIsHeader = false;
+    currentCellAlign = undefined;
+    currentCellColSpan = 1;
+    currentCellRowSpan = 1;
+  };
+
+  const finalizeRow = () => {
+    if (!inRow) {
+      return;
+    }
+    finalizeCell();
+    const hasContent = currentRowCells.some(c => c.plainText.length > 0);
+    if (currentRowCells.length > 0 && hasContent) {
+      const rowHeader =
+        currentRowIsHeader || currentRowCells.every(c => Boolean(c.isHeader));
+      pendingTableRows.push({
+        isHeader: rowHeader || undefined,
+        cells: currentRowCells,
+      });
+    }
+    currentRowCells = [];
+    inRow = false;
+    currentRowIsHeader = false;
+  };
+
+  const flushTable = () => {
+    if (!inTable) {
+      return;
+    }
+    finalizeRow();
+    if (pendingTableRows.length > 0) {
+      const builtRows: RichTableRow[] = [];
+      const tableSentences: RichSentenceSegment[] = [];
+      const rowPlainLines: string[] = [];
+
+      for (const rawRow of pendingTableRows) {
+        const nonEmptyIdxs = rawRow.cells
+          .map((c, idx) => (c.plainText ? idx : -1))
+          .filter(idx => idx >= 0);
+
+        let cursor = 0;
+        const spokenParts: string[] = [];
+        const richCells: RichTableCell[] = rawRow.cells.map(cell => ({...cell}));
+
+        nonEmptyIdxs.forEach((cellIdx, pos) => {
+          const isLastCell = pos === nonEmptyIdxs.length - 1;
+          let piece = richCells[cellIdx].plainText;
+          if (!isLastCell) {
+            piece = piece.replace(/[.!?]+$/, ';');
+          }
+          if (pos > 0) {
+            cursor += 2; // ', ' separator
+          }
+          richCells[cellIdx].spokenStart = cursor;
+          richCells[cellIdx].spokenEnd = cursor + piece.length;
+          cursor += piece.length;
+          spokenParts.push(piece);
+        });
+
+        let rowSpoken = spokenParts.join(', ').trim();
+        if (rowSpoken && !/[.!?]$/.test(rowSpoken)) {
+          rowSpoken = `${rowSpoken}.`;
+        }
+        const rowSentenceIdx = sentenceCounter;
+        if (rowSpoken) {
+          sentenceCounter += 1;
+          rowPlainLines.push(rowSpoken);
+          tableSentences.push({
+            text: rowSpoken,
+            runs: [{text: rowSpoken}],
+            sentenceIndex: rowSentenceIdx,
+          });
+        }
+        builtRows.push({
+          isHeader: rawRow.isHeader,
+          cells: richCells,
+          spokenText: rowSpoken,
+          sentenceIndex: rowSentenceIdx,
+        });
+      }
+
+      if (builtRows.length > 0) {
+        const joinedPlain = rowPlainLines.join('\n');
+        blocks.push({
+          type: 'table',
+          plainText: joinedPlain,
+          runs: [{text: joinedPlain}],
+          sentences: tableSentences,
+          tableRows: builtRows,
+        });
+      }
+    }
+    pendingTableRows = [];
+    inTable = false;
+    inThead = false;
+    inRow = false;
+    inCell = false;
+  };
+
   const flushBlock = () => {
     if (currentRuns.length === 0) {
       currentAlign = undefined;
@@ -393,12 +559,19 @@ function parseHtmlToRichBlocks(
       return;
     }
     const st = currentStyle();
-    currentRuns.push({
+    const run: InlineStyleRun = {
       text: decoded,
-      bold: st.bold,
+      bold: st.bold || (inCell && currentCellIsHeader ? true : undefined),
       italic: st.italic,
       underline: st.underline,
-    });
+    };
+    if (inTable) {
+      if (inCell) {
+        currentCellRuns.push(run);
+      }
+      return;
+    }
+    currentRuns.push(run);
   };
 
   let lastIndex = 0;
@@ -416,7 +589,96 @@ function parseHtmlToRichBlocks(
     const attrs = match[2] || '';
 
     if (tag === 'br') {
-      flushBlock();
+      if (inCell) {
+        currentCellRuns.push({text: ' '});
+      } else if (!inTable) {
+        flushBlock();
+      }
+      continue;
+    }
+
+    if (tag === 'table') {
+      if (!isClosing) {
+        flushBlock();
+        if (inTable) {
+          flushTable();
+        }
+        inTable = true;
+        inThead = false;
+        pendingTableRows = [];
+      } else {
+        flushTable();
+        currentBlockType = 'paragraph';
+      }
+      continue;
+    }
+
+    if (inTable) {
+      if (!isClosing) {
+        if (tag === 'thead') {
+          inThead = true;
+        } else if (tag === 'tbody') {
+          inThead = false;
+        } else if (tag === 'tr') {
+          finalizeRow();
+          inRow = true;
+          currentRowIsHeader = inThead;
+          currentRowCells = [];
+        } else if (tag === 'th' || tag === 'td') {
+          if (!inRow) {
+            inRow = true;
+            currentRowIsHeader = inThead;
+            currentRowCells = [];
+          }
+          finalizeCell();
+          inCell = true;
+          currentCellIsHeader = tag === 'th' || inThead;
+          currentCellAlign = parseStyleAttributes(attrs).align;
+          currentCellColSpan = parsePositiveSpan(attrs, 'colspan');
+          currentCellRowSpan = parsePositiveSpan(attrs, 'rowspan');
+          currentCellRuns = [];
+        } else if (tag === 'b' || tag === 'strong') {
+          styleStack.push({tag, bold: true, italic: false, underline: false});
+        } else if (tag === 'i' || tag === 'em') {
+          styleStack.push({tag, bold: false, italic: true, underline: false});
+        } else if (tag === 'u') {
+          styleStack.push({tag, bold: false, italic: false, underline: true});
+        } else if (tag === 'span') {
+          const parsed = parseStyleAttributes(attrs);
+          styleStack.push({
+            tag,
+            bold: Boolean(parsed.bold),
+            italic: Boolean(parsed.italic),
+            underline: Boolean(parsed.underline),
+          });
+        }
+      } else {
+        if (tag === 'thead') {
+          inThead = false;
+        } else if (tag === 'tr') {
+          finalizeRow();
+        } else if (tag === 'th' || tag === 'td') {
+          finalizeCell();
+        } else if (tag === 'p' || tag === 'div' || tag === 'li') {
+          if (inCell && currentCellRuns.length > 0) {
+            currentCellRuns.push({text: ' '});
+          }
+        } else if (
+          tag === 'b' ||
+          tag === 'strong' ||
+          tag === 'i' ||
+          tag === 'em' ||
+          tag === 'u' ||
+          tag === 'span'
+        ) {
+          for (let idx = styleStack.length - 1; idx >= 0; idx -= 1) {
+            if (styleStack[idx].tag === tag) {
+              styleStack.splice(idx, 1);
+              break;
+            }
+          }
+        }
+      }
       continue;
     }
 
@@ -502,6 +764,9 @@ function parseHtmlToRichBlocks(
   if (lastIndex < html.length) {
     pushText(html.slice(lastIndex));
   }
+  if (inTable) {
+    flushTable();
+  }
   flushBlock();
 
   return blocks;
@@ -529,7 +794,7 @@ export function convertQuickMarkupToBodyHtml(rawText: string): string {
     return '';
   }
   // If user already wrote structural HTML blocks, return trimmed input
-  if (/<(?:p|ul|ol|li|div|h3)\b/i.test(trimmed)) {
+  if (/<(?:p|ul|ol|li|div|h3|table)\b/i.test(trimmed)) {
     return trimmed;
   }
   const lines = trimmed.replace(/\r\n/g, '\n').split(/\n+/);
@@ -599,6 +864,20 @@ export function bodyHtmlToQuickMarkup(bodyHtml?: string, plainBody?: string): st
 
   return blocks
     .map(b => {
+      if (b.type === 'table' && b.tableRows && b.tableRows.length > 0) {
+        const rowsHtml = b.tableRows
+          .map(r => {
+            const cellsHtml = r.cells
+              .map(c => {
+                const tag = c.isHeader ? 'th' : 'td';
+                return `<${tag}>${serializeRuns(c.runs)}</${tag}>`;
+              })
+              .join('');
+            return `<tr>${cellsHtml}</tr>`;
+          })
+          .join('');
+        return `<table><tbody>${rowsHtml}</tbody></table>`;
+      }
       const inner = serializeRuns(b.runs);
       if (b.type === 'heading') return `<h3>${inner}</h3>`;
       if (b.type === 'bullet') return `• ${inner}`;

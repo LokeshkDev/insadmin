@@ -1,9 +1,8 @@
 /**
- * Pure-JS client for free Microsoft Edge Neural TTS (`en-US-AndrewNeural` for Mike
- * and `en-IN-PrabhatNeural` +12Hz for Dilip Young).
+ * Pure-JS client for free Microsoft Edge Neural TTS (`hi-IN-MadhurNeural` for Himesh en-IN).
  *
  * Used by the tablet app whenever the configured backend server does not yet expose
- * the requested voice profile (e.g. `en-US-MikeNeural`), so free internet voices
+ * the requested voice profile (`en-IN-HimeshNeural`), so free internet voices
  * work immediately over Wi-Fi/Metro without waiting for a server redeploy.
  */
 
@@ -289,24 +288,18 @@ export interface DirectEdgeSynthProfile {
 }
 
 const DIRECT_PROFILES: Record<string, DirectEdgeSynthProfile> = {
-  'en-US-MikeNeural': {
-    voiceName: 'en-US-AndrewNeural',
-    locale: 'en-US',
+  'en-IN-HimeshNeural': {
+    voiceName: 'hi-IN-MadhurNeural',
+    locale: 'hi-IN',
     pitch: '+0Hz',
     rate: '+0%',
-  },
-  'en-IN-DilipYoung': {
-    voiceName: 'en-IN-PrabhatNeural',
-    locale: 'en-IN',
-    pitch: '+12Hz',
-    rate: '+6%',
   },
 };
 
 export function resolveDirectEdgeProfile(
   voiceId: string,
 ): DirectEdgeSynthProfile {
-  return DIRECT_PROFILES[voiceId] || DIRECT_PROFILES['en-US-MikeNeural'];
+  return DIRECT_PROFILES[voiceId] || DIRECT_PROFILES['en-IN-HimeshNeural'];
 }
 
 /**
@@ -425,8 +418,15 @@ export async function synthesizeDirectEdgeBase64(
         return;
       }
 
-      if (event.data instanceof ArrayBuffer) {
-        const buf = new Uint8Array(event.data);
+      if (event.data instanceof ArrayBuffer || ArrayBuffer.isView(event.data)) {
+        const buf =
+          event.data instanceof ArrayBuffer
+            ? new Uint8Array(event.data)
+            : new Uint8Array(
+                event.data.buffer,
+                event.data.byteOffset,
+                event.data.byteLength,
+              );
         const prefix = decodeAsciiPrefix(buf, 256);
         if (prefix.includes('Path:turn.end')) {
           if (totalBytes <= 0) {

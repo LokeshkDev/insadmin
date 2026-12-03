@@ -15,6 +15,7 @@ export interface SettingsState {
   sentencePauseMs: number;
   idleTimeoutMinutes: number;
   voicePreference: string;
+  speechRate: number;
   setAssignedLocation: (location: string) => void;
   setLanguage: (language: string) => void;
   setKioskMode: (kioskMode: boolean) => void;
@@ -26,6 +27,7 @@ export interface SettingsState {
   setSentencePauseMs: (pauseMs: number) => void;
   setIdleTimeoutMinutes: (minutes: number) => void;
   setVoicePreference: (voicePreference: string) => void;
+  setSpeechRate: (speechRate: number) => void;
   resetSettings: () => void;
 }
 
@@ -40,7 +42,8 @@ const DEFAULT_SETTINGS = {
   voiceoverEffectsEnabled: true,
   sentencePauseMs: NARRATION_TIMING.fullStopPauseMs,
   idleTimeoutMinutes: 30,
-  voicePreference: 'neural:en-US-MikeNeural',
+  voicePreference: 'neural:en-IN-HimeshNeural',
+  speechRate: 0.45,
 };
 
 export const useSettingsStore = create<SettingsState>()(
@@ -59,12 +62,13 @@ export const useSettingsStore = create<SettingsState>()(
       setSentencePauseMs: sentencePauseMs => set({sentencePauseMs}),
       setIdleTimeoutMinutes: idleTimeoutMinutes => set({idleTimeoutMinutes}),
       setVoicePreference: voicePreference => set({voicePreference}),
+      setSpeechRate: speechRate => set({speechRate}),
       resetSettings: () => set({...DEFAULT_SETTINGS}),
     }),
     {
       name: 'navy-aircraft-museum-settings',
       storage: createJSONStorage(() => AsyncStorage),
-      version: 5,
+      version: 6,
       migrate: (persistedState: unknown, version: number) => {
         const state = (persistedState as Record<string, unknown>) || {};
         if (
@@ -74,13 +78,20 @@ export const useSettingsStore = create<SettingsState>()(
         ) {
           state.sentencePauseMs = NARRATION_TIMING.fullStopPauseMs;
         }
+        const savedPref =
+          typeof state.voicePreference === 'string' ? state.voicePreference : '';
         if (
-          version < 5 ||
-          state.voicePreference === 'indian_male' ||
-          (typeof state.voicePreference === 'string' &&
-            state.voicePreference.startsWith('neural:en-IN-Prabhat'))
+          version < 6 ||
+          savedPref === 'indian_male' ||
+          savedPref === 'neural:en-US-MikeNeural' ||
+          savedPref === 'neural:en-IN-DilipYoung' ||
+          savedPref.startsWith('neural:en-IN-Prabhat') ||
+          savedPref.startsWith('neural:zh-CN-')
         ) {
-          state.voicePreference = 'neural:en-US-MikeNeural';
+          state.voicePreference = 'neural:en-IN-HimeshNeural';
+        }
+        if (typeof state.speechRate !== 'number' || !Number.isFinite(state.speechRate)) {
+          state.speechRate = 0.45;
         }
         return state as unknown as SettingsState;
       },

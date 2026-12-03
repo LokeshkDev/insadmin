@@ -40,6 +40,26 @@ import {spacing} from '../theme/spacing';
 
 type Props = StackScreenProps<AdminStackParamList, 'KioskInfo'>;
 
+function dedupeEnglishVoices(voices: TtsVoiceInfo[]): TtsVoiceInfo[] {
+  const seen = new Set<string>();
+  const unique: TtsVoiceInfo[] = [];
+  for (const v of voices) {
+    if (v.notInstalled || !(v.language || '').toLowerCase().startsWith('en')) {
+      continue;
+    }
+    const key = `${v.id || ''}::${(v.language || '').toLowerCase()}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    unique.push(v);
+    if (unique.length >= 12) {
+      break;
+    }
+  }
+  return unique;
+}
+
 const KioskInfoScreen: React.FC<Props> = () => {
   const assignedLocation = useSettingsStore(state => state.assignedLocation);
   const deviceName = useSettingsStore(state => state.deviceName);
@@ -120,12 +140,7 @@ const KioskInfoScreen: React.FC<Props> = () => {
           ttsService.getEngines(),
           ttsService.applyVoiceSettings('en'),
         ]);
-        const enVoices = voices.filter(
-          v =>
-            !v.notInstalled &&
-            (v.language || '').toLowerCase().startsWith('en'),
-        );
-        setInstalledVoices(enVoices.slice(0, 12));
+        setInstalledVoices(dedupeEnglishVoices(voices));
         setTtsEngines(engines);
         setActiveVoiceLabel(active);
         const cnt = await ttsService.getOfflineVoicePackCount(selectedNeuralVoiceId);
@@ -221,15 +236,7 @@ const KioskInfoScreen: React.FC<Props> = () => {
         ttsService.getVoicesDetailed(),
         ttsService.applyVoiceSettings('en'),
       ]);
-      setInstalledVoices(
-        voices
-          .filter(
-            v =>
-              !v.notInstalled &&
-              (v.language || '').toLowerCase().startsWith('en'),
-          )
-          .slice(0, 12),
-      );
+      setInstalledVoices(dedupeEnglishVoices(voices));
       setActiveVoiceLabel(active);
       Alert.alert('Engine Switched', `Now using ${googleEngine.label}.`);
     }
@@ -363,9 +370,11 @@ const KioskInfoScreen: React.FC<Props> = () => {
             {[
               {label: 'Slow (0.38x)', rate: 0.38},
               {label: 'Normal (0.45x)', rate: 0.45},
+              {label: 'Mild Normal (0.50x)', rate: 0.50},
+              {label: 'Mild Speed (0.55x)', rate: 0.55},
               {label: 'Fast (0.65x)', rate: 0.65},
             ].map(opt => {
-              const active = Math.abs(speechRate - opt.rate) < 0.05;
+              const active = Math.abs(speechRate - opt.rate) < 0.015;
               return (
                 <TouchableOpacity
                   key={opt.label}
@@ -412,7 +421,7 @@ const KioskInfoScreen: React.FC<Props> = () => {
           </View>
 
           <Text style={styles.fieldLabel}>
-            Narrator Voice · Free Voices (Dilip Young en-IN · Mike en-US)
+            Narrator Voice · Himesh (en-IN Free Default)
           </Text>
           <Text style={styles.subText}>
             Active: {activeVoiceLabel}
@@ -438,7 +447,10 @@ const KioskInfoScreen: React.FC<Props> = () => {
                     },
                   ]}
                   onPress={() => handleSelectVoicePref(opt.pref)}>
-                  <Text style={styles.locChipText}>{opt.label}</Text>
+                  <Text style={styles.locChipText}>
+                    {active ? '✓ ' : ''}
+                    {opt.label}
+                  </Text>
                 </TouchableOpacity>
               );
             })}
@@ -447,15 +459,15 @@ const KioskInfoScreen: React.FC<Props> = () => {
           {installedVoices.length > 0 ? (
             <>
               <Text style={styles.subText}>
-                Installed Tablet Voices (tap to select):
+                Android System Fallback Voices (tap to override):
               </Text>
               <View style={styles.locationGrid}>
-                {installedVoices.map(v => {
+                {installedVoices.map((v, idx) => {
                   const prefKey = `voice:${v.id}`;
                   const active = voicePreference === prefKey;
                   return (
                     <TouchableOpacity
-                      key={v.id}
+                      key={`${v.id}_${v.language}_${idx}`}
                       style={[
                         styles.locChip,
                         active && {
@@ -490,14 +502,14 @@ const KioskInfoScreen: React.FC<Props> = () => {
               <Text style={styles.locChipText}>
                 {packDownloadPct !== null
                   ? `⬇ Downloading (${packDownloadPct}%)...`
-                  : `⬇ Download ${selectedNeuralVoiceId.replace(/^en-(?:IN|US)-/, '')} Offline Pack`}
+                  : `⬇ Download ${selectedNeuralVoiceId.replace(/^en-(?:IN|US)-|Neural$/g, '')} Offline Pack`}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.locChip}
               onPress={handleDownloadIndianVoice}>
               <Text style={styles.locChipText}>
-                📱 Android System en-IN Voice Data
+                📱 Android System Voice Data (en-US / en-IN)
               </Text>
             </TouchableOpacity>
             {ttsEngines.some(e =>

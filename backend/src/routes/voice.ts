@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import { GuidanceStep } from '../db/models/GuidanceStep';
 import { InfoPoint } from '../db/models/InfoPoint';
+import { Section } from '../db/models/Section';
 import { VoiceClip } from '../db/models/VoiceClip';
 import {
   VOICE_PROFILES,
@@ -23,15 +24,24 @@ router.get('/pack', async (req: Request, res: Response, next: NextFunction) => {
     const voiceParam = typeof req.query.voice === 'string' ? req.query.voice : undefined;
     const profile = resolveVoiceProfile(voiceParam);
 
-    const [infoPoints, guidanceSteps] = await Promise.all([
-      InfoPoint.find().select('ttsText body').lean(),
+    const [sections, infoPoints, guidanceSteps] = await Promise.all([
+      Section.find().select('_id layoutType').lean(),
+      InfoPoint.find().select('sectionId ttsText body').lean(),
       GuidanceStep.find().select('narrationText').lean(),
     ]);
+    const accordionSectionIds = new Set(
+      sections
+        .filter((s) => s.layoutType === 'accordion')
+        .map((s) => String(s._id))
+    );
 
     const scripts = [
+      'Namaste. Welcome to the INS Rajali Naval Museum. I am Himesh, your audio guide.',
       'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.',
       'Welcome to TUPOLEV 142M WALKTHROUGH MUSEUM.',
-      ...infoPoints.map((ip) => ip.ttsText || ip.body || ''),
+      ...infoPoints
+        .filter((ip) => !accordionSectionIds.has(String(ip.sectionId)))
+        .map((ip) => ip.ttsText || ip.body || ''),
       ...guidanceSteps.map((g) => g.narrationText || ''),
     ].filter((s) => s.trim().length > 0);
 

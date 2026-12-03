@@ -245,15 +245,21 @@ export async function buildPackage(
     sections: sectionsByLocation.get(loc._id) ?? [],
   }));
 
-  try {
-    await ensureVoiceClipsForScripts([
-      'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.',
-      ...infoPoints.map((ip) => ip.ttsText || ip.body || ''),
-      ...guidanceSteps.map((g) => g.narrationText || ''),
-    ]);
-  } catch {
-    // Non-fatal if Edge synthesis is temporarily unreachable
-  }
+  // Pre-warm missing voice clips in the background so /api/publish never blocks
+  // past HTTP proxy timeouts waiting for Edge synthesis across all topics.
+  const accordionSectionIds = new Set(
+    sections
+      .filter((sec) => sec.layoutType === 'accordion')
+      .map((sec) => sec._id)
+  );
+  void ensureVoiceClipsForScripts([
+    'Namaste. Welcome to the INS Rajali Naval Museum. I am Himesh, your audio guide.',
+    'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.',
+    ...infoPoints
+      .filter((ip) => !accordionSectionIds.has(ip.sectionId))
+      .map((ip) => ip.ttsText || ip.body || ''),
+    ...guidanceSteps.map((g) => g.narrationText || ''),
+  ]).catch(() => undefined);
 
   const version = await resolveNextUniqueVersion();
   const generatedAt = new Date().toISOString();

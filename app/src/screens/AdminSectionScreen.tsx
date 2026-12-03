@@ -427,10 +427,13 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     const plain = stripRichMarkupToPlainText(ipBodyInput.trim());
     const html = convertQuickMarkupToBodyHtml(ipBodyInput.trim());
     const nextBody = plain || ipBodyInput.trim();
-    const syncedTts =
-      !ipTtsInput.trim() ||
-      (ipOrigBodySnapshot.length > 0 &&
-        ipTtsInput.trim() === ipOrigBodySnapshot)
+    const targetSec = sections.find(s => s._id === ipTargetSectionId);
+    const isAccordionSec = targetSec?.layoutType === 'accordion';
+    const syncedTts = isAccordionSec
+      ? ''
+      : !ipTtsInput.trim() ||
+          (ipOrigBodySnapshot.length > 0 &&
+            ipTtsInput.trim() === ipOrigBodySnapshot)
         ? nextBody
         : ipTtsInput.trim();
     const saved = upsertInfoPoint({
@@ -668,10 +671,13 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
     const plain = stripRichMarkupToPlainText(ipBodyInput.trim());
     const html = convertQuickMarkupToBodyHtml(ipBodyInput.trim());
     const nextBody = plain || ipBodyInput.trim();
-    const syncedTts =
-      !ipTtsInput.trim() ||
-      (ipOrigBodySnapshot.length > 0 &&
-        ipTtsInput.trim() === ipOrigBodySnapshot)
+    const targetSec = sections.find(s => s._id === ipTargetSectionId);
+    const isAccordionSec = targetSec?.layoutType === 'accordion';
+    const syncedTts = isAccordionSec
+      ? ''
+      : !ipTtsInput.trim() ||
+          (ipOrigBodySnapshot.length > 0 &&
+            ipTtsInput.trim() === ipOrigBodySnapshot)
         ? nextBody
         : ipTtsInput.trim();
     upsertInfoPoint({

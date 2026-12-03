@@ -194,6 +194,76 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
             ? {textAlign: 'right'}
             : undefined;
 
+      if (block.type === 'table' && block.tableRows && block.tableRows.length > 0) {
+        const maxCols = Math.max(
+          1,
+          ...block.tableRows.map(r =>
+            r.cells.reduce((acc, c) => acc + (c.colSpan || 1), 0),
+          ),
+        );
+        const needsHorizontalScroll = maxCols > 4;
+        const tableNode = (
+          <View
+            style={[
+              styles.tableWrap,
+              needsHorizontalScroll && styles.tableWrapWide,
+            ]}>
+            {block.tableRows.map((row, rIdx) => (
+              <View
+                key={`acc_tbl_r_${rIdx}`}
+                style={[
+                  styles.tableRow,
+                  row.isHeader && styles.tableHeaderRow,
+                  rIdx % 2 === 1 && !row.isHeader && styles.tableAltRow,
+                  rIdx === block.tableRows!.length - 1 && styles.tableLastRow,
+                ]}>
+                {row.cells.map((cell, cIdx) => {
+                  const alignStyle: TextStyle | undefined =
+                    cell.align === 'center'
+                      ? {textAlign: 'center'}
+                      : cell.align === 'right'
+                        ? {textAlign: 'right'}
+                        : undefined;
+                  return (
+                    <View
+                      key={`acc_tbl_c_${cIdx}`}
+                      style={[
+                        styles.tableCell,
+                        {flex: cell.colSpan || 1},
+                        cIdx < row.cells.length - 1 &&
+                          styles.tableCellBorderRight,
+                      ]}>
+                      <Text
+                        style={[
+                          styles.tableCellText,
+                          row.isHeader && styles.tableHeaderCellText,
+                          alignStyle,
+                        ]}>
+                        {renderStyledRuns(
+                          cell.runs,
+                          row.isHeader ? styles.tableHeaderCellText : undefined,
+                        )}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+        );
+        return (
+          <View key={`acc_blk_${bIdx}`} style={styles.tableOuterWrap}>
+            {needsHorizontalScroll ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={true}>
+                {tableNode}
+              </ScrollView>
+            ) : (
+              tableNode
+            )}
+          </View>
+        );
+      }
+
       if (isList) {
         return (
           <View key={`acc_blk_${bIdx}`} style={styles.listRow}>
@@ -623,6 +693,55 @@ const styles = StyleSheet.create({
   listContent: {
     flex: 1,
     minWidth: 0,
+  },
+  tableOuterWrap: {
+    marginVertical: 6,
+  },
+  tableWrap: {
+    width: '100%',
+    borderWidth: 1,
+    borderColor: 'rgba(11, 31, 58, 0.22)',
+    borderRadius: 6,
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+  },
+  tableWrapWide: {
+    minWidth: 520,
+  },
+  tableRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(11, 31, 58, 0.14)',
+  },
+  tableHeaderRow: {
+    backgroundColor: 'rgba(11, 61, 145, 0.09)',
+  },
+  tableAltRow: {
+    backgroundColor: 'rgba(248, 250, 252, 0.85)',
+  },
+  tableLastRow: {
+    borderBottomWidth: 0,
+  },
+  tableCell: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    justifyContent: 'center',
+    minWidth: 68,
+  },
+  tableCellBorderRight: {
+    borderRightWidth: 1,
+    borderRightColor: 'rgba(11, 31, 58, 0.14)',
+  },
+  tableCellText: {
+    color: '#1E293B',
+    fontFamily: typography.fontSans,
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  tableHeaderCellText: {
+    color: '#0B1F3A',
+    fontWeight: typography.fontWeightBold,
   },
   emptyBox: {
     backgroundColor: 'rgba(255, 255, 255, 0.85)',

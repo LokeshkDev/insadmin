@@ -609,6 +609,15 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     startSentenceText?: string,
     startSentenceIndex?: number,
   ) => {
+    const pointSection = sections.find(s => s._id === infoPoint.sectionId);
+    if (
+      activeSectionObj?.layoutType === 'accordion' ||
+      pointSection?.layoutType === 'accordion'
+    ) {
+      ttsService.stop();
+      return;
+    }
+
     const isExplicitParagraphTap =
       typeof startSentenceText === 'string' ||
       typeof startSentenceIndex === 'number';
@@ -822,6 +831,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     (ttsStatus === 'playing' || ttsStatus === 'paused');
 
   const handleGlobalPlay = () => {
+    if (isAccordionMode) {
+      ttsService.stop();
+      return;
+    }
     if (ttsStatus === 'paused') {
       ttsService.resume();
       return;
@@ -837,6 +850,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   };
 
   const handleGlobalReplay = () => {
+    if (isAccordionMode) {
+      ttsService.stop();
+      return;
+    }
     if (activePoint) {
       handleTTSPlayForPoint(activePoint);
     } else {

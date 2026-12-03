@@ -2,9 +2,8 @@ import crypto from 'crypto';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { VoiceClip } from '../db/models/VoiceClip';
 
-export const INDIAN_MALE_BASE_VOICE = 'en-IN-PrabhatNeural';
-export const US_MALE_BASE_VOICE = 'en-US-AndrewNeural';
-export const DEFAULT_VOICE_ID = 'en-US-MikeNeural';
+export const INDIAN_MALE_BASE_VOICE = 'hi-IN-MadhurNeural';
+export const DEFAULT_VOICE_ID = 'en-IN-HimeshNeural';
 
 export interface VoiceProfileConfig {
   id: string;
@@ -17,22 +16,14 @@ export interface VoiceProfileConfig {
 }
 
 export const VOICE_PROFILES: Record<string, VoiceProfileConfig> = {
-  'en-US-MikeNeural': {
-    id: 'en-US-MikeNeural',
-    baseVoice: US_MALE_BASE_VOICE,
-    displayName: 'Mike (American Male · Natural, en-US)',
-    language: 'en-US',
+  'en-IN-HimeshNeural': {
+    id: 'en-IN-HimeshNeural',
+    baseVoice: INDIAN_MALE_BASE_VOICE,
+    displayName: 'Himesh (Indian Male · Free, en-IN)',
+    language: 'en-IN',
     pitch: '+0Hz',
     rate: 1.0,
     isDefault: true,
-  },
-  'en-IN-DilipYoung': {
-    id: 'en-IN-DilipYoung',
-    baseVoice: INDIAN_MALE_BASE_VOICE,
-    displayName: 'Dilip Young (Indian Male · Younger, en-IN)',
-    language: 'en-IN',
-    pitch: '+12Hz',
-    rate: 1.06,
   },
 };
 
@@ -215,12 +206,46 @@ async function streamSingleSentence(
   return combined;
 }
 
+async function synthesizeWithNarakeetHimesh(
+  spokenText: string
+): Promise<Buffer | null> {
+  const apiKey = (process.env.NARAKEET_API_KEY || '').trim();
+  if (!apiKey) {
+    return null;
+  }
+  const resp = await fetch(
+    'https://api.narakeet.com/text-to-speech/mp3?voice=himesh&language=en-IN',
+    {
+      method: 'POST',
+      headers: {
+        'x-api-key': apiKey,
+        accept: 'application/octet-stream',
+        'content-type': 'text/plain; charset=utf-8',
+      },
+      body: spokenText,
+    }
+  );
+  if (!resp.ok) {
+    return null;
+  }
+  const arr = await resp.arrayBuffer();
+  const buf = Buffer.from(arr);
+  return buf.length > 0 ? buf : null;
+}
+
 export async function synthesizeSentenceMp3(
   sentenceText: string,
   voiceId?: string
 ): Promise<Buffer> {
   const profile = resolveVoiceProfile(voiceId);
   const clean = sentenceText.replace(/\s+/g, ' ').trim();
+  const narakeetBuf = await synthesizeWithNarakeetHimesh(
+    formatHumanExpressiveSpeech(clean)
+  ).catch(() => null);
+  if (narakeetBuf) {
+    return narakeetBuf;
+  }
+
   let lastErr: unknown;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const tts = new MsEdgeTTS({

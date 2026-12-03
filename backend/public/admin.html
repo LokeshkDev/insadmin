@@ -236,6 +236,27 @@
     .word-doc-editor h3, .word-preview-box h3 { margin: 12px 0 6px 0; font-size: 17px; color: #0b1f3a; font-weight: 700; }
     .word-doc-editor ul, .word-doc-editor ol, .word-preview-box ul, .word-preview-box ol { margin: 6px 0 10px 24px; padding-left: 8px; }
     .word-doc-editor li, .word-preview-box li { margin-bottom: 4px; }
+    .word-doc-editor table, .word-preview-box table, .acc-admin-body table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0;
+      font-size: 14px;
+      background: #ffffff;
+    }
+    .word-doc-editor th, .word-doc-editor td,
+    .word-preview-box th, .word-preview-box td,
+    .acc-admin-body th, .acc-admin-body td {
+      border: 1px solid #cbd5e1;
+      padding: 7px 10px;
+      vertical-align: top;
+      text-align: left;
+      min-width: 64px;
+    }
+    .word-doc-editor th, .word-preview-box th, .acc-admin-body th {
+      background: #e8eef8;
+      color: #0b1f3a;
+      font-weight: 700;
+    }
     .word-selection-bar {
       background: #fef3c7;
       border-bottom: 1px solid #f59e0b;
@@ -539,7 +560,7 @@
     <div class="brand">⚓ INS RAJALI · NAVY RAJALI ADMIN DASHBOARD</div>
     <div class="row">
       <span class="pill" id="versionBadge">Published: none</span>
-      <button class="btn btn-amber" onclick="publishUpdate()">🚀 Publish Update for Tablets</button>
+      <button class="btn btn-amber" id="publishUpdateBtn" onclick="publishUpdate(this)">🚀 Publish Update for Tablets</button>
       <a class="btn btn-ghost" id="exportBundleLink" href="/api/sync/bundle" target="_blank" style="text-decoration:none">📦 Export JSON Bundle</a>
       <button class="btn btn-red" onclick="logout()">Logout</button>
     </div>
@@ -813,6 +834,11 @@
             <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); execAccWordCmd('insertOrderedList')">1. Numbered</button>
             <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); execAccWordCmd('formatBlock', 'H3')">H3</button>
             <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); execAccWordCmd('formatBlock', 'P')">¶ Normal</button>
+            <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); insertRichTable('accBodyEditor')">⊞ Table</button>
+            <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); modifyRichTable('accBodyEditor', 'addRow')">+ Row</button>
+            <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); modifyRichTable('accBodyEditor', 'addCol')">+ Col</button>
+            <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); modifyRichTable('accBodyEditor', 'delRow')">− Row</button>
+            <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); modifyRichTable('accBodyEditor', 'delTable')">✕ Table</button>
             <button type="button" class="word-ribbon-btn" onmousedown="event.preventDefault(); execAccWordCmd('removeFormat')">Clear Format</button>
           </div>
         </div>
@@ -877,6 +903,12 @@
               <button type="button" class="word-ribbon-btn" title="Align Center" onmousedown="event.preventDefault(); execWordCmd('justifyCenter')">☰</button>
               <button type="button" class="word-ribbon-btn" title="Clear Formatting" onmousedown="event.preventDefault(); execWordCmd('removeFormat')">Clear Format</button>
               <button type="button" class="word-ribbon-btn" onclick="formatWordParagraphs()">Clean Paragraphs</button>
+              <span class="word-divider"></span>
+              <button type="button" class="word-ribbon-btn" title="Insert Table" onmousedown="event.preventDefault(); insertRichTable('ipBodyEditor')">⊞ Table</button>
+              <button type="button" class="word-ribbon-btn" title="Add Row Below" onmousedown="event.preventDefault(); modifyRichTable('ipBodyEditor', 'addRow')">+ Row</button>
+              <button type="button" class="word-ribbon-btn" title="Add Column Right" onmousedown="event.preventDefault(); modifyRichTable('ipBodyEditor', 'addCol')">+ Col</button>
+              <button type="button" class="word-ribbon-btn" title="Remove Current Row" onmousedown="event.preventDefault(); modifyRichTable('ipBodyEditor', 'delRow')">− Row</button>
+              <button type="button" class="word-ribbon-btn" title="Delete Current Table" onmousedown="event.preventDefault(); modifyRichTable('ipBodyEditor', 'delTable')">✕ Table</button>
               <span class="word-divider"></span>
               <button type="button" class="word-ribbon-btn" onclick="insertPauseTag('ipTtsInput', '0.25'); renderIpWordDocumentState()">+ 0.25s</button>
               <button type="button" class="word-ribbon-btn" onclick="insertPauseTag('ipTtsInput', '0.50'); renderIpWordDocumentState()">+ 0.50s</button>
@@ -2097,6 +2129,7 @@
       container.innerHTML = String(rawHtml || '');
       const BLOCK_TAGS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'LI', 'UL', 'OL']);
       const SIMPLE_INLINE = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'BR']);
+      const TABLE_TAGS = new Set(['TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD']);
 
       function cleanNode(node) {
         if (node.nodeType === Node.TEXT_NODE) {
@@ -2113,6 +2146,25 @@
         const inner = Array.from(node.childNodes).map(cleanNode).join('');
 
         if (tag === 'BR') return '<br />';
+        if (TABLE_TAGS.has(tag)) {
+          if (tag === 'TH' || tag === 'TD') {
+            const align = (node.style?.textAlign || '').toLowerCase();
+            const alignAttr = (align === 'center' || align === 'right') ? ` style="text-align:${align}"` : '';
+            const cs = parseInt(node.getAttribute('colspan') || '1', 10);
+            const rs = parseInt(node.getAttribute('rowspan') || '1', 10);
+            const csAttr = cs > 1 ? ` colspan="${Math.min(cs, 12)}"` : '';
+            const rsAttr = rs > 1 ? ` rowspan="${Math.min(rs, 12)}"` : '';
+            const outTag = tag.toLowerCase();
+            return `<${outTag}${alignAttr}${csAttr}${rsAttr}>${inner}</${outTag}>`;
+          }
+          if (tag === 'TR') {
+            return /<(?:th|td)\b/i.test(inner) ? `<tr>${inner}</tr>` : '';
+          }
+          if (tag === 'TABLE') {
+            return /<tr\b/i.test(inner) ? `<table>${inner}</table>` : '';
+          }
+          return inner.trim() ? `<${tag.toLowerCase()}>${inner}</${tag.toLowerCase()}>` : '';
+        }
         if (SIMPLE_INLINE.has(tag)) {
           const outTag = tag === 'STRONG' ? 'b' : tag === 'EM' ? 'i' : tag.toLowerCase();
           return inner ? `<${outTag}>${inner}</${outTag}>` : '';
@@ -2212,6 +2264,30 @@
           flushInline();
           return;
         }
+        if (tag === 'TABLE') {
+          flushInline();
+          const trList = Array.from(node.querySelectorAll('tr'));
+          trList.forEach(tr => {
+            const cells = Array.from(tr.children).filter(c => {
+              const ct = c.tagName ? c.tagName.toUpperCase() : '';
+              return ct === 'TH' || ct === 'TD';
+            });
+            const cellTexts = cells
+              .map(c => (c.textContent || '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim())
+              .filter(Boolean);
+            if (cellTexts.length > 0) {
+              const parts = cellTexts.map((txt, idx) =>
+                idx < cellTexts.length - 1 ? txt.replace(/[.!?]+$/, ';') : txt
+              );
+              let rowSentence = parts.join(', ').trim();
+              if (rowSentence && !/[.!?]$/.test(rowSentence)) {
+                rowSentence += '.';
+              }
+              if (rowSentence) lines.push(rowSentence);
+            }
+          });
+          return;
+        }
         if (tag === 'P' || tag === 'DIV' || tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4') {
           flushInline();
           Array.from(node.childNodes).forEach(walk);
@@ -2274,6 +2350,98 @@
       } catch {}
       syncWordEditorToFields();
       renderIpWordDocumentState();
+    }
+
+    function refreshEditorAfterTableChange(editorId) {
+      if (editorId === 'ipBodyEditor') {
+        syncWordEditorToFields();
+        renderIpWordDocumentState();
+      }
+    }
+
+    function insertRichTable(editorId) {
+      const editor = document.getElementById(editorId);
+      if (!editor) return;
+      const spec = window.prompt('Insert Table (rows x columns, e.g. 3x2):', '3x2');
+      if (!spec) return;
+      const match = spec.trim().match(/^(\d+)\s*[xX*,×]\s*(\d+)$/);
+      const rows = Math.max(1, Math.min(20, parseInt(match ? match[1] : '3', 10) || 3));
+      const cols = Math.max(1, Math.min(8, parseInt(match ? match[2] : '2', 10) || 2));
+
+      let theadCells = '';
+      for (let c = 0; c < cols; c += 1) {
+        theadCells += `<th>Header ${c + 1}</th>`;
+      }
+      let tbodyRows = '';
+      for (let r = 1; r < rows; r += 1) {
+        let cells = '';
+        for (let c = 0; c < cols; c += 1) {
+          cells += `<td>Item ${r}.${c + 1}</td>`;
+        }
+        tbodyRows += `<tr>${cells}</tr>`;
+      }
+      const html = `<table><thead><tr>${theadCells}</tr></thead>${tbodyRows ? `<tbody>${tbodyRows}</tbody>` : ''}</table><p></p>`;
+      editor.focus();
+      try {
+        document.execCommand('insertHTML', false, html);
+      } catch {
+        editor.insertAdjacentHTML('beforeend', html);
+      }
+      refreshEditorAfterTableChange(editorId);
+    }
+
+    function modifyRichTable(editorId, action) {
+      const editor = document.getElementById(editorId);
+      if (!editor) return;
+      const sel = window.getSelection();
+      let node = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).commonAncestorContainer : null;
+      if (node && node.nodeType === Node.TEXT_NODE) node = node.parentNode;
+      const cell = node && node.closest ? node.closest('td,th') : null;
+      const table = (node && node.closest ? node.closest('table') : null) || editor.querySelector('table:last-of-type');
+      if (!table || !editor.contains(table)) {
+        notice('Place cursor inside a table first.', false);
+        return;
+      }
+
+      if (action === 'delTable') {
+        table.remove();
+        refreshEditorAfterTableChange(editorId);
+        return;
+      }
+
+      const row = cell ? cell.closest('tr') : table.querySelector('tr:last-of-type');
+      if (action === 'addRow') {
+        const refRow = row || table.querySelector('tr');
+        const colCount = refRow ? refRow.children.length : 2;
+        const newTr = document.createElement('tr');
+        for (let i = 0; i < colCount; i += 1) {
+          const td = document.createElement('td');
+          td.textContent = 'Cell';
+          newTr.appendChild(td);
+        }
+        const tbody = table.querySelector('tbody') || table;
+        if (row && row.parentNode === tbody && row.nextSibling) {
+          tbody.insertBefore(newTr, row.nextSibling);
+        } else {
+          tbody.appendChild(newTr);
+        }
+      } else if (action === 'addCol') {
+        const allRows = Array.from(table.querySelectorAll('tr'));
+        allRows.forEach((tr) => {
+          const isHeaderRow = tr.parentNode && tr.parentNode.tagName.toUpperCase() === 'THEAD';
+          const newCell = document.createElement(isHeaderRow ? 'th' : 'td');
+          newCell.textContent = isHeaderRow ? 'Header' : 'Cell';
+          tr.appendChild(newCell);
+        });
+      } else if (action === 'delRow' && row) {
+        const allRows = table.querySelectorAll('tr');
+        if (allRows.length <= 1) {
+          table.remove();
+        } else {
+          row.remove();
+        }
+      }
+      refreshEditorAfterTableChange(editorId);
     }
 
     function handleWordEditorPaste(e) {
@@ -3697,7 +3865,13 @@
       );
     }
 
-    async function publishUpdate() {
+    async function publishUpdate(btnEl) {
+      const btn = btnEl || document.getElementById('publishUpdateBtn');
+      const prevText = btn ? btn.textContent : '🚀 Publish Update for Tablets';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Publishing...';
+      }
       try {
         const res = await api('/api/publish', {
           method: 'POST',
@@ -3706,7 +3880,15 @@
         });
         document.getElementById('versionBadge').textContent = 'Published: ' + res.version;
         notice(`Published ${res.version}! Tablets can now sync from ${apiBase}.`);
-      } catch (e) { notice(e.message, false); }
+        await loadSyncStatus();
+      } catch (e) {
+        notice('Publish failed: ' + (e.message || 'Unknown error'), false);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = prevText;
+        }
+      }
     }
 
     function copySyncUrl() {

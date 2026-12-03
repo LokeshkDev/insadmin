@@ -1,9 +1,8 @@
 /**
  * Shared museum narration configuration for INS Rajali Aircraft Explorer.
  *
- * Uses free downloadable neural voices across the application:
- * - Dilip Young (Indian Male, en-IN)
- * - Mike (American Male, en-US)
+ * Uses free downloadable Indian-accent neural voice across the application:
+ * - Himesh (Indian Male, en-IN Default)
  * with configurable punctuation pause baselines.
  */
 export interface NarrationTimingConfig {
@@ -22,10 +21,10 @@ export const NARRATION_TIMING: NarrationTimingConfig = {
 };
 
 export const APPROVED_VOICE_PROFILE = {
-  voiceId: 'en-US-MikeNeural',
-  displayName: 'Mike (American Male · Natural, en-US)',
-  provider: 'Microsoft Edge Neural (Free Offline Download)',
-  licenseNote: 'Free downloadable American Male (Mike) and Indian Male (Dilip Young) neural speech assets.',
+  voiceId: 'en-IN-HimeshNeural',
+  displayName: 'Himesh (Indian Male · Free, en-IN)',
+  provider: 'Free Edge Neural (Himesh en-IN · Offline Download)',
+  licenseNote: 'Free downloadable Indian Male (Himesh, en-IN) neural speech asset.',
 } as const;
 
 export interface IndianMaleVoiceOption {
@@ -40,29 +39,20 @@ export interface IndianMaleVoiceOption {
 
 export const FREE_INDIAN_MALE_VOICES: readonly IndianMaleVoiceOption[] = [
   {
-    id: 'en-US-MikeNeural',
-    prefKey: 'neural:en-US-MikeNeural',
-    label: '🇺🇸 Mike (American Male · Natural, en-US Free)',
-    shortLabel: 'Mike (en-US)',
-    badge: 'Default · American Accent · Free Offline',
-    language: 'en-US',
-    nativePitch: 0.98,
-  },
-  {
-    id: 'en-IN-DilipYoung',
-    prefKey: 'neural:en-IN-DilipYoung',
-    label: '🇮🇳 Dilip Young (Indian Male · Younger, en-IN Free)',
-    shortLabel: 'Dilip Young (en-IN)',
-    badge: 'Younger · +12Hz · Free Offline',
+    id: 'en-IN-HimeshNeural',
+    prefKey: 'neural:en-IN-HimeshNeural',
+    label: '🇮🇳 Himesh (Indian Male · en-IN Free Default)',
+    shortLabel: 'Himesh (en-IN)',
+    badge: 'Default · Indian Accent · Free Offline',
     language: 'en-IN',
-    nativePitch: 1.12,
+    nativePitch: 1.0,
   },
 ];
 
 export function resolveSelectedIndianVoiceProfile(
   voicePreference?: string,
 ): IndianMaleVoiceOption {
-  const pref = (voicePreference || 'neural:en-US-MikeNeural').trim();
+  const pref = (voicePreference || 'neural:en-IN-HimeshNeural').trim();
   if (pref.startsWith('neural:')) {
     const id = pref.slice('neural:'.length).trim();
     const matched = FREE_INDIAN_MALE_VOICES.find(v => v.id === id);

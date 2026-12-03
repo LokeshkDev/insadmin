@@ -637,13 +637,150 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
             onLayout={e => {
               sentencesWrapYRef.current[item._id] = e.nativeEvent.layout.y;
             }}>
-            {parsed.blocks.map((block, bIdx) => {
-              const isList = block.type === 'bullet' || block.type === 'numbered';
-              const isBulletBlockActive =
-                isList &&
-                block.sentences.some(s => s.sentenceIndex === activeSentenceIdx);
-              const firstBulletSeg = block.sentences[0];
-              return (
+                {parsed.blocks.map((block, bIdx) => {
+                  const isList = block.type === 'bullet' || block.type === 'numbered';
+                  const isBulletBlockActive =
+                    isList &&
+                    block.sentences.some(s => s.sentenceIndex === activeSentenceIdx);
+                  const firstBulletSeg = block.sentences[0];
+                  if (block.type === 'table' && block.tableRows && block.tableRows.length > 0) {
+                    const maxCols = Math.max(
+                      1,
+                      ...block.tableRows.map(r =>
+                        r.cells.reduce((acc, c) => acc + (c.colSpan || 1), 0),
+                      ),
+                    );
+                    const needsHorizontalScroll = maxCols > 4;
+                    const tableInner = (
+                      <View
+                        style={[
+                          styles.tableWrap,
+                          needsHorizontalScroll && styles.tableWrapWide,
+                        ]}>
+                        {block.tableRows.map((row, rIdx) => {
+                          const isRowHighlighted =
+                            row.spokenText.length > 0 &&
+                            activeSentenceIdx === row.sentenceIndex;
+                          const rowSentenceRanges =
+                            perSentenceRanges[row.sentenceIndex] ?? [];
+                          return (
+                            <TouchableOpacity
+                              key={`tbl_r_${rIdx}`}
+                              activeOpacity={0.78}
+                              disabled={!row.spokenText}
+                              onPress={() => {
+                                if (row.spokenText) {
+                                  onTTSPlay(item, row.spokenText, row.sentenceIndex);
+                                }
+                              }}
+                              onLayout={e => {
+                                if (row.spokenText) {
+                                  sentenceYRef.current[
+                                    `${item._id}_${row.sentenceIndex}`
+                                  ] =
+                                    (blockYRef.current[`${item._id}_${bIdx}`] || 0) +
+                                    e.nativeEvent.layout.y;
+                                }
+                              }}
+                              accessibilityRole="button"
+                              accessibilityLabel={
+                                row.spokenText
+                                  ? `Read table row: ${row.spokenText}`
+                                  : undefined
+                              }
+                              style={[
+                                styles.tableRow,
+                                row.isHeader && styles.tableHeaderRow,
+                                rIdx % 2 === 1 && !row.isHeader && styles.tableAltRow,
+                                rIdx === block.tableRows!.length - 1 &&
+                                  styles.tableLastRow,
+                                isRowHighlighted && styles.tableRowHighlighted,
+                              ]}>
+                              {row.cells.map((cell, cIdx) => {
+                                const alignStyle: TextStyle | undefined =
+                                  cell.align === 'center'
+                                    ? {textAlign: 'center'}
+                                    : cell.align === 'right'
+                                      ? {textAlign: 'right'}
+                                      : undefined;
+                                const cellStart = cell.spokenStart ?? -1;
+                                const cellEnd = cell.spokenEnd ?? -1;
+                                const cellRanges: Array<{
+                                  start: number;
+                                  end: number;
+                                  image: ImageItem;
+                                }> = [];
+                                if (cellStart >= 0 && cellEnd > cellStart) {
+                                  for (const r of rowSentenceRanges) {
+                                    const ovStart = Math.max(r.start, cellStart);
+                                    const ovEnd = Math.min(r.end, cellEnd);
+                                    if (ovEnd > ovStart) {
+                                      cellRanges.push({
+                                        start: Math.max(0, ovStart - cellStart),
+                                        end: Math.min(
+                                          cell.plainText.length,
+                                          ovEnd - cellStart,
+                                        ),
+                                        image: r.image,
+                                      });
+                                    }
+                                  }
+                                }
+                                return (
+                                  <View
+                                    key={`tbl_c_${cIdx}`}
+                                    style={[
+                                      styles.tableCell,
+                                      {flex: cell.colSpan || 1},
+                                      cIdx < row.cells.length - 1 &&
+                                        styles.tableCellBorderRight,
+                                    ]}>
+                                    <Text
+                                      style={[
+                                        styles.tableCellText,
+                                        row.isHeader && styles.tableHeaderCellText,
+                                        alignStyle,
+                                        isRowHighlighted &&
+                                          styles.sentenceHighlightedText,
+                                      ]}>
+                                      {renderRunsWithHighlights(
+                                        cell.runs,
+                                        cell.plainText,
+                                        cellRanges,
+                                        row.isHeader
+                                          ? styles.tableHeaderCellText
+                                          : undefined,
+                                      )}
+                                    </Text>
+                                  </View>
+                                );
+                              })}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    );
+                    return (
+                      <View
+                        key={`blk_${bIdx}`}
+                        onLayout={e => {
+                          blockYRef.current[`${item._id}_${bIdx}`] =
+                            e.nativeEvent.layout.y;
+                        }}
+                        style={styles.blockTableWrap}>
+                        {needsHorizontalScroll ? (
+                          <ScrollView
+                            horizontal
+                            showsHorizontalScrollIndicator={true}>
+                            {tableInner}
+                          </ScrollView>
+                        ) : (
+                          tableInner
+                        )}
+                      </View>
+                    );
+                  }
+                  return (
                 <View
                   key={`blk_${bIdx}`}
                   onLayout={e => {
@@ -1060,6 +1197,60 @@ const styles = StyleSheet.create({
     color: '#9A3412',
     fontWeight: typography.fontWeightBold,
     textDecorationLine: 'underline',
+  },
+  blockTableWrap: {
+    marginVertical: 6,
+  },
+  tableWrap: {
+    width: '100%',
+    borderWidth: 1,
+    borderColor: 'rgba(11, 31, 58, 0.22)',
+    borderRadius: 6,
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+  },
+  tableWrapWide: {
+    minWidth: 520,
+  },
+  tableRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(11, 31, 58, 0.14)',
+  },
+  tableHeaderRow: {
+    backgroundColor: 'rgba(11, 61, 145, 0.09)',
+  },
+  tableAltRow: {
+    backgroundColor: 'rgba(248, 250, 252, 0.85)',
+  },
+  tableLastRow: {
+    borderBottomWidth: 0,
+  },
+  tableRowHighlighted: {
+    backgroundColor: 'rgba(217, 119, 6, 0.18)',
+    borderLeftWidth: 3,
+    borderLeftColor: '#D97706',
+  },
+  tableCell: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    justifyContent: 'center',
+    minWidth: 68,
+  },
+  tableCellBorderRight: {
+    borderRightWidth: 1,
+    borderRightColor: 'rgba(11, 31, 58, 0.14)',
+  },
+  tableCellText: {
+    color: '#1E293B',
+    fontFamily: typography.fontSans,
+    fontSize: typography.bodySM,
+    lineHeight: 20,
+  },
+  tableHeaderCellText: {
+    color: '#0B1F3A',
+    fontWeight: typography.fontWeightBold,
   },
   emptyBox: {
     backgroundColor: 'rgba(255, 255, 255, 0.80)',

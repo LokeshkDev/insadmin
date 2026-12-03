@@ -86,7 +86,13 @@ export const contentService = {
 
   buildTTSQueue(locationId: string, language?: string): string[] {
     const loaded = this.loadLocationContent(locationId, language);
+    const accordionSectionIds = new Set(
+      loaded.sections
+        .filter(sec => sec.layoutType === 'accordion')
+        .map(sec => sec._id),
+    );
     return loaded.infoPoints
+      .filter(ip => !accordionSectionIds.has(ip.sectionId))
       .map(ip => ip.ttsText.trim())
       .filter(text => text.length > 0);
   },
