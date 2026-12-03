@@ -74,9 +74,8 @@ export const HOMEPAGE_WELCOME_SCRIPT =
  * Relative asset paths inside android/app/src/main/assets/
  */
 export const OFFLINE_AUDIO_PATHS = {
-  welcomeRelativeAsset: 'audio/welcome_prabhat.mp3',
-  manifestRelativeAsset: 'audio/prabhat_manifest.json',
-  welcomeSourceUri: 'asset://audio/welcome_prabhat.mp3',
+  welcomeRelativeAsset: 'audio/welcome_neerja.mp3',
+  welcomeSourceUri: 'asset://audio/welcome_neerja.mp3',
 } as const;
 
 export interface VoiceManifestEntry {

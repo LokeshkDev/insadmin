@@ -124,6 +124,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
 
   const tapCountRef = useRef(0);
   const lastTapRef = useRef(0);
+  const welcomePendingRef = useRef(Boolean(route.params?.autoPlayWelcome));
 
   const loadSectionCardsForLocation = useCallback((locId: string | null) => {
     if (!locId) {
@@ -197,7 +198,8 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
           loadSectionCardsForLocation(initialLocId);
           loadAllGroups(initialLocId);
 
-          if (route.params?.autoPlayWelcome) {
+          if (welcomePendingRef.current) {
+            welcomePendingRef.current = false;
             navigation.setParams({autoPlayWelcome: undefined});
             ttsService.playWelcome().catch(() => undefined);
           }
@@ -217,7 +219,6 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
       loadAllGroups,
       loadSectionCardsForLocation,
       navigation,
-      route.params?.autoPlayWelcome,
     ]),
   );
 

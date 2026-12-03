@@ -17,6 +17,7 @@ import {
   FREE_INDIAN_MALE_VOICES,
   HOMEPAGE_WELCOME_SCRIPT,
   NARRATION_TIMING,
+  OFFLINE_AUDIO_PATHS,
   resolvePunctuationPauseMs,
   resolveSelectedIndianVoiceId,
   resolveSelectedIndianVoiceProfile,
@@ -1770,16 +1771,15 @@ export const ttsService = {
       // Ignore native TTS stop errors
     }
 
-    let customWelcome = findVoiceClipForText(HOMEPAGE_WELCOME_SCRIPT);
+    const customWelcome = findVoiceClipForText(HOMEPAGE_WELCOME_SCRIPT);
+    const candidates = [
+      customWelcome,
+      OFFLINE_AUDIO_PATHS.welcomeSourceUri,
+    ].filter((v): v is string => Boolean(v));
+
     if (!customWelcome && shouldUseNeuralIndianVoice('en')) {
-      customWelcome = await fetchAndCacheNeuralClip(HOMEPAGE_WELCOME_SCRIPT).catch(
-        () => null,
-      );
-      if (useTtsStore.getState().status === 'playing') {
-        return false;
-      }
+      fetchAndCacheNeuralClip(HOMEPAGE_WELCOME_SCRIPT).catch(() => null);
     }
-    const candidates = [customWelcome].filter((v): v is string => Boolean(v));
 
     activePlaybackMode = 'welcome_mp3';
     store.setWelcomeStatus('playing', null);
