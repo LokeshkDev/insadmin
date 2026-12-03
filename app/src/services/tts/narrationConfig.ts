@@ -68,7 +68,7 @@ export function resolveSelectedIndianVoiceId(voicePreference?: string): string {
 }
 
 export const HOMEPAGE_WELCOME_SCRIPT =
-  'Welcome to TUPOLEV 142M Walkthrough Museum.';
+  'Welcome to T U 142 M Walkthrough Museum.';
 
 /**
  * Relative asset paths inside android/app/src/main/assets/
