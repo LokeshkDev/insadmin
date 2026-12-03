@@ -63,8 +63,26 @@
       font-weight: 600;
       cursor: pointer;
       font-size: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
     }
     .btn:hover { opacity: 0.92; }
+    .btn:disabled { opacity: 0.68; cursor: not-allowed; }
+    .btn-spinner {
+      width: 13px;
+      height: 13px;
+      border: 2px solid currentColor;
+      border-right-color: transparent;
+      border-radius: 50%;
+      display: inline-block;
+      animation: btnSpin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+    @keyframes btnSpin {
+      to { transform: rotate(360deg); }
+    }
     .btn-amber { background: var(--amber); color: #ffffff; }
     .btn-green { background: var(--green); color: #ffffff; }
     .btn-red { background: rgba(220,38,38,0.1); color: var(--red); border: 1px solid var(--red); }
@@ -716,7 +734,7 @@
           <label>Highlighted Trigger Text (optional — opens popup when read or tapped)</label>
           <input id="imgLinkedPhraseInput" placeholder="e.g. the low-pressure fuel system" />
         </div>
-        <button class="btn btn-green" onclick="uploadImage()">⬆ Upload Image</button>
+        <button id="uploadImageBtn" class="btn btn-green" onclick="uploadImage()">⬆ Upload Image</button>
       </div>
       <div id="imagesGrid" class="img-grid"></div>
     </div>
@@ -796,7 +814,7 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-ghost" onclick="closeModal('sectionModal')">Cancel</button>
-        <button class="btn btn-green" onclick="submitSectionModal()">Save Section</button>
+        <button id="secSaveBtn" class="btn btn-green" onclick="submitSectionModal()">Save Section</button>
       </div>
     </div>
   </div>
@@ -1014,7 +1032,7 @@
               <strong style="color:var(--accent);font-size:14px">3. Mark Exact Parts Inside Image (<span id="ipInlineMarksCount">0</span>)</strong>
               <div class="row" style="gap:6px">
                 <input id="ipReplaceImgFile" type="file" accept="image/*" class="hidden" onchange="replaceInlineEditingImage()" />
-                <button type="button" class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="document.getElementById('ipReplaceImgFile').click()">🔄 Replace Photo</button>
+                <button type="button" id="ipReplacePhotoBtn" class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="document.getElementById('ipReplaceImgFile').click()">🔄 Replace Photo</button>
                 <button type="button" class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="clearInlineHighlight()">Clear Marks</button>
               </div>
             </div>
@@ -1694,7 +1712,7 @@
             <div style="display:flex;align-items:center">${secThumbHtml}<div><strong>${sec.displayOrder}. ${sec.title}</strong>${secDescHtml}</div></div>
             <div class="row">
               <button class="btn btn-ghost" onclick="openSectionModal('${sec._id}')">Edit Section</button>
-              <button class="btn btn-ghost" onclick="triggerDirectSectionUpload('${sec._id}')">📷 Upload Cover</button>
+              <button class="btn btn-ghost" onclick="triggerDirectSectionUpload('${sec._id}', this)">📷 Upload Cover</button>
               <button class="btn btn-amber" onclick="openExistingImagesModal('directSection', '${sec._id}')">🖼 Existing</button>
               <button class="btn btn-red" onclick="deleteSection('${sec._id}')">Delete</button>
             </div>
@@ -1786,9 +1804,27 @@
     }
 
     let directUploadSectionId = null;
+    let directUploadBtn = null;
 
-    function triggerDirectSectionUpload(secId) {
+    function setUploadBtnLoading(btnOrId, isLoading, loadingText = 'Uploading...') {
+      const btn = typeof btnOrId === 'string' ? document.getElementById(btnOrId) : btnOrId;
+      if (!btn) return;
+      if (isLoading) {
+        if (btn.dataset.origHtml === undefined) btn.dataset.origHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>${escapeHtmlAttr(loadingText)}</span>`;
+      } else {
+        btn.disabled = false;
+        if (btn.dataset.origHtml !== undefined) {
+          btn.innerHTML = btn.dataset.origHtml;
+          delete btn.dataset.origHtml;
+        }
+      }
+    }
+
+    function triggerDirectSectionUpload(secId, btnEl = null) {
       directUploadSectionId = secId;
+      directUploadBtn = btnEl;
       const el = document.getElementById('directSecImageInput');
       if (!el) return;
       el.value = '';
@@ -1798,6 +1834,8 @@
     async function handleDirectSectionImageUpload() {
       const el = document.getElementById('directSecImageInput');
       if (!directUploadSectionId || !el || !el.files || !el.files[0]) return;
+      const activeBtn = directUploadBtn;
+      setUploadBtnLoading(activeBtn, true, 'Uploading...');
       try {
         const prepared = await prepareImageFileForUpload(el.files[0]);
         const fd = new FormData();
@@ -1812,8 +1850,10 @@
       } catch (e) {
         notice(e.message, false);
       } finally {
+        setUploadBtnLoading(activeBtn, false);
         el.value = '';
         directUploadSectionId = null;
+        directUploadBtn = null;
       }
     }
 
@@ -1881,6 +1921,8 @@
       const layoutType = document.getElementById('secLayoutTypeInput').value === 'accordion' ? 'accordion' : 'standard';
       const secFile = document.getElementById('secImageInput').files?.[0];
       if (!title) { notice('Section title is required.', false); return; }
+      const saveBtn = document.getElementById('secSaveBtn');
+      if (secFile) setUploadBtnLoading(saveBtn, true, 'Uploading...');
       try {
         let savedSection = null;
         if (editingSectionId) {
@@ -1925,6 +1967,9 @@
         closeModal('sectionModal');
         await loadSections();
       } catch (e) { notice(e.message, false); }
+      finally {
+        setUploadBtnLoading('secSaveBtn', false);
+      }
     }
 
     function deleteSection(id) {
@@ -2045,9 +2090,7 @@
       const targetId = await saveAccItemDraftIfNeeded();
       if (!targetId) return false;
       const cap = document.getElementById('accImgCaption').value.trim();
-      const btn = document.getElementById('accUploadImgBtn');
-      const prev = btn ? btn.textContent : '+ Upload Photo';
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ Uploading...'; }
+      setUploadBtnLoading('accUploadImgBtn', true, 'Uploading...');
       try {
         const prepared = await prepareImageFileForUpload(fileEl.files[0]);
         const fd = new FormData();
@@ -2069,7 +2112,7 @@
         notice(e.message || 'Photo upload failed.', false);
         return false;
       } finally {
-        if (btn) { btn.disabled = false; btn.textContent = prev; }
+        setUploadBtnLoading('accUploadImgBtn', false);
       }
     }
 
@@ -2966,6 +3009,7 @@
       const fileEl = document.getElementById('ipReplaceImgFile');
       if (!fileEl?.files || !fileEl.files[0]) return;
       const cap = document.getElementById('ipQuickImgCaption').value.trim();
+      setUploadBtnLoading('ipReplacePhotoBtn', true, 'Uploading...');
       try {
         const prepared = await prepareImageFileForUpload(fileEl.files[0]);
         const fd = new FormData();
@@ -2985,6 +3029,8 @@
       } catch (e) {
         fileEl.value = '';
         notice(e.message, false);
+      } finally {
+        setUploadBtnLoading('ipReplacePhotoBtn', false);
       }
     }
 
@@ -3081,14 +3127,9 @@
 
       const capInput = document.getElementById('ipQuickImgCaption');
       const cap = capInput ? capInput.value.trim() : '';
-      const uploadBtn = document.getElementById('ipQuickUploadBtn');
-      const prevBtnText = uploadBtn ? uploadBtn.textContent : '+ Upload Image';
       const trig = readActiveTriggerPayload();
 
-      if (uploadBtn) {
-        uploadBtn.disabled = true;
-        uploadBtn.textContent = '⏳ Uploading...';
-      }
+      setUploadBtnLoading('ipQuickUploadBtn', true, 'Uploading...');
 
       try {
         const prepared = await prepareImageFileForUpload(fileEl.files[0]);
@@ -3129,10 +3170,7 @@
         notice(e.message || 'Image upload failed.', false);
         return false;
       } finally {
-        if (uploadBtn) {
-          uploadBtn.disabled = false;
-          uploadBtn.textContent = prevBtnText;
-        }
+        setUploadBtnLoading('ipQuickUploadBtn', false);
       }
     }
 
@@ -3497,6 +3535,7 @@
         fileInput.click();
         return;
       }
+      setUploadBtnLoading('uploadImageBtn', true, 'Uploading...');
       try {
         const preparedFile = await prepareImageFileForUpload(fileInput.files[0]);
         const fd = new FormData();
@@ -3515,6 +3554,9 @@
         notice('Image uploaded & saved! Click "Publish Update for Tablets" to package it.');
         await loadImagesForSelected();
       } catch (e) { notice(e.message, false); }
+      finally {
+        setUploadBtnLoading('uploadImageBtn', false);
+      }
     }
 
     function renderMultiMarksOverlay(boxesLayerId, arrowSvgId, markerId, marks, draftBoxId, draftState) {

@@ -1,5 +1,6 @@
 import React, {useCallback, useState} from 'react';
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
   Image,
@@ -144,6 +145,8 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   const [uploadingSectionId, setUploadingSectionId] = useState<string | null>(
     null,
   );
+  const [uploadingSectionModal, setUploadingSectionModal] = useState(false);
+  const [uploadingPhraseImage, setUploadingPhraseImage] = useState(false);
 
   // Section modal state
   const [sectionModalOpen, setSectionModalOpen] = useState(false);
@@ -264,6 +267,10 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   };
 
   const pickImageForSectionModal = async () => {
+    if (uploadingSectionModal) {
+      return;
+    }
+    setUploadingSectionModal(true);
     try {
       const picked = await pickAndCopyMediaAsset('section_draft');
       if (!picked) {
@@ -275,6 +282,8 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
       const msg =
         err instanceof Error ? err.message : 'Could not select section image.';
       Alert.alert('Image Import Failed', msg);
+    } finally {
+      setUploadingSectionModal(false);
     }
   };
 
@@ -515,10 +524,14 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   };
 
   const uploadAndLinkPhraseImage = async () => {
+    if (uploadingPhraseImage) {
+      return;
+    }
     const ipId = ensureInfoPointDraftSaved();
     if (!ipId) {
       return;
     }
+    setUploadingPhraseImage(true);
     try {
       const picked = await pickAndCopyMediaAsset('exhibit');
       if (!picked) {
@@ -540,6 +553,8 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
       const msg =
         err instanceof Error ? err.message : 'Could not import selected image.';
       Alert.alert('Image Import Failed', msg);
+    } finally {
+      setUploadingPhraseImage(false);
     }
   };
 
@@ -794,13 +809,18 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                   style={styles.smallBtn}
                   disabled={uploadingSectionId === item._id}
                   onPress={() => pickSectionImage(item)}>
-                  <Text style={styles.smallBtnText}>
-                    {uploadingSectionId === item._id
-                      ? 'Importing…'
-                      : sectionImages[item._id]
-                        ? 'Change Image'
-                        : 'Set Image'}
-                  </Text>
+                  <View style={styles.btnLoaderRow}>
+                    {uploadingSectionId === item._id ? (
+                      <ActivityIndicator size="small" color={colors.accent} />
+                    ) : null}
+                    <Text style={styles.smallBtnText}>
+                      {uploadingSectionId === item._id
+                        ? 'Uploading…'
+                        : sectionImages[item._id]
+                          ? 'Change Image'
+                          : 'Set Image'}
+                    </Text>
+                  </View>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.smallBtn, styles.existingPickBtn]}
@@ -996,10 +1016,20 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
               )}
               <TouchableOpacity
                 style={styles.smallBtn}
+                disabled={uploadingSectionModal}
                 onPress={pickImageForSectionModal}>
-                <Text style={styles.smallBtnText}>
-                  {sectionModalImagePath ? 'Change Image' : 'Upload Image'}
-                </Text>
+                <View style={styles.btnLoaderRow}>
+                  {uploadingSectionModal ? (
+                    <ActivityIndicator size="small" color={colors.accent} />
+                  ) : null}
+                  <Text style={styles.smallBtnText}>
+                    {uploadingSectionModal
+                      ? 'Uploading…'
+                      : sectionModalImagePath
+                        ? 'Change Image'
+                        : 'Upload Image'}
+                  </Text>
+                </View>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.smallBtn, styles.existingPickBtn]}
@@ -1255,8 +1285,16 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={styles.saveBtn}
+                      disabled={uploadingPhraseImage}
                       onPress={uploadAndLinkPhraseImage}>
-                      <Text style={styles.saveBtnText}>+ Upload Image</Text>
+                      <View style={styles.btnLoaderRow}>
+                        {uploadingPhraseImage ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : null}
+                        <Text style={styles.saveBtnText}>
+                          {uploadingPhraseImage ? 'Uploading…' : '+ Upload Image'}
+                        </Text>
+                      </View>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={[styles.smallBtn, styles.existingPickBtn]}
@@ -1661,6 +1699,11 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     paddingHorizontal: spacing.lg,
     paddingVertical: 10,
+  },
+  btnLoaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   saveBtnText: {
     color: '#FFFFFF',

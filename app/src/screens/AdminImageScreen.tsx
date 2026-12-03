@@ -1,5 +1,6 @@
 import React, {useCallback, useState} from 'react';
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
   Image,
@@ -66,6 +67,7 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
   const [highlightMarks, setHighlightMarks] = useState<ImageHighlightMark[]>([]);
   const [highlightLabelInput, setHighlightLabelInput] = useState('');
   const [previewBoxSize, setPreviewBoxSize] = useState({w: 1, h: 1});
+  const [uploadingImage, setUploadingImage] = useState(false);
   const bumpContentRevision = useContentStore(
     state => state.bumpContentRevision,
   );
@@ -91,11 +93,15 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
   );
 
   const handleAddImage = async () => {
+    if (uploadingImage) {
+      return;
+    }
     if (!selectedInfoPointId) {
       Alert.alert('Select Topic', 'Select an information point first.');
       return;
     }
 
+    setUploadingImage(true);
     try {
       const result = await launchImageLibrary({
         mediaType: 'photo',
@@ -166,6 +172,8 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
       const msg =
         err instanceof Error ? err.message : 'Could not import selected image.';
       Alert.alert('Import Failed', msg);
+    } finally {
+      setUploadingImage(false);
     }
   };
 
@@ -265,8 +273,16 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
           })}
         </ScrollView>
 
-        <TouchableOpacity style={styles.addBtn} onPress={handleAddImage}>
-          <Text style={styles.addBtnText}>+ Add Image</Text>
+        <TouchableOpacity
+          style={[styles.addBtn, {flexDirection: 'row', alignItems: 'center', gap: 6}]}
+          disabled={uploadingImage}
+          onPress={handleAddImage}>
+          {uploadingImage ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : null}
+          <Text style={styles.addBtnText}>
+            {uploadingImage ? 'Uploading…' : '+ Add Image'}
+          </Text>
         </TouchableOpacity>
       </View>
 
