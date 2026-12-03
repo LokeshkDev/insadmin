@@ -291,15 +291,13 @@ router.post(
         parsedMarks !== undefined
           ? resolveImageHighlightFields({ highlightMarks: parsedMarks })
           : resolveImageHighlightFields({
-              highlightMarks: srcImg?.highlightMarks,
-              highlightX: parseOptionalUnit(highlightX) ?? srcImg?.highlightX ?? null,
-              highlightY: parseOptionalUnit(highlightY) ?? srcImg?.highlightY ?? null,
-              highlightW: parseOptionalUnit(highlightW) ?? srcImg?.highlightW ?? null,
-              highlightH: parseOptionalUnit(highlightH) ?? srcImg?.highlightH ?? null,
-              highlightLabel:
-                typeof highlightLabel === 'string'
-                  ? highlightLabel.trim()
-                  : srcImg?.highlightLabel || '',
+              // Never inherit previous phrase's boxes/arrows when reusing a photo for a new highlight.
+              highlightMarks: undefined,
+              highlightX: parseOptionalUnit(highlightX),
+              highlightY: parseOptionalUnit(highlightY),
+              highlightW: parseOptionalUnit(highlightW),
+              highlightH: parseOptionalUnit(highlightH),
+              highlightLabel: typeof highlightLabel === 'string' ? highlightLabel.trim() : '',
             });
 
       const existingCount = await Image.countDocuments({ infoPointId: cleanInfoPointId });

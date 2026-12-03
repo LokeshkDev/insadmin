@@ -569,7 +569,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
             />
             {marks.map((mark, idx) => (
               <Animated.View
-                key={`mark_box_${idx}_${mark.x}_${mark.y}`}
+                key={`${current._id}_mark_box_${idx}_${mark.x}_${mark.y}`}
                 pointerEvents="none"
                 style={[
                   styles.highlightBox,
@@ -596,7 +596,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
                   },
                 ]}>
                 {arrowGeometries.map(g => (
-                  <React.Fragment key={`arrow_group_${g.idx}`}>
+                  <React.Fragment key={`${current._id}_arrow_group_${g.idx}`}>
                     {/* Expanding beacon ring right on target spot inside box */}
                     <Animated.View
                       style={[

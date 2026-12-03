@@ -585,11 +585,8 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
         linkedPhrase: markerPhraseInput.trim() || undefined,
         linkedPhraseEndMode: markerAutoClose ? 'sentence' : 'manual',
         autoCloseOnEnd: markerAutoClose,
-        highlightX: entry.highlightX,
-        highlightY: entry.highlightY,
-        highlightW: entry.highlightW,
-        highlightH: entry.highlightH,
-        highlightLabel: entry.highlightLabel,
+        // Keep reused images isolated per highlighted phrase with zero copied marks.
+        highlightMarks: [],
       });
       bumpContentRevision();
       setIpImages(getImages(ipId));
