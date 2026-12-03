@@ -16,7 +16,7 @@ export interface NavyRajaliLogoProps {
   showText?: boolean;
 }
 
-const RAJALI_CREST = require('../../assets/crest_312.png');
+const RAJALI_CREST = require('../../assets/ins-rajali.png');
 
 const NavyRajaliLogo: React.FC<NavyRajaliLogoProps> = ({
   size = 'large',

@@ -139,10 +139,12 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
   const renderStyledRuns = (
     runs: InlineStyleRun[],
     baseStyle?: TextStyle,
+    uppercase = false,
   ): React.ReactNode => {
     return runs.map((run, idx) => {
+      const displayText = uppercase ? run.text.toUpperCase() : run.text;
       if (!run.bold && !run.italic && !run.underline) {
-        return run.text;
+        return displayText;
       }
       return (
         <Text
@@ -154,7 +156,7 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
             fontStyle: run.italic ? 'italic' : undefined,
             textDecorationLine: run.underline ? 'underline' : undefined,
           }}>
-          {run.text}
+          {displayText}
         </Text>
       );
     });
@@ -164,6 +166,7 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
     block: RichBlock,
     baseStyle: TextStyle | undefined,
     keyPrefix: string,
+    uppercase = false,
   ): React.ReactNode => {
     if (block.sentences && block.sentences.length > 0) {
       const nodes: React.ReactNode[] = [];
@@ -173,13 +176,13 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
         }
         nodes.push(
           <React.Fragment key={`${keyPrefix}_sent_${si}`}>
-            {renderStyledRuns(seg.runs, baseStyle)}
+            {renderStyledRuns(seg.runs, baseStyle, uppercase)}
           </React.Fragment>,
         );
       });
       return nodes;
     }
-    return renderStyledRuns(block.runs, baseStyle);
+    return renderStyledRuns(block.runs, baseStyle, uppercase);
   };
 
   const renderRichBody = (point: InfoPoint) => {
@@ -293,6 +296,7 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
               block,
               isHeading ? styles.headingText : undefined,
               `blk_${bIdx}`,
+              isHeading,
             )}
           </Text>
         </View>
@@ -310,7 +314,7 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
                 {stationLabel} · SECTION
               </Text>
             ) : null}
-            <Text style={styles.locationTitle}>{topTitle}</Text>
+            <Text style={styles.locationTitle}>{(topTitle || '').toUpperCase()}</Text>
             {topDesc ? (
               <Text style={styles.locationIntro}>{topDesc}</Text>
             ) : null}
@@ -377,7 +381,7 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
                         styles.tabLabel,
                         isActive && styles.tabLabelActive,
                       ]}>
-                      {section.title}
+                      {(section.title || '').toUpperCase()}
                     </Text>
                   </AnimaxxingPressable>
                 </View>
@@ -429,7 +433,7 @@ const AccordionSectionPanel: React.FC<AccordionSectionPanelProps> = ({
                     </Text>
                   </View>
                   <Text style={styles.accordionTitle} numberOfLines={2}>
-                    {pt.title}
+                    {(pt.title || '').toUpperCase()}
                   </Text>
                   <View
                     style={[
@@ -684,7 +688,7 @@ const styles = StyleSheet.create({
   },
   listMarker: {
     width: 24,
-    color: '#0B3D91',
+    color: '#D97706',
     fontFamily: typography.fontSans,
     fontSize: 16,
     fontWeight: typography.fontWeightBold,

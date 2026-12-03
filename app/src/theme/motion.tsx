@@ -652,6 +652,74 @@ export const PingBeacon: React.FC<PingBeaconProps> = ({
   );
 };
 
+export interface BlinkingDotProps {
+  color?: string;
+  size?: number;
+  reduceMotion?: boolean;
+  active?: boolean;
+}
+
+/**
+ * Compact blinking indicator dot for active screen-reader highlighted rows.
+ */
+export const BlinkingDot: React.FC<BlinkingDotProps> = ({
+  color = '#1D5FD1',
+  size = 8,
+  reduceMotion = false,
+  active = true,
+}) => {
+  const pulse = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (!active || reduceMotion) {
+      pulse.stopAnimation();
+      pulse.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 0.22,
+          duration: 480,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 480,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+    };
+  }, [active, pulse, reduceMotion]);
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: color,
+        opacity: pulse,
+        transform: [
+          {
+            scale: pulse.interpolate({
+              inputRange: [0.22, 1],
+              outputRange: [0.78, 1.12],
+            }),
+          },
+        ],
+      }}
+    />
+  );
+};
+
 const beaconStyles = StyleSheet.create({
   wrap: {
     alignItems: 'center',

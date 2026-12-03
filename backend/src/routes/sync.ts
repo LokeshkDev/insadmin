@@ -164,7 +164,7 @@ router.get(
           .map((sec) => sec._id)
       );
       const voiceScripts = [
-        'Namaste, Welcome to I N S 312, TUPOLEV 142M Walkthrough Museum.',
+        'Welcome to TUPOLEV 142M Walkthrough Museum.',
         ...infoPoints
           .filter((ip) => !accordionSectionIds.has(ip.sectionId))
           .map((ip) => ip.ttsText || ip.body || ''),

@@ -732,7 +732,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
 
       {current?.caption ? (
         <Text style={styles.caption} numberOfLines={2}>
-          {current.caption}
+          {current.caption.toUpperCase()}
         </Text>
       ) : null}
     </View>

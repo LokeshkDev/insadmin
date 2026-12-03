@@ -135,7 +135,7 @@ const EntryScreen: React.FC<Props> = ({navigation}) => {
         </Animated.View>
 
         <SplitHeadline
-          text="Walkthrough Museum"
+          text="WALKTHROUGH MUSEUM"
           delay={220}
           stepMs={95}
           duration={460}

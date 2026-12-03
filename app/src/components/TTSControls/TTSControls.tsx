@@ -53,7 +53,7 @@ const TTSControls: React.FC<TTSControlsProps> = ({
         accessibilityRole="button"
         accessibilityLabel="Previous section">
         <Text style={[styles.navBtnText, !canPrev && styles.navBtnTextDisabled]}>
-          ← Prev
+          ← PREV
         </Text>
       </TouchableOpacity>
 
@@ -65,7 +65,7 @@ const TTSControls: React.FC<TTSControlsProps> = ({
           style={styles.homeBtn}
           accessibilityRole="button"
           accessibilityLabel="Return to home screen">
-          <Text style={styles.homeBtnText}>⌂ Home</Text>
+          <Text style={styles.homeBtnText}>⌂ HOME</Text>
         </TouchableOpacity>
 
         {isReadingOrPaused ? (
@@ -104,7 +104,7 @@ const TTSControls: React.FC<TTSControlsProps> = ({
             styles.navBtnPrimaryText,
             !canNext && styles.navBtnTextDisabled,
           ]}>
-          Next →
+          NEXT →
         </Text>
       </TouchableOpacity>
     </Animated.View>

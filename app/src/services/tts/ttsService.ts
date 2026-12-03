@@ -17,7 +17,6 @@ import {
   FREE_INDIAN_MALE_VOICES,
   HOMEPAGE_WELCOME_SCRIPT,
   NARRATION_TIMING,
-  OFFLINE_AUDIO_PATHS,
   resolvePunctuationPauseMs,
   resolveSelectedIndianVoiceId,
   resolveSelectedIndianVoiceProfile,
@@ -1522,7 +1521,6 @@ export const ttsService = {
         // directly from free Microsoft Edge Neural TTS for local Realm scripts.
         const uniqueSentences = new Set<string>([
           HOMEPAGE_WELCOME_SCRIPT,
-          'Namaste, Welcome to I N S 312, TUPOLEV 142M Walkthrough Museum.',
         ]);
         try {
           const allLocs = getLocations();
@@ -1712,8 +1710,7 @@ export const ttsService = {
     await loadVoiceIndexFromDisk();
     await applyPreferredVoice('en');
     const voiceId = getActiveNeuralVoiceId();
-    const sample =
-      'Namaste, Welcome to I N S 312, TUPOLEV 142M Walkthrough Museum.';
+    const sample = HOMEPAGE_WELCOME_SCRIPT;
     if (shouldUseNeuralIndianVoice('en')) {
       const chunks = parseScriptToChunks(sample);
       await Promise.all(
@@ -1782,11 +1779,7 @@ export const ttsService = {
         return false;
       }
     }
-    const candidates = [
-      customWelcome,
-      OFFLINE_AUDIO_PATHS.welcomeSourceUri,
-      findVoiceClipForText('Welcome to I N S RAJALI.'),
-    ].filter((v): v is string => Boolean(v));
+    const candidates = [customWelcome].filter((v): v is string => Boolean(v));
 
     activePlaybackMode = 'welcome_mp3';
     store.setWelcomeStatus('playing', null);

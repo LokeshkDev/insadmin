@@ -845,8 +845,10 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
 
           <View pointerEvents="none" style={styles.captionRow}>
             <Text style={styles.captionText} numberOfLines={2}>
-              {currentImage?.caption ||
-                'INS Rajali Naval Aviation Archival Photograph'}
+              {(
+                currentImage?.caption ||
+                'INS Rajali Naval Aviation Archival Photograph'
+              ).toUpperCase()}
             </Text>
             {images.length > 1 ? (
               <Text style={styles.counterText}>

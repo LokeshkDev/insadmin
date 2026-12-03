@@ -16,6 +16,7 @@ import {ImageItem, InfoPoint, Section} from '../../store/contentStore';
 import {useTtsStore} from '../../store/ttsStore';
 import {
   AnimaxxingPressable,
+  BlinkingDot,
   MOTION_TOKENS,
   PingBeacon,
   SIGNATURE_EASING,
@@ -395,6 +396,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     fullSentence: string,
     precomputedRanges: Array<{start: number; end: number; image: ImageItem}>,
     baseStyle?: TextStyle,
+    uppercase = false,
   ) => {
     const runStyleFor = (r: InlineStyleRun): TextStyle => ({
       fontWeight: r.bold ? typography.fontWeightBold : baseStyle?.fontWeight,
@@ -418,7 +420,8 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
         }
         const localStart = Math.max(0, sliceStart - rStart);
         const localEnd = Math.min(run.text.length, sliceEnd - rStart);
-        const piece = run.text.slice(localStart, localEnd);
+        const rawPiece = run.text.slice(localStart, localEnd);
+        const piece = uppercase ? rawPiece.toUpperCase() : rawPiece;
         if (!piece) {
           return;
         }
@@ -538,6 +541,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     ) => {
       const isHighlighted = activeSentenceIdx === seg.sentenceIndex;
       const isHeading = block.type === 'heading';
+      const isListBlock = block.type === 'bullet' || block.type === 'numbered';
       const alignStyle: TextStyle | undefined =
         block.align === 'center'
           ? {textAlign: 'center'}
@@ -550,8 +554,21 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
           key={`sent_${seg.sentenceIndex}_${segIdx}`}
           style={[
             styles.sentenceRow,
-            isHighlighted && styles.sentenceHighlighted,
+            isHighlighted &&
+              (isListBlock
+                ? styles.listSentenceHighlighted
+                : styles.sentenceHighlighted),
           ]}>
+          {isHighlighted ? (
+            <View style={styles.sentenceDotWrap}>
+              <BlinkingDot
+                color={isListBlock ? '#D97706' : '#1D5FD1'}
+                size={8}
+                reduceMotion={reduceMotion}
+                active={ttsStatus === 'playing'}
+              />
+            </View>
+          ) : null}
           <Text
             onPress={() => onTTSPlay(item, seg.text, seg.sentenceIndex)}
             onLayout={e => {
@@ -563,6 +580,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
             style={[
               styles.cardBody,
               styles.sentenceTextBlock,
+              isHighlighted && styles.sentenceTextBlockActive,
               isHeading && styles.blockHeadingText,
               alignStyle,
               isHighlighted && styles.sentenceHighlightedText,
@@ -572,6 +590,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
               seg.text,
               perSentenceRanges[seg.sentenceIndex] ?? [],
               isHeading ? styles.blockHeadingText : undefined,
+              isHeading,
             )}
           </Text>
         </View>
@@ -604,13 +623,15 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
               style={styles.cardTitleWrap}>
               {isSpeakingThis ? (
                 <PingBeacon
-                  color="#F97316"
+                  color="#1D5FD1"
                   size={9}
                   reduceMotion={reduceMotion}
                   active={isSpeakingThis}
                 />
               ) : null}
-              <Text style={styles.cardTitle}>{item.title}</Text>
+              <Text style={styles.cardTitle}>
+                {(item.title || '').toUpperCase()}
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -627,7 +648,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
                   : `Listen to narration for ${item.title}`
               }>
               <Text style={styles.playButtonText}>
-                {isSpeakingThis ? 'Pause' : isPausedThis ? 'Resume' : 'Listen'}
+                {isSpeakingThis ? 'PAUSE' : isPausedThis ? 'RESUME' : 'LISTEN'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -696,6 +717,16 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
                                   styles.tableLastRow,
                                 isRowHighlighted && styles.tableRowHighlighted,
                               ]}>
+                              {isRowHighlighted ? (
+                                <View style={styles.tableRowDotWrap}>
+                                  <BlinkingDot
+                                    color="#1D5FD1"
+                                    size={7}
+                                    reduceMotion={reduceMotion}
+                                    active={ttsStatus === 'playing'}
+                                  />
+                                </View>
+                              ) : null}
                               {row.cells.map((cell, cIdx) => {
                                 const alignStyle: TextStyle | undefined =
                                   cell.align === 'center'
@@ -860,7 +891,9 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
                   {stationLabel} · SECTION
                 </Text>
               ) : null}
-              <Text style={styles.locationTitle}>{topTitle}</Text>
+              <Text style={styles.locationTitle}>
+                {(topTitle || '').toUpperCase()}
+              </Text>
               {topDesc ? (
                 <Text style={styles.locationIntro}>{topDesc}</Text>
               ) : null}
@@ -911,7 +944,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
                       styles.tabLabel,
                       isActive && styles.tabLabelActive,
                     ]}>
-                    {section.title}
+                    {(section.title || '').toUpperCase()}
                   </Text>
                 </AnimaxxingPressable>
               </View>
@@ -1136,6 +1169,11 @@ const styles = StyleSheet.create({
   sentenceTextBlock: {
     width: '100%',
   },
+  sentenceTextBlockActive: {
+    width: undefined,
+    flex: 1,
+    minWidth: 0,
+  },
   blockParagraphWrap: {
     marginBottom: 6,
   },
@@ -1161,14 +1199,14 @@ const styles = StyleSheet.create({
   },
   listMarker: {
     width: 22,
-    color: '#0B3D91',
+    color: '#D97706',
     fontFamily: typography.fontSans,
     fontSize: typography.bodyMD,
     fontWeight: typography.fontWeightBold,
     lineHeight: 25,
   },
   listMarkerActive: {
-    color: '#D97706',
+    color: '#B45309',
   },
   listBody: {
     flex: 1,
@@ -1181,8 +1219,26 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     paddingVertical: 1,
   },
+  sentenceDotWrap: {
+    marginTop: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   sentenceHighlighted: {
-    backgroundColor: 'rgba(217, 119, 6, 0.14)',
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: 'rgba(29, 95, 209, 0.12)',
+    borderLeftWidth: 3,
+    borderLeftColor: '#1D5FD1',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  listSentenceHighlighted: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: 'rgba(217, 119, 6, 0.15)',
     borderLeftWidth: 3,
     borderLeftColor: '#D97706',
     paddingHorizontal: 10,
@@ -1228,9 +1284,15 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0,
   },
   tableRowHighlighted: {
-    backgroundColor: 'rgba(217, 119, 6, 0.18)',
+    backgroundColor: 'rgba(29, 95, 209, 0.14)',
     borderLeftWidth: 3,
-    borderLeftColor: '#D97706',
+    borderLeftColor: '#1D5FD1',
+  },
+  tableRowDotWrap: {
+    paddingLeft: 8,
+    paddingRight: 2,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   tableCell: {
     paddingHorizontal: 10,

@@ -36,8 +36,7 @@ router.get('/pack', async (req: Request, res: Response, next: NextFunction) => {
     );
 
     const scripts = [
-      'Namaste, Welcome to I N S 312, TUPOLEV 142M Walkthrough Museum.',
-      'Welcome to TUPOLEV 142M WALKTHROUGH MUSEUM.',
+      'Welcome to TUPOLEV 142M Walkthrough Museum.',
       ...infoPoints
         .filter((ip) => !accordionSectionIds.has(String(ip.sectionId)))
         .map((ip) => ip.ttsText || ip.body || ''),

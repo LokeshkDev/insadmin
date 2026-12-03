@@ -404,7 +404,7 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
 
             <View style={styles.cardBottomBox}>
               <Text style={styles.cardTitle} numberOfLines={2}>
-                {card.section.title}
+                {(card.section.title || '').toUpperCase()}
               </Text>
               <View style={styles.cardActionButton}>
                 <Text style={styles.cardActionButtonText}>EXHIBIT →</Text>

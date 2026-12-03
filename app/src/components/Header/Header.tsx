@@ -80,7 +80,7 @@ const Header: React.FC<HeaderProps> = ({
 
       <View style={styles.centerSection}>
         <Text style={styles.locationTitle} numberOfLines={1}>
-          {locationTitle}
+          {(locationTitle || '').toUpperCase()}
         </Text>
       </View>
 
