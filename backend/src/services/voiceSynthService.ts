@@ -271,9 +271,99 @@ export async function synthesizeSentenceMp3(
   throw lastErr instanceof Error ? lastErr : new Error('TTS synthesis failed');
 }
 
+export interface EnsureVoiceClipsOptions {
+  maxWaitMs?: number;
+}
+
+const activeWarmups = new Set<string>();
+
+async function synthesizeMissingVoiceClips(
+  hashes: string[],
+  uniqueSentences: Map<string, string>,
+  profile: VoiceProfileConfig,
+  existingSet?: Set<string>,
+  deadline?: number
+): Promise<void> {
+  let sharedTts: MsEdgeTTS | null = null;
+  try {
+    sharedTts = new MsEdgeTTS({
+      connectionTimeoutMs: 12000,
+      synthesisTimeoutMs: 25000,
+    });
+    await sharedTts.setMetadata(
+      profile.baseVoice,
+      OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3
+    );
+  } catch {
+    sharedTts = null;
+  }
+
+  for (let i = 0; i < hashes.length; i += 1) {
+    const hash = hashes[i];
+    if (deadline && Date.now() >= deadline) {
+      const remaining = hashes.slice(i);
+      const warmupKey = `${profile.id}:${remaining.length}`;
+      if (remaining.length > 0 && !activeWarmups.has(profile.id)) {
+        activeWarmups.add(profile.id);
+        void synthesizeMissingVoiceClips(remaining, uniqueSentences, profile)
+          .catch(() => undefined)
+          .finally(() => {
+            activeWarmups.delete(profile.id);
+          });
+      }
+      void warmupKey;
+      break;
+    }
+
+    const text = uniqueSentences.get(hash);
+    if (!text) continue;
+    try {
+      let mp3: Buffer;
+      try {
+        if (sharedTts) {
+          mp3 = await streamSingleSentence(sharedTts, text, profile);
+        } else {
+          mp3 = await synthesizeSentenceMp3(text, profile.id);
+        }
+      } catch {
+        mp3 = await synthesizeSentenceMp3(text, profile.id);
+      }
+      await VoiceClip.updateOne(
+        { _id: hash },
+        {
+          $setOnInsert: {
+            _id: hash,
+            text,
+            voice: profile.id,
+            mimeType: 'audio/mpeg',
+            data: mp3,
+            createdAt: new Date(),
+          },
+        },
+        { upsert: true }
+      );
+      existingSet?.add(hash);
+    } catch (err) {
+      console.warn(
+        `[voiceSynth] Failed to synthesize "${text.slice(0, 40)}" (${profile.id}):`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
+  if (sharedTts) {
+    try {
+      sharedTts.close();
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+}
+
 export async function ensureVoiceClipsForScripts(
   scripts: string[],
-  voiceId?: string
+  voiceId?: string,
+  options?: EnsureVoiceClipsOptions
 ): Promise<AudioClipManifestEntry[]> {
   const profile = resolveVoiceProfile(voiceId);
   const uniqueSentences = new Map<string, string>();
@@ -300,63 +390,17 @@ export async function ensureVoiceClipsForScripts(
 
   const missing = allHashes.filter((h) => !existingSet.has(h));
   if (missing.length > 0) {
-    let sharedTts: MsEdgeTTS | null = null;
-    try {
-      sharedTts = new MsEdgeTTS({
-        connectionTimeoutMs: 12000,
-        synthesisTimeoutMs: 25000,
-      });
-      await sharedTts.setMetadata(
-        profile.baseVoice,
-        OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3
-      );
-    } catch {
-      sharedTts = null;
-    }
-
-    for (const hash of missing) {
-      const text = uniqueSentences.get(hash)!;
-      try {
-        let mp3: Buffer;
-        try {
-          if (sharedTts) {
-            mp3 = await streamSingleSentence(sharedTts, text, profile);
-          } else {
-            mp3 = await synthesizeSentenceMp3(text, profile.id);
-          }
-        } catch {
-          mp3 = await synthesizeSentenceMp3(text, profile.id);
-        }
-        await VoiceClip.updateOne(
-          { _id: hash },
-          {
-            $setOnInsert: {
-              _id: hash,
-              text,
-              voice: profile.id,
-              mimeType: 'audio/mpeg',
-              data: mp3,
-              createdAt: new Date(),
-            },
-          },
-          { upsert: true }
-        );
-        existingSet.add(hash);
-      } catch (err) {
-        console.warn(
-          `[voiceSynth] Failed to synthesize "${text.slice(0, 40)}" (${profile.id}):`,
-          err instanceof Error ? err.message : err
-        );
-      }
-    }
-
-    if (sharedTts) {
-      try {
-        sharedTts.close();
-      } catch {
-        // Ignore cleanup errors
-      }
-    }
+    const deadline =
+      typeof options?.maxWaitMs === 'number' && options.maxWaitMs > 0
+        ? Date.now() + options.maxWaitMs
+        : undefined;
+    await synthesizeMissingVoiceClips(
+      missing,
+      uniqueSentences,
+      profile,
+      existingSet,
+      deadline
+    );
   }
 
   const results: AudioClipManifestEntry[] = [];

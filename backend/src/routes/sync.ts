@@ -178,13 +178,11 @@ router.get(
       let audioClips: Awaited<ReturnType<typeof ensureVoiceClipsForScripts>> = [];
       if (!skipAudio) {
         try {
-          const timeoutPromise = new Promise<[]>((resolve) =>
-            setTimeout(() => resolve([]), 12000)
+          audioClips = await ensureVoiceClipsForScripts(
+            voiceScripts,
+            requestedVoice,
+            { maxWaitMs: 10000 }
           );
-          audioClips = await Promise.race([
-            ensureVoiceClipsForScripts(voiceScripts, requestedVoice),
-            timeoutPromise,
-          ]);
         } catch {
           audioClips = [];
         }

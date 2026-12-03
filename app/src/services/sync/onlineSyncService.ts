@@ -507,10 +507,18 @@ export async function syncNow(
     const compatibleAudioClips = rawAudioClips.filter(
       clip => !clip.voice || clip.voice === activeVoiceId,
     );
-    const syncedVoiceCount = await downloadVoiceClips(
+    let syncedVoiceCount = await downloadVoiceClips(
       baseUrl,
       compatibleAudioClips,
     ).catch(() => 0);
+    if (syncedVoiceCount === 0) {
+      const packFallback = await ttsService
+        .downloadIndianVoicePack(activeVoiceId, baseUrl)
+        .catch(() => ({success: false, clipCount: 0}));
+      if (packFallback.clipCount > syncedVoiceCount) {
+        syncedVoiceCount = packFallback.clipCount;
+      }
+    }
 
     const authoritativeVersion =
       checkInfo?.latestVersion || validation.version || `v${Date.now()}`;

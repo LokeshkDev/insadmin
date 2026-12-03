@@ -45,7 +45,9 @@ router.get('/pack', async (req: Request, res: Response, next: NextFunction) => {
       ...guidanceSteps.map((g) => g.narrationText || ''),
     ].filter((s) => s.trim().length > 0);
 
-    const clips = await ensureVoiceClipsForScripts(scripts, profile.id);
+    const clips = await ensureVoiceClipsForScripts(scripts, profile.id, {
+      maxWaitMs: 20000,
+    });
     res.json({
       voice: profile.id,
       displayName: profile.displayName,
