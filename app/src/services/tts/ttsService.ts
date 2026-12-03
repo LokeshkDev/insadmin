@@ -1,11 +1,12 @@
 import {NativeEventEmitter, NativeModules, Platform} from 'react-native';
 import RNFS from 'react-native-fs';
 import Tts from 'react-native-tts';
-import seedVoiceIndex from '../../assets/seed_voice_index.json';
+import {getAllInfoPoints, getGuidanceSteps, getLocations} from '../db/realmQueries';
 import {useSettingsStore} from '../../store/settingsStore';
 import {useTtsStore} from '../../store/ttsStore';
 import {canonicalizeText} from '../../utils/phraseMatch';
 import {splitSentences as splitPlainSentences} from '../../utils/sentenceSplitter';
+import {synthesizeDirectEdgeBase64} from './edgeDirectSynth';
 import {
   APPROVED_VOICE_PROFILE,
   FREE_INDIAN_MALE_VOICES,
@@ -110,14 +111,46 @@ const OfflineAudioPlayer = NativeModules.OfflineAudioPlayer as
 
 const VOICE_CACHE_DIR = `${RNFS.DocumentDirectoryPath}/museum_voice`;
 const VOICE_PROFILE_MARKER_PATH = `${VOICE_CACHE_DIR}/voice_profile.txt`;
-const CURRENT_VOICE_MARKER = 'en-IN-PrabhatMulti-v1';
+const CURRENT_VOICE_MARKER = 'en-US-Mike-clean-v4';
+const serverVoiceSupportCache = new Map<string, Set<string> | null>();
+
+async function serverSupportsVoice(
+  baseUrl: string,
+  voiceId: string,
+): Promise<boolean> {
+  if (serverVoiceSupportCache.has(baseUrl)) {
+    const cached = serverVoiceSupportCache.get(baseUrl);
+    return cached ? cached.has(voiceId) : false;
+  }
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    const resp = await fetch(`${baseUrl}/api/voice/profiles`, {
+      headers: {'ngrok-skip-browser-warning': '1'},
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    if (!resp.ok) {
+      serverVoiceSupportCache.set(baseUrl, null);
+      return false;
+    }
+    const json = (await resp.json()) as {profiles?: Array<{id?: string}>};
+    const ids = new Set(
+      (json.profiles || [])
+        .map(p => (typeof p?.id === 'string' ? p.id.trim() : ''))
+        .filter(Boolean),
+    );
+    serverVoiceSupportCache.set(baseUrl, ids);
+    return ids.has(voiceId);
+  } catch {
+    serverVoiceSupportCache.set(baseUrl, null);
+    return false;
+  }
+}
 
 function getVoiceIndexPathForId(voiceId: string): string {
   const safe = voiceId.replace(/[^a-zA-Z0-9_-]/g, '');
-  if (!safe || safe === 'en-IN-PrabhatNeural') {
-    return `${VOICE_CACHE_DIR}/voice_index.json`;
-  }
-  return `${VOICE_CACHE_DIR}/voice_index_${safe}.json`;
+  return `${VOICE_CACHE_DIR}/voice_index_${safe || 'en-US-MikeNeural'}.json`;
 }
 
 function getActiveNeuralVoiceId(): string {
@@ -126,7 +159,7 @@ function getActiveNeuralVoiceId(): string {
 
 function getActiveVoiceDisplayLabel(voiceId: string): string {
   const opt = FREE_INDIAN_MALE_VOICES.find(v => v.id === voiceId);
-  return opt ? `${opt.shortLabel} (Offline)` : 'Prabhat · Indian Male (en-IN Offline)';
+  return opt ? `${opt.shortLabel} (Offline)` : 'Mike (en-US Offline)';
 }
 
 function normalizeVoiceKey(text: string): string {
@@ -193,8 +226,6 @@ function rebuildVoiceLookupTables(sourceMap: Record<string, string>): void {
   looseVoiceIndex = nextLoose;
 }
 
-rebuildVoiceLookupTables(seedVoiceIndex as Record<string, string>);
-
 function isEnglishLanguage(language?: string): boolean {
   if (!language) {
     return true;
@@ -206,7 +237,8 @@ function shouldUseNeuralIndianVoice(language?: string): boolean {
   if (!OfflineAudioPlayer) {
     return false;
   }
-  const pref = useSettingsStore.getState().voicePreference || 'indian_male';
+  const pref =
+    useSettingsStore.getState().voicePreference || 'neural:en-US-MikeNeural';
   if (pref === 'system_default' || pref.startsWith('voice:')) {
     return false;
   }
@@ -237,21 +269,6 @@ function findVoiceClipForText(text: string): string | null {
     const loose = looseVoiceKey(candidate);
     if (loose && looseVoiceIndex[loose]) {
       return looseVoiceIndex[loose];
-    }
-  }
-  return null;
-}
-
-function findSeedFallbackClip(text: string): string | null {
-  const seed = seedVoiceIndex as Record<string, string>;
-  const clean = text.replace(/\s+/g, ' ').trim();
-  if (seed[clean]) {
-    return seed[clean];
-  }
-  const norm = normalizeVoiceKey(clean);
-  for (const [k, v] of Object.entries(seed)) {
-    if (normalizeVoiceKey(k) === norm) {
-      return v;
     }
   }
   return null;
@@ -288,13 +305,17 @@ async function fetchAndCacheNeuralClip(
     }
 
     for (const baseUrl of candidateBases) {
+      const supported = await serverSupportsVoice(baseUrl, activeVoiceId);
+      if (!supported) {
+        continue;
+      }
       try {
         const remoteUrl = `${baseUrl}/api/voice/speak?text=${encodeURIComponent(clean)}&voice=${encodeURIComponent(activeVoiceId)}`;
         const dl = RNFS.downloadFile({
           fromUrl: remoteUrl,
           toFile: localPath,
-          connectionTimeout: 8000,
-          readTimeout: 15000,
+          connectionTimeout: 6000,
+          readTimeout: 12000,
           headers: {
             'ngrok-skip-browser-warning': '1',
           },
@@ -330,6 +351,37 @@ async function fetchAndCacheNeuralClip(
         // Try next candidate baseUrl
       }
     }
+
+    // Fallback directly to free Microsoft Edge Neural TTS when configured server
+    // does not yet expose the active voice profile (e.g. Mike en-US).
+    const directB64 = await synthesizeDirectEdgeBase64(clean, activeVoiceId);
+    if (directB64) {
+      await RNFS.writeFile(localPath, directB64, 'base64');
+      const stat = await RNFS.stat(localPath).catch(() => null);
+      if (stat && Number(stat.size) > 0) {
+        const updatedMap = {
+          ...mergedVoiceIndex,
+          [clean]: localPath,
+        };
+        rebuildVoiceLookupTables(updatedMap);
+        try {
+          let persisted: Record<string, string> = {};
+          if (await RNFS.exists(profileIndexPath)) {
+            const rawIdx = await RNFS.readFile(profileIndexPath, 'utf8');
+            persisted = JSON.parse(rawIdx) as Record<string, string>;
+          }
+          persisted[clean] = localPath;
+          await RNFS.writeFile(
+            profileIndexPath,
+            JSON.stringify(persisted),
+            'utf8',
+          );
+        } catch {
+          // Ignore non-fatal cache index write failure
+        }
+        return localPath;
+      }
+    }
   } catch {
     // Offline or storage error — caller decides fallback
   }
@@ -344,10 +396,19 @@ async function ensureFreshVoiceCacheProfile(): Promise<void> {
       : '';
     if (existing !== CURRENT_VOICE_MARKER) {
       await RNFS.mkdir(VOICE_CACHE_DIR);
+      const entries = await RNFS.readDir(VOICE_CACHE_DIR).catch(() => []);
+      for (const entry of entries) {
+        if (
+          entry.isFile() &&
+          (entry.name.startsWith('voice_index') || entry.name.startsWith('dyn_'))
+        ) {
+          await RNFS.unlink(entry.path).catch(() => undefined);
+        }
+      }
       await RNFS.writeFile(VOICE_PROFILE_MARKER_PATH, CURRENT_VOICE_MARKER, 'utf8');
     }
   } catch {
-    // Keep bundled seed clips working if filesystem write fails
+    // Keep going if cache cleanup fails
   }
 }
 
@@ -355,13 +416,7 @@ async function loadVoiceIndexFromDisk(): Promise<void> {
   await ensureFreshVoiceCacheProfile();
   const activeVoiceId = getActiveNeuralVoiceId();
   const profileIndexPath = getVoiceIndexPathForId(activeVoiceId);
-  const seedMap = seedVoiceIndex as Record<string, string>;
-  const isClassicDefaultVoice =
-    activeVoiceId === APPROVED_VOICE_PROFILE.voiceId;
-  // Never overwrite custom youth presets (e.g. Dilip Young) with bundled Classic clips.
-  const nextIndex: Record<string, string> = isClassicDefaultVoice
-    ? {...seedMap}
-    : {};
+  const nextIndex: Record<string, string> = {};
   try {
     const exists = await RNFS.exists(profileIndexPath);
     if (exists) {
@@ -369,11 +424,6 @@ async function loadVoiceIndexFromDisk(): Promise<void> {
       const parsed = JSON.parse(raw) as Record<string, unknown>;
       for (const [k, v] of Object.entries(parsed)) {
         if (typeof v !== 'string' || v.trim().length === 0) {
-          continue;
-        }
-        // Only bypass seed overwrite for the classic bundled voice; custom en-IN youth presets
-        // replace seed clips cleanly when their dedicated pack is downloaded.
-        if (activeVoiceId === APPROVED_VOICE_PROFILE.voiceId && seedMap[k]) {
           continue;
         }
         if (v.startsWith('asset://')) {
@@ -394,7 +444,8 @@ async function loadVoiceIndexFromDisk(): Promise<void> {
   rebuildVoiceLookupTables(nextIndex);
 }
 
-let activeVoiceLabel = 'Prabhat · Indian Male (en-IN Offline)';
+let activeVoiceLabel = 'Mike · American Male (en-US)';
+let lastAppliedVoiceKey = '';
 
 let initialized = false;
 let nativePaused = false;
@@ -537,11 +588,18 @@ function parseScriptToChunks(rawText: string): SpeechChunk[] {
 }
 
 function resolveLocale(language?: string): string {
-  const pref = useSettingsStore.getState().voicePreference || 'indian_male';
+  const pref =
+    useSettingsStore.getState().voicePreference || 'neural:en-US-MikeNeural';
+  const profileLang =
+    pref === 'system_default'
+      ? 'en-US'
+      : resolveSelectedIndianVoiceProfile(pref).language;
   const map =
-    pref === 'system_default' ? SYSTEM_LOCALE_MAP : LANGUAGE_LOCALE_MAP;
+    pref === 'system_default'
+      ? SYSTEM_LOCALE_MAP
+      : {...LANGUAGE_LOCALE_MAP, en: profileLang};
   if (!language) {
-    return pref === 'system_default' ? 'en-US' : 'en-IN';
+    return profileLang;
   }
   const normalized = language.trim();
   if (map[normalized]) {
@@ -554,35 +612,70 @@ function resolveLocale(language?: string): string {
   return normalized;
 }
 
-function scoreIndianMaleVoice(voice: TtsVoiceInfo): number {
+function scoreVoiceForProfile(
+  voice: TtsVoiceInfo,
+  targetLocale = 'en-US',
+): number {
   const idLower = (voice.id || '').toLowerCase();
   const nameLower = (voice.name || '').toLowerCase();
   const langLower = (voice.language || '').toLowerCase().replace('_', '-');
+  const desiredLower = targetLocale.toLowerCase().replace('_', '-');
   let score = 0;
 
-  if (langLower === 'en-in') {
-    score += 100;
+  if (langLower === desiredLower) {
+    score += 200;
   } else if (langLower.startsWith('en-')) {
-    score += 15;
+    score += 10;
   }
 
-  // Prefer Indian English male voice signatures
-  if (idLower.includes('prabhat') || nameLower.includes('prabhat')) {
-    score += 50;
-  } else if (
-    idLower.includes('male') ||
-    nameLower.includes('male') ||
-    idLower.includes('ene') ||
-    idLower.includes('ena') ||
-    idLower.includes('enb')
-  ) {
-    score += 42;
-  } else if (
+  const isFemale =
     idLower.includes('female') ||
     nameLower.includes('female') ||
-    idLower.includes('enc')
+    idLower.includes('sfg') ||
+    idLower.includes('tpf') ||
+    idLower.includes('tpc') ||
+    idLower.includes('iob') ||
+    idLower.includes('iog') ||
+    idLower.includes('enc') ||
+    idLower.includes('neerja') ||
+    idLower.includes('lekha') ||
+    idLower.includes('samantha') ||
+    idLower.includes('karen') ||
+    idLower.includes('victoria') ||
+    idLower.includes('ava') ||
+    idLower.includes('jenny') ||
+    idLower.includes('aria');
+
+  if (isFemale) {
+    score -= 80;
+  } else if (desiredLower === 'en-us') {
+    if (
+      idLower.includes('andrew') ||
+      idLower.includes('guy') ||
+      idLower.includes('mike') ||
+      idLower.includes('eric') ||
+      idLower.includes('christopher') ||
+      idLower.includes('brian') ||
+      idLower.includes('roger') ||
+      idLower.includes('steffan') ||
+      idLower.includes('iom') ||
+      idLower.includes('iol') ||
+      idLower.includes('tpd') ||
+      idLower.includes('iem')
+    ) {
+      score += 60;
+    }
+  }
+
+  if (
+    !isFemale &&
+    (idLower.includes('male') ||
+      nameLower.includes('male') ||
+      idLower.includes('ene') ||
+      idLower.includes('ena') ||
+      idLower.includes('enb'))
   ) {
-    score -= 20;
+    score += 45;
   }
 
   if (!voice.networkConnectionRequired) {
@@ -595,15 +688,17 @@ function scoreIndianMaleVoice(voice: TtsVoiceInfo): number {
 }
 
 async function applyPreferredVoice(language?: string): Promise<string> {
-  const pref = useSettingsStore.getState().voicePreference || 'indian_male';
+  const pref =
+    useSettingsStore.getState().voicePreference || 'neural:en-US-MikeNeural';
   const selectedProfile = resolveSelectedIndianVoiceProfile(pref);
   const profilePitch = pref === 'system_default' ? 1.0 : selectedProfile.nativePitch;
   const targetLocale = resolveLocale(language);
+  const desiredLower = targetLocale.toLowerCase().replace('_', '-');
 
   try {
     await ttsNative.setDefaultLanguage(targetLocale);
   } catch {
-    // Fallback if en-IN locale isn't installed on OEM engine
+    // Fallback if locale isn't installed on OEM engine
     try {
       await ttsNative.setDefaultLanguage('en-US');
     } catch {
@@ -621,27 +716,37 @@ async function applyPreferredVoice(language?: string): Promise<string> {
       if (exact && typeof ttsNative.setDefaultVoice === 'function') {
         await ttsNative.setDefaultVoice(exact.id);
         await ttsNative.setDefaultPitch(1.03);
+        lastAppliedVoiceKey = `${pref}::${targetLocale}`;
         activeVoiceLabel = `${exact.name || exact.id} (${exact.language})`;
         return activeVoiceLabel;
       }
     }
 
     if (pref !== 'system_default') {
+      const exactLocaleVoices = installed.filter(
+        v => (v.language || '').toLowerCase().replace('_', '-') === desiredLower,
+      );
       const targetPrefix = targetLocale.toLowerCase().split(/[-_]/)[0];
-      const candidates = installed.filter(v => {
-        const l = (v.language || '').toLowerCase();
-        return targetPrefix === 'en'
-          ? l.startsWith('en')
-          : l.startsWith(targetPrefix);
-      });
+      const candidates =
+        exactLocaleVoices.length > 0
+          ? exactLocaleVoices
+          : installed.filter(v => {
+              const l = (v.language || '').toLowerCase();
+              return targetPrefix === 'en'
+                ? l.startsWith('en')
+                : l.startsWith(targetPrefix);
+            });
       const ranked = [...candidates].sort(
-        (a, b) => scoreIndianMaleVoice(b) - scoreIndianMaleVoice(a),
+        (a, b) =>
+          scoreVoiceForProfile(b, targetLocale) -
+          scoreVoiceForProfile(a, targetLocale),
       );
       const best = ranked[0];
       if (best && typeof ttsNative.setDefaultVoice === 'function') {
         await ttsNative.setDefaultVoice(best.id);
       }
       await ttsNative.setDefaultPitch(profilePitch);
+      lastAppliedVoiceKey = `${pref}::${targetLocale}`;
 
       if (shouldUseNeuralIndianVoice(language) && Object.keys(mergedVoiceIndex).length > 0) {
         activeVoiceLabel = getActiveVoiceDisplayLabel(selectedProfile.id);
@@ -655,11 +760,13 @@ async function applyPreferredVoice(language?: string): Promise<string> {
     }
 
     await ttsNative.setDefaultPitch(1.0);
+    lastAppliedVoiceKey = `${pref}::${targetLocale}`;
     activeVoiceLabel = `System (${targetLocale})`;
   } catch {
     await Promise.resolve(ttsNative.setDefaultPitch(profilePitch)).catch(
       () => undefined,
     );
+    lastAppliedVoiceKey = `${pref}::${targetLocale}`;
     if (shouldUseNeuralIndianVoice(language) && Object.keys(mergedVoiceIndex).length > 0) {
       activeVoiceLabel = getActiveVoiceDisplayLabel(selectedProfile.id);
     } else if (pref !== 'system_default') {
@@ -720,22 +827,6 @@ function playOfflineClipOrFallback(
     ) {
       return;
     }
-    const seedAlt =
-      !clipSource.startsWith('asset://') &&
-      getActiveNeuralVoiceId() === APPROVED_VOICE_PROFILE.voiceId
-        ? findSeedFallbackClip(chunkText)
-        : null;
-    if (seedAlt && OfflineAudioPlayer) {
-      OfflineAudioPlayer.playSource(seedAlt, speedRate).catch(() => {
-        if (
-          generation === playbackGeneration &&
-          useTtsStore.getState().status === 'playing'
-        ) {
-          speakWithNativeFallback(chunkText);
-        }
-      });
-      return;
-    }
     speakWithNativeFallback(chunkText);
   });
 }
@@ -774,14 +865,6 @@ function speakCurrentChunk(generation: number) {
       return;
     }
 
-    if (NARRATION_TIMING.offlineOnlyVisitorPlayback) {
-      // No pre-bundled MP3 clip exists for this edited/new segment: read it cleanly
-      // via the configured on-device TTS engine instead of skipping silently.
-      store.setAudioUnavailableReason(null);
-      speakWithNativeFallback(chunk.text);
-      return;
-    }
-
     activePlaybackMode = 'offline_mp3';
     fetchAndCacheNeuralClip(chunk.text)
       .then(fetchedSource => {
@@ -792,12 +875,17 @@ function speakCurrentChunk(generation: number) {
           return;
         }
         if (fetchedSource) {
+          store.setAudioUnavailableReason(null);
           playOfflineClipOrFallback(
             fetchedSource,
             chunk.text,
             generation,
             speedRate,
           );
+          const nextChunk = chunkQueue[chunkIndex + 1];
+          if (nextChunk && !findVoiceClipForText(nextChunk.text)) {
+            fetchAndCacheNeuralClip(nextChunk.text).catch(() => null);
+          }
           preloadNextOfflineClip(speedRate);
         } else {
           speakWithNativeFallback(chunk.text);
@@ -991,19 +1079,6 @@ const handleOfflineAudioError = () => {
   const store = useTtsStore.getState();
   const chunk = chunkQueue[chunkIndex];
   if (store.status === 'playing' && chunk) {
-    const seedAlt = findSeedFallbackClip(chunk.text);
-    if (seedAlt && OfflineAudioPlayer) {
-      const speedRate = Math.max(
-        0.6,
-      Math.min(1.6, (store.speechRate || 0.45) * 2.0),
-      );
-      OfflineAudioPlayer.playSource(seedAlt, speedRate).catch(() => {
-        if (useTtsStore.getState().status === 'playing') {
-          speakWithNativeFallback(chunk.text);
-        }
-      });
-      return;
-    }
     speakWithNativeFallback(chunk.text);
     return;
   }
@@ -1189,8 +1264,25 @@ export const ttsService = {
       // Ignore stop error before speaking
     }
 
-    if (language) {
-      applyPreferredVoice(language).catch(() => undefined);
+    const activePref =
+      useSettingsStore.getState().voicePreference || 'neural:en-US-MikeNeural';
+    const targetLocale = resolveLocale(language || 'en');
+    const expectedVoiceKey = `${activePref}::${targetLocale}`;
+
+    if (!initialized || lastAppliedVoiceKey !== expectedVoiceKey) {
+      (async () => {
+        if (!initialized) {
+          await loadVoiceIndexFromDisk();
+        }
+        await applyPreferredVoice(language || 'en');
+      })()
+        .catch(() => undefined)
+        .finally(() => {
+          if (gen === playbackGeneration) {
+            speakCurrentChunk(gen);
+          }
+        });
+      return;
     }
 
     speakCurrentChunk(gen);
@@ -1372,27 +1464,83 @@ export const ttsService = {
       const baseUrl = cleanBase || 'https://insadminbak.onrender.com';
 
       onProgress?.(5);
-      const packResp = await fetch(
-        `${baseUrl}/api/voice/pack?voice=${encodeURIComponent(voiceId)}`,
-        {headers: {'ngrok-skip-browser-warning': '1'}},
-      );
-      if (!packResp.ok) {
-        return {
-          success: false,
-          clipCount: 0,
-          error: `Voice pack endpoint returned HTTP ${packResp.status}`,
-        };
+      let clips: Array<{text?: string; hash?: string; downloadUrl?: string}> = [];
+      let serverHasVoice = false;
+
+      if (await serverSupportsVoice(baseUrl, voiceId)) {
+        const packResp = await fetch(
+          `${baseUrl}/api/voice/pack?voice=${encodeURIComponent(voiceId)}`,
+          {headers: {'ngrok-skip-browser-warning': '1'}},
+        );
+        if (packResp.ok) {
+          const data = (await packResp.json()) as {
+            voice?: string;
+            clips?: Array<{text?: string; hash?: string; downloadUrl?: string}>;
+          };
+          if (!data.voice || data.voice === voiceId) {
+            clips = Array.isArray(data.clips) ? data.clips : [];
+            serverHasVoice = clips.length > 0;
+          }
+        }
       }
-      const data = (await packResp.json()) as {
-        clips?: Array<{text?: string; hash?: string; downloadUrl?: string}>;
-      };
-      const clips = Array.isArray(data.clips) ? data.clips : [];
-      if (clips.length === 0) {
-        return {
-          success: false,
-          clipCount: 0,
-          error: 'Server returned 0 voice clips to download.',
-        };
+
+      if (!serverHasVoice) {
+        // Configured server does not advertise this voice yet: build offline pack
+        // directly from free Microsoft Edge Neural TTS for local Realm scripts.
+        const uniqueSentences = new Set<string>([
+          HOMEPAGE_WELCOME_SCRIPT,
+          'Namaste. Welcome to the INS Rajali Naval Museum. Tap any aircraft station to listen to its story.',
+        ]);
+        try {
+          const allLocs = getLocations();
+          for (const loc of allLocs) {
+            if (loc.shortIntro) {
+              for (const c of parseScriptToChunks(loc.shortIntro)) {
+                uniqueSentences.add(c.text);
+              }
+            }
+          }
+          for (const ip of getAllInfoPoints()) {
+            const script = (ip.ttsText || ip.body || '').trim();
+            if (script) {
+              for (const c of parseScriptToChunks(script)) {
+                uniqueSentences.add(c.text);
+              }
+            }
+          }
+          for (const loc of allLocs) {
+            for (const g of getGuidanceSteps(loc._id)) {
+              if (g.narrationText) {
+                for (const c of parseScriptToChunks(g.narrationText)) {
+                  uniqueSentences.add(c.text);
+                }
+              }
+            }
+          }
+        } catch {
+          // Realm may not be ready; sample phrases still cache cleanly
+        }
+
+        const sentenceList = Array.from(uniqueSentences).filter(Boolean);
+        let ready = 0;
+        for (let i = 0; i < sentenceList.length; i += 1) {
+          const cached = await fetchAndCacheNeuralClip(sentenceList[i], voiceId);
+          if (cached) {
+            ready += 1;
+          }
+          onProgress?.(
+            Math.min(100, 10 + Math.round(((i + 1) / Math.max(1, sentenceList.length)) * 90)),
+          );
+        }
+        await loadVoiceIndexFromDisk();
+        if (ready === 0) {
+          return {
+            success: false,
+            clipCount: 0,
+            error: `Could not synthesize ${voiceId} clips online. Check tablet internet access.`,
+          };
+        }
+        return {success: true, clipCount: ready};
       }
 
       await RNFS.mkdir(VOICE_CACHE_DIR);
@@ -1469,8 +1617,11 @@ export const ttsService = {
   async getVoicesDetailed(): Promise<TtsVoiceInfo[]> {
     try {
       const voices = await ttsNative.voices();
+      const targetLocale = resolveLocale('en');
       return [...voices].sort(
-        (a, b) => scoreIndianMaleVoice(b) - scoreIndianMaleVoice(a),
+        (a, b) =>
+          scoreVoiceForProfile(b, targetLocale) -
+          scoreVoiceForProfile(a, targetLocale),
       );
     } catch {
       return [];
@@ -1574,10 +1725,15 @@ export const ttsService = {
       // Ignore native TTS stop errors
     }
 
-    const customWelcome =
-      getActiveNeuralVoiceId() !== APPROVED_VOICE_PROFILE.voiceId
-        ? findVoiceClipForText(HOMEPAGE_WELCOME_SCRIPT)
-        : null;
+    let customWelcome = findVoiceClipForText(HOMEPAGE_WELCOME_SCRIPT);
+    if (!customWelcome && shouldUseNeuralIndianVoice('en')) {
+      customWelcome = await fetchAndCacheNeuralClip(HOMEPAGE_WELCOME_SCRIPT).catch(
+        () => null,
+      );
+      if (useTtsStore.getState().status === 'playing') {
+        return false;
+      }
+    }
     const candidates = [
       customWelcome,
       OFFLINE_AUDIO_PATHS.welcomeSourceUri,
@@ -1646,3 +1802,10 @@ export const ttsService = {
 };
 
 export default ttsService;
+
+useSettingsStore.subscribe((state, prevState) => {
+  if (state.voicePreference !== prevState.voicePreference) {
+    lastAppliedVoiceKey = '';
+    ttsService.reloadVoiceIndex().catch(() => undefined);
+  }
+});

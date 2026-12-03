@@ -2,7 +2,9 @@ import crypto from 'crypto';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { VoiceClip } from '../db/models/VoiceClip';
 
-export const INDIAN_MALE_VOICE = 'en-IN-PrabhatNeural';
+export const INDIAN_MALE_BASE_VOICE = 'en-IN-PrabhatNeural';
+export const US_MALE_BASE_VOICE = 'en-US-AndrewNeural';
+export const DEFAULT_VOICE_ID = 'en-US-MikeNeural';
 
 export interface VoiceProfileConfig {
   id: string;
@@ -15,38 +17,22 @@ export interface VoiceProfileConfig {
 }
 
 export const VOICE_PROFILES: Record<string, VoiceProfileConfig> = {
+  'en-US-MikeNeural': {
+    id: 'en-US-MikeNeural',
+    baseVoice: US_MALE_BASE_VOICE,
+    displayName: 'Mike (American Male · Natural, en-US)',
+    language: 'en-US',
+    pitch: '+0Hz',
+    rate: 1.0,
+    isDefault: true,
+  },
   'en-IN-DilipYoung': {
     id: 'en-IN-DilipYoung',
-    baseVoice: INDIAN_MALE_VOICE,
+    baseVoice: INDIAN_MALE_BASE_VOICE,
     displayName: 'Dilip Young (Indian Male · Younger, en-IN)',
     language: 'en-IN',
     pitch: '+12Hz',
     rate: 1.06,
-  },
-  'en-IN-PrabhatYoung': {
-    id: 'en-IN-PrabhatYoung',
-    baseVoice: INDIAN_MALE_VOICE,
-    displayName: 'Prabhat Young (Indian Male · Energetic, en-IN)',
-    language: 'en-IN',
-    pitch: '+7Hz',
-    rate: 1.03,
-  },
-  'en-IN-PrabhatWarm': {
-    id: 'en-IN-PrabhatWarm',
-    baseVoice: INDIAN_MALE_VOICE,
-    displayName: 'Prabhat Warm (Indian Guide · Natural, en-IN)',
-    language: 'en-IN',
-    pitch: '+4Hz',
-    rate: 0.98,
-  },
-  'en-IN-PrabhatNeural': {
-    id: 'en-IN-PrabhatNeural',
-    baseVoice: INDIAN_MALE_VOICE,
-    displayName: 'Prabhat Classic (Indian Male · Standard, en-IN)',
-    language: 'en-IN',
-    pitch: '+0Hz',
-    rate: 0.95,
-    isDefault: true,
   },
 };
 
@@ -55,7 +41,7 @@ export function resolveVoiceProfile(voiceId?: string): VoiceProfileConfig {
   if (clean && VOICE_PROFILES[clean]) {
     return VOICE_PROFILES[clean];
   }
-  return VOICE_PROFILES[INDIAN_MALE_VOICE];
+  return VOICE_PROFILES[DEFAULT_VOICE_ID];
 }
 
 export interface AudioClipManifestEntry {

@@ -40,7 +40,7 @@ const DEFAULT_SETTINGS = {
   voiceoverEffectsEnabled: true,
   sentencePauseMs: NARRATION_TIMING.fullStopPauseMs,
   idleTimeoutMinutes: 30,
-  voicePreference: 'indian_male',
+  voicePreference: 'neural:en-US-MikeNeural',
 };
 
 export const useSettingsStore = create<SettingsState>()(
@@ -64,7 +64,7 @@ export const useSettingsStore = create<SettingsState>()(
     {
       name: 'navy-aircraft-museum-settings',
       storage: createJSONStorage(() => AsyncStorage),
-      version: 3,
+      version: 5,
       migrate: (persistedState: unknown, version: number) => {
         const state = (persistedState as Record<string, unknown>) || {};
         if (
@@ -74,8 +74,13 @@ export const useSettingsStore = create<SettingsState>()(
         ) {
           state.sentencePauseMs = NARRATION_TIMING.fullStopPauseMs;
         }
-        if (version < 3) {
-          state.voicePreference = 'indian_male';
+        if (
+          version < 5 ||
+          state.voicePreference === 'indian_male' ||
+          (typeof state.voicePreference === 'string' &&
+            state.voicePreference.startsWith('neural:en-IN-Prabhat'))
+        ) {
+          state.voicePreference = 'neural:en-US-MikeNeural';
         }
         return state as unknown as SettingsState;
       },

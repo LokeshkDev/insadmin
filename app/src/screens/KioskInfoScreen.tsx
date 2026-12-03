@@ -176,7 +176,7 @@ const KioskInfoScreen: React.FC<Props> = () => {
       const label = await ttsService.applyVoiceSettings('en');
       setActiveVoiceLabel(label);
       Alert.alert(
-        'en-IN Voice Pack Ready Offline',
+        'Voice Pack Ready Offline',
         `Downloaded ${res.clipCount} offline narration clips for ${selectedNeuralVoiceId}.`,
       );
     } else {
@@ -412,7 +412,7 @@ const KioskInfoScreen: React.FC<Props> = () => {
           </View>
 
           <Text style={styles.fieldLabel}>
-            Narrator Voice · Free Indian Young Male Options (en-IN)
+            Narrator Voice · Free Voices (Dilip Young en-IN · Mike en-US)
           </Text>
           <Text style={styles.subText}>
             Active: {activeVoiceLabel}
@@ -490,7 +490,7 @@ const KioskInfoScreen: React.FC<Props> = () => {
               <Text style={styles.locChipText}>
                 {packDownloadPct !== null
                   ? `⬇ Downloading (${packDownloadPct}%)...`
-                  : `⬇ Download ${selectedNeuralVoiceId.replace('en-IN-', '')} Offline Pack`}
+                  : `⬇ Download ${selectedNeuralVoiceId.replace(/^en-(?:IN|US)-/, '')} Offline Pack`}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity

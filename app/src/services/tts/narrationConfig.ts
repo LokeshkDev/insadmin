@@ -1,9 +1,10 @@
 /**
  * Shared museum narration configuration for INS Rajali Aircraft Explorer.
  *
- * Uses the free downloadable Indian Male neural voice (en-IN-PrabhatNeural)
- * bundled offline across the entire application, with configurable punctuation
- * pause baselines.
+ * Uses free downloadable neural voices across the application:
+ * - Dilip Young (Indian Male, en-IN)
+ * - Mike (American Male, en-US)
+ * with configurable punctuation pause baselines.
  */
 export interface NarrationTimingConfig {
   /** Brief phrase break after a comma (baseline: 0.025 s = 25 ms). */
@@ -21,10 +22,10 @@ export const NARRATION_TIMING: NarrationTimingConfig = {
 };
 
 export const APPROVED_VOICE_PROFILE = {
-  voiceId: 'en-IN-PrabhatNeural',
-  displayName: 'Prabhat (Indian Male, en-IN Offline)',
-  provider: 'Microsoft Edge Neural (Offline Bundled)',
-  licenseNote: 'Bundled offline Indian Male neural speech assets.',
+  voiceId: 'en-US-MikeNeural',
+  displayName: 'Mike (American Male · Natural, en-US)',
+  provider: 'Microsoft Edge Neural (Free Offline Download)',
+  licenseNote: 'Free downloadable American Male (Mike) and Indian Male (Dilip Young) neural speech assets.',
 } as const;
 
 export interface IndianMaleVoiceOption {
@@ -33,48 +34,35 @@ export interface IndianMaleVoiceOption {
   label: string;
   shortLabel: string;
   badge: string;
+  language: 'en-IN' | 'en-US';
   nativePitch: number;
 }
 
 export const FREE_INDIAN_MALE_VOICES: readonly IndianMaleVoiceOption[] = [
+  {
+    id: 'en-US-MikeNeural',
+    prefKey: 'neural:en-US-MikeNeural',
+    label: '🇺🇸 Mike (American Male · Natural, en-US Free)',
+    shortLabel: 'Mike (en-US)',
+    badge: 'Default · American Accent · Free Offline',
+    language: 'en-US',
+    nativePitch: 0.98,
+  },
   {
     id: 'en-IN-DilipYoung',
     prefKey: 'neural:en-IN-DilipYoung',
     label: '🇮🇳 Dilip Young (Indian Male · Younger, en-IN Free)',
     shortLabel: 'Dilip Young (en-IN)',
     badge: 'Younger · +12Hz · Free Offline',
+    language: 'en-IN',
     nativePitch: 1.12,
-  },
-  {
-    id: 'en-IN-PrabhatYoung',
-    prefKey: 'neural:en-IN-PrabhatYoung',
-    label: '🇮🇳 Prabhat Young (Indian Male · Energetic, en-IN)',
-    shortLabel: 'Prabhat Young (en-IN)',
-    badge: 'Young · +7Hz · Free Offline',
-    nativePitch: 1.07,
-  },
-  {
-    id: 'en-IN-PrabhatWarm',
-    prefKey: 'neural:en-IN-PrabhatWarm',
-    label: '🇮🇳 Prabhat Warm (Indian Guide · Natural, en-IN)',
-    shortLabel: 'Prabhat Warm (en-IN)',
-    badge: 'Warm · +4Hz · Free Offline',
-    nativePitch: 1.04,
-  },
-  {
-    id: 'en-IN-PrabhatNeural',
-    prefKey: 'indian_male',
-    label: '🇮🇳 Prabhat Classic (Indian Male · Standard, en-IN)',
-    shortLabel: 'Prabhat Classic (en-IN)',
-    badge: 'Bundled · Standard',
-    nativePitch: 1.0,
   },
 ];
 
 export function resolveSelectedIndianVoiceProfile(
   voicePreference?: string,
 ): IndianMaleVoiceOption {
-  const pref = (voicePreference || 'indian_male').trim();
+  const pref = (voicePreference || 'neural:en-US-MikeNeural').trim();
   if (pref.startsWith('neural:')) {
     const id = pref.slice('neural:'.length).trim();
     const matched = FREE_INDIAN_MALE_VOICES.find(v => v.id === id);
@@ -82,10 +70,7 @@ export function resolveSelectedIndianVoiceProfile(
       return matched;
     }
   }
-  return (
-    FREE_INDIAN_MALE_VOICES.find(v => v.id === APPROVED_VOICE_PROFILE.voiceId) ||
-    FREE_INDIAN_MALE_VOICES[FREE_INDIAN_MALE_VOICES.length - 1]
-  );
+  return FREE_INDIAN_MALE_VOICES[0];
 }
 
 export function resolveSelectedIndianVoiceId(voicePreference?: string): string {

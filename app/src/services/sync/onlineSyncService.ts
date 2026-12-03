@@ -259,6 +259,7 @@ interface SyncImageEntry {
 interface SyncAudioClipEntry {
   text: string;
   hash: string;
+  voice?: string;
   downloadUrl?: string;
 }
 
@@ -268,10 +269,7 @@ function getVoiceIndexPathForActivePref(): string {
   const voiceId = resolveSelectedIndianVoiceId(
     useSettingsStore.getState().voicePreference,
   ).replace(/[^a-zA-Z0-9_-]/g, '');
-  if (!voiceId || voiceId === 'en-IN-PrabhatNeural') {
-    return `${VOICE_CACHE_DIR}/voice_index.json`;
-  }
-  return `${VOICE_CACHE_DIR}/voice_index_${voiceId}.json`;
+  return `${VOICE_CACHE_DIR}/voice_index_${voiceId || 'en-US-MikeNeural'}.json`;
 }
 
 async function downloadVoiceClips(
@@ -506,9 +504,12 @@ export async function syncNow(
     );
 
     report(82);
+    const compatibleAudioClips = rawAudioClips.filter(
+      clip => !clip.voice || clip.voice === activeVoiceId,
+    );
     const syncedVoiceCount = await downloadVoiceClips(
       baseUrl,
-      rawAudioClips,
+      compatibleAudioClips,
     ).catch(() => 0);
 
     const authoritativeVersion =
