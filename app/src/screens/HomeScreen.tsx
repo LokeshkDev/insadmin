@@ -16,10 +16,9 @@ import {StackScreenProps} from '@react-navigation/stack';
 import {VisitorStackParamList} from '../navigation/VisitorNavigator';
 import {openRealm} from '../services/db/realmConfig';
 import {
-  getImages,
+  getEffectiveSectionMainImagePath,
   getInfoPoints,
   getLocations,
-  getSectionImage,
   getSections,
   seedInitialData,
 } from '../services/db/realmQueries';
@@ -77,21 +76,11 @@ function normalizeImageUri(localPath: string): string {
 
 function buildSectionCardData(section: Section): SectionCardData {
   const points = getInfoPoints(section._id);
-  let imagePath = getSectionImage(section._id)?.localPath || null;
-
-  if (!imagePath) {
-    for (const point of points) {
-      const images = getImages(point._id);
-      if (images.length > 0 && images[0].localPath) {
-        imagePath = images[0].localPath;
-        break;
-      }
-    }
-  }
+  const resolved = getEffectiveSectionMainImagePath(section._id);
 
   return {
     section,
-    imagePath,
+    imagePath: resolved.localPath,
     infoPointCount: points.length,
   };
 }

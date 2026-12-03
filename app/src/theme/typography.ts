@@ -1,8 +1,8 @@
 import {Platform} from 'react-native';
 
 /**
- * Educational Museum Typography powered offline by bundled MuseoModerno
- * (`MuseoModerno-Regular`, `Medium`, `SemiBold`, `Bold`).
+ * Educational Museum Typography powered offline by bundled Open Sans
+ * (`OpenSans-Regular`, `Medium`, `SemiBold`, `Bold`).
  */
 export const typography = {
   headingXL: 32,
@@ -18,29 +18,29 @@ export const typography = {
   fontWeightSemibold: '600' as const,
   fontWeightRegular: '400' as const,
   fontFamily: Platform.select({
-    android: 'MuseoModerno-Regular',
-    web: '"MuseoModerno-Regular", "MuseoModerno", sans-serif',
-    default: 'MuseoModerno-Regular',
+    android: 'OpenSans-Regular',
+    web: '"OpenSans-Regular", "Open Sans", sans-serif',
+    default: 'OpenSans-Regular',
   }) as string,
   fontSans: Platform.select({
-    android: 'MuseoModerno-Regular',
-    web: '"MuseoModerno-Regular", "MuseoModerno", sans-serif',
-    default: 'MuseoModerno-Regular',
+    android: 'OpenSans-Regular',
+    web: '"OpenSans-Regular", "Open Sans", sans-serif',
+    default: 'OpenSans-Regular',
   }) as string,
   fontSansMedium: Platform.select({
-    android: 'MuseoModerno-Medium',
-    web: '"MuseoModerno-Medium", "MuseoModerno", sans-serif',
-    default: 'MuseoModerno-Medium',
+    android: 'OpenSans-Medium',
+    web: '"OpenSans-Medium", "Open Sans", sans-serif',
+    default: 'OpenSans-Medium',
   }) as string,
   fontSerif: Platform.select({
-    android: 'MuseoModerno-Bold',
-    web: '"MuseoModerno-Bold", "MuseoModerno", sans-serif',
-    default: 'MuseoModerno-Bold',
+    android: 'OpenSans-Bold',
+    web: '"OpenSans-Bold", "Open Sans", sans-serif',
+    default: 'OpenSans-Bold',
   }) as string,
   fontMono: Platform.select({
-    android: 'MuseoModerno-SemiBold',
-    web: '"MuseoModerno-SemiBold", "MuseoModerno", sans-serif',
-    default: 'MuseoModerno-SemiBold',
+    android: 'OpenSans-SemiBold',
+    web: '"OpenSans-SemiBold", "Open Sans", sans-serif',
+    default: 'OpenSans-SemiBold',
   }) as string,
 } as const;
 

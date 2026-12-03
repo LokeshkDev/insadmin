@@ -299,6 +299,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
   };
 
   useEffect(() => {
+    setFailedUri(null);
     zoomRef.current = {
       scale: 1,
       x: 0,

@@ -11,7 +11,10 @@ import SectionMediaPanel from '../components/SectionMediaPanel/SectionMediaPanel
 import ImageViewer from '../components/ImageViewer/ImageViewer';
 import TTSControls from '../components/TTSControls/TTSControls';
 import {openRealm} from '../services/db/realmConfig';
-import {getSectionImage, seedInitialData} from '../services/db/realmQueries';
+import {
+  getEffectiveSectionMainImagePath,
+  seedInitialData,
+} from '../services/db/realmQueries';
 import {contentService} from '../services/content/contentService';
 import {ttsService} from '../services/tts/ttsService';
 import {useSettingsStore} from '../store/settingsStore';
@@ -28,6 +31,7 @@ import {stripRichMarkupToPlainText} from '../utils/richTextParser';
 type Props = StackScreenProps<VisitorStackParamList, 'Main'>;
 
 const TUPOLEV_BG = require('../assets/Tupolev_Logo_historisch.svg.webp');
+const SECTION_FALLBACK = require('../assets/aircraft.png');
 
 const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const initialLocationParam = route.params?.locationId;
@@ -103,6 +107,11 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
         setLocations(freshLocations);
       }
       const loaded = contentService.loadLocationContent(locId, lang);
+      autoMediaOpenRef.current = false;
+      autoMediaStickyRef.current = false;
+      autoMediaPointIdRef.current = null;
+      activeAutoTriggerKeyRef.current = '';
+      setMediaOverride(null);
       setSections(loaded.sections);
       setInfoPoints(loaded.infoPoints);
       setImagesByInfoPoint(loaded.imagesByInfoPoint);
@@ -114,9 +123,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
         const firstSectionId = matched ? matched._id : loaded.sections[0]._id;
         setSelectedSection(firstSectionId);
         const firstPoint = loaded.infoPointsBySection[firstSectionId]?.[0];
-        if (firstPoint) {
-          setSelectedInfoPoint(firstPoint._id);
-        }
+        setSelectedInfoPoint(firstPoint ? firstPoint._id : null);
       } else {
         setSelectedSection(null);
         setSelectedInfoPoint(null);
@@ -257,13 +264,26 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
                 ? loaded.sections[0]._id
                 : contentState.selectedSectionId;
 
+          const sectionOrLocChanged =
+            targetLoc !== contentState.selectedLocationId ||
+            nextSectionId !== contentState.selectedSectionId;
+
+          if (sectionOrLocChanged) {
+            autoMediaOpenRef.current = false;
+            autoMediaStickyRef.current = false;
+            autoMediaPointIdRef.current = null;
+            activeAutoTriggerKeyRef.current = '';
+            setMediaOverride(null);
+          }
+
           if (nextSectionId !== contentState.selectedSectionId) {
             contentState.setSelectedSection(nextSectionId);
           }
 
           if (
             nextSectionId &&
-            (!contentState.selectedInfoPointId ||
+            (sectionOrLocChanged ||
+              !contentState.selectedInfoPointId ||
               !loaded.infoPoints.some(
                 ip => ip._id === contentState.selectedInfoPointId,
               ))
@@ -791,32 +811,36 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     : activePointIndex < sectionPoints.length - 1;
   const currentLocation = locations.find(l => l._id === selectedLocationId);
 
-  let sectionCover = null;
-  if (selectedSectionId && (realmReady || contentRevision >= 0)) {
-    try {
-      sectionCover = getSectionImage(selectedSectionId);
-    } catch {
-      sectionCover = null;
-    }
-  }
-  const sectionCoverId = sectionCover?.sectionId || selectedSectionId || '';
-  const sectionCoverPath = sectionCover?.localPath || '';
+  const activeSectionValid = Boolean(
+    selectedSectionId && sections.some(s => s._id === selectedSectionId),
+  );
+  const effectiveSectionId = activeSectionValid
+    ? (selectedSectionId as string)
+    : sections[0]?._id || '';
 
   const defaultMediaImages = useMemo(() => {
-    if (sectionCoverPath) {
-      return [
-        {
-          _id: `cover_${sectionCoverId}`,
-          infoPointId: '',
-          localPath: sectionCoverPath,
-          caption: '',
-          displayOrder: 0,
-        } as ImageItem,
-      ];
+    if (!effectiveSectionId || (!realmReady && contentRevision < 0)) {
+      return [];
+    }
+    try {
+      const resolved = getEffectiveSectionMainImagePath(effectiveSectionId);
+      if (resolved.localPath) {
+        return [
+          {
+            _id: `cover_${effectiveSectionId}`,
+            infoPointId: '',
+            localPath: resolved.localPath,
+            caption: '',
+            displayOrder: 0,
+          } as ImageItem,
+        ];
+      }
+    } catch {
+      // Ignore transient Realm read errors
     }
 
     return [];
-  }, [sectionCoverId, sectionCoverPath]);
+  }, [contentRevision, effectiveSectionId, realmReady]);
 
   const defaultMediaTitle = activePoint
     ? buildBreadcrumb(activePoint)
@@ -959,6 +983,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
                 index={displayedMediaIndex}
                 stationLabel={currentLocation?.title || selectedLocationId}
                 title={displayedMediaTitle}
+                fallbackSource={SECTION_FALLBACK}
                 isAutoReading={displayedMediaAutoReading}
                 onIndexChange={nextIdx =>
                   setMediaOverride(prev =>

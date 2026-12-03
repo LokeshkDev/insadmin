@@ -332,6 +332,27 @@ export function getSectionImage(sectionId: string): SectionImage | null {
   };
 }
 
+export function getEffectiveSectionMainImagePath(sectionId: string): {
+  localPath: string | null;
+  isCover: boolean;
+} {
+  if (!sectionId) {
+    return {localPath: null, isCover: false};
+  }
+  const cover = getSectionImage(sectionId)?.localPath;
+  if (cover && cover.trim()) {
+    return {localPath: cover, isCover: true};
+  }
+  const points = getInfoPoints(sectionId);
+  for (const pt of points) {
+    const imgs = getImages(pt._id);
+    if (imgs.length > 0 && imgs[0].localPath) {
+      return {localPath: imgs[0].localPath, isCover: false};
+    }
+  }
+  return {localPath: null, isCover: false};
+}
+
 export function getAllSectionImages(): Record<string, string> {
   const realm = getRealm();
   const rows = realm.objects('SectionImageObj');
