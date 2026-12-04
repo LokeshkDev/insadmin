@@ -2637,24 +2637,36 @@
         return { norm, map };
       };
 
-      const wrapTextSlice = (tn, startOffset, endOffset, primaryImg, groupImages, matchedPhrase) => {
+      const wrapTextSlice = (entry, startOffset, endOffset, primaryImg, groupImages, matchedPhrase) => {
+        const tn = entry.node;
+        if (!tn || !tn.parentNode) return null;
         const val = tn.nodeValue || '';
+        const safeStart = Math.max(0, Math.min(startOffset, val.length));
+        const safeEnd = Math.max(safeStart, Math.min(endOffset, val.length));
+        if (safeStart >= safeEnd) return null;
+
         const frag = document.createDocumentFragment();
-        if (startOffset > 0) {
-          frag.appendChild(document.createTextNode(val.slice(0, startOffset)));
+        let leftTextNode = null;
+        if (safeStart > 0) {
+          leftTextNode = document.createTextNode(val.slice(0, safeStart));
+          frag.appendChild(leftTextNode);
         }
         const mark = document.createElement('mark');
         mark.className = 'word-mark';
         mark.title = groupImages.length > 1
           ? `${groupImages.length} images attached — click to edit`
           : 'Click to edit image & marks';
-        mark.appendChild(document.createTextNode(val.slice(startOffset, endOffset)));
+        mark.appendChild(document.createTextNode(val.slice(safeStart, safeEnd)));
         mark.onclick = () => openInlineMarkerForImage(primaryImg._id, matchedPhrase);
         frag.appendChild(mark);
-        if (endOffset < val.length) {
-          frag.appendChild(document.createTextNode(val.slice(endOffset)));
+        if (safeEnd < val.length) {
+          frag.appendChild(document.createTextNode(val.slice(safeEnd)));
         }
         tn.parentNode.replaceChild(frag, tn);
+        // Any remaining highlights processed next sit strictly to the left (placed sorted descending),
+        // so update entry.node to the live left text fragment.
+        entry.node = leftTextNode;
+        entry.end = entry.start + safeStart;
         return mark;
       };
 
@@ -2776,18 +2788,19 @@
         let lastMark = null;
         for (let i = nodes.length - 1; i >= 0; i -= 1) {
           const entry = nodes[i];
+          if (!entry.node || !entry.node.parentNode) continue;
           const s = Math.max(entry.start, group.matchStart);
           const e = Math.min(entry.end, group.matchEnd);
           if (s >= e) continue;
           const mark = wrapTextSlice(
-            entry.node,
+            entry,
             s - entry.start,
             e - entry.start,
             group.images[0],
             group.images,
             group.phrase
           );
-          if (!lastMark) lastMark = mark;
+          if (!lastMark && mark) lastMark = mark;
         }
         if (lastMark) {
           const countLabel = group.images.length > 1 ? ` 🖼 ×${group.images.length}` : ' 🖼';
