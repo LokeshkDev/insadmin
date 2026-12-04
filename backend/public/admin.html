@@ -1451,6 +1451,23 @@
         });
     }
 
+    function updateEditLocationPinUi(x, y, hintText) {
+      const ring = document.getElementById('editLocPinRing');
+      const dot = document.getElementById('editLocPinDot');
+      const hint = document.getElementById('editLocCoordHint');
+      if (ring) {
+        ring.setAttribute('cx', x);
+        ring.setAttribute('cy', y);
+      }
+      if (dot) {
+        dot.setAttribute('cx', x);
+        dot.setAttribute('cy', y);
+      }
+      if (hint) {
+        hint.textContent = hintText;
+      }
+    }
+
     async function selectLocation(locId) {
       if (!locId) return;
       selectedLocationId = locId;
@@ -1476,13 +1493,13 @@
         editMapY = typeof loc.mapY === 'number' ? loc.mapY : null;
         const showX = editMapX !== null ? editMapX : (def ? def[0] : -50);
         const showY = editMapY !== null ? editMapY : (def ? def[1] : -50);
-        document.getElementById('editLocPinRing').setAttribute('cx', showX);
-        document.getElementById('editLocPinRing').setAttribute('cy', showY);
-        document.getElementById('editLocPinDot').setAttribute('cx', showX);
-        document.getElementById('editLocPinDot').setAttribute('cy', showY);
-        document.getElementById('editLocCoordHint').textContent = editMapX !== null
-          ? `Pinned (${Math.round(editMapX)}, ${Math.round(editMapY)})`
-          : def ? 'Default pos (click to move)' : 'Click aircraft to pin';
+        updateEditLocationPinUi(
+          showX,
+          showY,
+          editMapX !== null
+            ? `Pinned (${Math.round(editMapX)}, ${Math.round(editMapY)})`
+            : def ? 'Default pos (click to move)' : 'Click aircraft to pin',
+        );
       }
       await loadSections();
     }
@@ -1493,27 +1510,26 @@
       editMapY = null;
       const showX = def ? def[0] : -50;
       const showY = def ? def[1] : -50;
-      document.getElementById('editLocPinRing').setAttribute('cx', showX);
-      document.getElementById('editLocPinRing').setAttribute('cy', showY);
-      document.getElementById('editLocPinDot').setAttribute('cx', showX);
-      document.getElementById('editLocPinDot').setAttribute('cy', showY);
-      document.getElementById('editLocCoordHint').textContent = def
-        ? 'Default pos (click Save to apply)'
-        : 'Pin cleared';
+      updateEditLocationPinUi(
+        showX,
+        showY,
+        def ? 'Default pos (click Save to apply)' : 'Pin cleared',
+      );
     }
 
     function moveSelectedLocationPin(evt) {
       const svg = document.getElementById('editLocJetSvg');
+      if (!svg) return;
       const rect = svg.getBoundingClientRect();
       const x = Math.round((((evt.clientX - rect.left) / rect.width) * 300) * 10) / 10;
       const y = Math.round((((evt.clientY - rect.top) / rect.height) * 500) * 10) / 10;
       editMapX = Math.max(0, Math.min(300, x));
       editMapY = Math.max(0, Math.min(500, y));
-      document.getElementById('editLocPinRing').setAttribute('cx', editMapX);
-      document.getElementById('editLocPinRing').setAttribute('cy', editMapY);
-      document.getElementById('editLocPinDot').setAttribute('cx', editMapX);
-      document.getElementById('editLocPinDot').setAttribute('cy', editMapY);
-      document.getElementById('editLocCoordHint').textContent = `Pinned (${Math.round(editMapX)}, ${Math.round(editMapY)})`;
+      updateEditLocationPinUi(
+        editMapX,
+        editMapY,
+        `Pinned (${Math.round(editMapX)}, ${Math.round(editMapY)})`,
+      );
     }
 
     async function saveLocation() {
