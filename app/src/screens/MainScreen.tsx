@@ -25,6 +25,7 @@ import {
 } from '../store/contentStore';
 import {useTtsStore} from '../store/ttsStore';
 import {useReduceMotion, useRiseIn} from '../theme/motion';
+import {prefetchImageBatch} from '../utils/imageCache';
 import {
   canonicalizeText,
   findPhraseAcrossSegments,
@@ -104,6 +105,19 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const autoMediaPointIdRef = useRef<string | null>(null);
   const activeAutoTriggerKeyRef = useRef('');
   const prevContentRevisionRef = useRef(contentRevision);
+  const ttsResolvedCacheRef = useRef<{
+    cacheKey: string;
+    hasActiveChunks: boolean;
+    renderedCount: number;
+    entries: Array<{
+      img: ImageItem;
+      phrase: string;
+      mode: 'direct' | 'rendered' | 'fallback';
+      multi: SegmentPhraseMatch | null;
+    }>;
+    earliestRatioBySegment: Map<string, number>;
+    renderedIdxByChunkIdx: Map<number, number>;
+  } | null>(null);
 
   const loadContentForLocation = useCallback(
     (locId: string, lang: string, preferredSectionId?: string) => {
@@ -609,58 +623,96 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       const pt = infoPoints.find(ip => ip._id === activeTtsPointId) || null;
       const renderedSentences =
         renderedSentencesByPointId[activeTtsPointId] ?? [];
-      const renderedChunkIdx =
-        renderedSentences.length > 0
-          ? resolveRenderedChunkIndex(renderedSentences, activeChunkIdx, chunkText)
-          : -1;
 
-      const resolvedMatches = phraseTargets.map(({img, phrase}) => {
-        const directMatch =
-          activeChunkIdx >= 0 && activeChunks.length > 0
-            ? findPhraseAcrossSegments(activeChunks, phrase)
-            : null;
-        if (directMatch) {
+      const cacheKey = `${activeTtsPointId}::${contentRevision}::${pointImages
+        .map(m => m._id)
+        .join(',')}::${activeChunks.join('\u0001')}`;
+
+      let cached = ttsResolvedCacheRef.current;
+      if (!cached || cached.cacheKey !== cacheKey) {
+        const entries = phraseTargets.map(({img, phrase}) => {
+          const directMatch =
+            activeChunks.length > 0
+              ? findPhraseAcrossSegments(activeChunks, phrase)
+              : null;
+          if (directMatch) {
+            return {
+              img,
+              phrase,
+              mode: 'direct' as const,
+              multi: directMatch,
+            };
+          }
+          const renderedMatch =
+            renderedSentences.length > 0
+              ? findPhraseAcrossSegments(renderedSentences, phrase)
+              : null;
           return {
             img,
             phrase,
-            mode: 'direct' as const,
-            multi: directMatch,
-            segmentIdx: activeChunkIdx,
+            mode: renderedMatch ? ('rendered' as const) : ('fallback' as const),
+            multi: renderedMatch,
           };
-        }
-        const renderedMatch =
-          renderedChunkIdx >= 0 && renderedSentences.length > 0
-            ? findPhraseAcrossSegments(renderedSentences, phrase)
-            : null;
-        return {
-          img,
-          phrase,
-          mode: renderedMatch ? ('rendered' as const) : ('fallback' as const),
-          multi: renderedMatch,
-          segmentIdx: renderedChunkIdx,
-        };
-      });
+        });
 
-      const earliestRatioBySegment = new Map<string, number>();
-      for (const item of resolvedMatches) {
-        if (!item.multi) {
-          continue;
+        const earliestRatioBySegment = new Map<string, number>();
+        let needsRenderedAlignment = false;
+        for (const item of entries) {
+          if (!item.multi) {
+            continue;
+          }
+          if (item.mode === 'rendered') {
+            needsRenderedAlignment = true;
+          }
+          const segKey = `${item.mode}:${item.multi.startSegmentIdx}`;
+          const prevMin = earliestRatioBySegment.get(segKey);
+          if (prevMin === undefined || item.multi.startRatioInFirst < prevMin) {
+            earliestRatioBySegment.set(segKey, item.multi.startRatioInFirst);
+          }
         }
-        const segKey = `${item.mode}:${item.multi.startSegmentIdx}`;
-        const prevMin = earliestRatioBySegment.get(segKey);
-        if (prevMin === undefined || item.multi.startRatioInFirst < prevMin) {
-          earliestRatioBySegment.set(segKey, item.multi.startRatioInFirst);
+
+        const renderedIdxByChunkIdx = new Map<number, number>();
+        if (needsRenderedAlignment && renderedSentences.length > 0) {
+          for (let cIdx = 0; cIdx < activeChunks.length; cIdx += 1) {
+            renderedIdxByChunkIdx.set(
+              cIdx,
+              resolveRenderedChunkIndex(renderedSentences, cIdx, activeChunks[cIdx]),
+            );
+          }
         }
+
+        cached = {
+          cacheKey,
+          hasActiveChunks: activeChunks.length > 0,
+          renderedCount: renderedSentences.length,
+          entries,
+          earliestRatioBySegment,
+          renderedIdxByChunkIdx,
+        };
+        ttsResolvedCacheRef.current = cached;
       }
 
-      const activeEntries = resolvedMatches
+      let renderedChunkIdx = -1;
+      if (activeChunkIdx >= 0 && cached.renderedIdxByChunkIdx.has(activeChunkIdx)) {
+        renderedChunkIdx = cached.renderedIdxByChunkIdx.get(activeChunkIdx) ?? -1;
+      } else if (cached.renderedCount > 0) {
+        renderedChunkIdx = resolveRenderedChunkIndex(
+          renderedSentences,
+          activeChunkIdx,
+          chunkText,
+        );
+      }
+
+      const activeEntries = cached.entries
         .map(item => {
           const isManual =
             item.img.autoCloseOnEnd === false ||
             item.img.linkedPhraseEndMode === 'manual';
-          if (item.multi && item.segmentIdx >= 0) {
+          const segmentIdx =
+            item.mode === 'direct' ? activeChunkIdx : renderedChunkIdx;
+          if (item.multi && segmentIdx >= 0) {
             const segKey = `${item.mode}:${item.multi.startSegmentIdx}`;
-            const minRatio = earliestRatioBySegment.get(segKey);
+            const minRatio = cached!.earliestRatioBySegment.get(segKey);
             const showImmediately =
               minRatio === undefined ||
               Math.abs(item.multi.startRatioInFirst - minRatio) <= 0.015;
@@ -668,7 +720,7 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
               img: item.img,
               match: evaluateSegmentMatch(
                 item.multi,
-                item.segmentIdx,
+                segmentIdx,
                 progress,
                 isBetweenSentences,
                 isManual,
@@ -1018,6 +1070,36 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const displayedMediaAutoReading =
     Boolean(mediaOverride?.isAutoReading) &&
     (ttsStatus === 'playing' || ttsStatus === 'paused');
+
+  // Smoothly pre-warm section cover + exhibit photos (active topic first) after active
+  // UI transitions finish so multi-photo sections feel instant even on 2GB RAM hardware.
+  useEffect(() => {
+    const queue: string[] = [];
+    for (const cover of defaultMediaImages) {
+      if (cover.localPath) {
+        queue.push(cover.localPath);
+      }
+    }
+    const orderedPoints =
+      activePointIndex > 0 && activePointIndex < sectionPoints.length
+        ? [
+            ...sectionPoints.slice(activePointIndex),
+            ...sectionPoints.slice(0, activePointIndex),
+          ]
+        : sectionPoints;
+    for (const pt of orderedPoints) {
+      const ptImgs = imagesByInfoPoint[pt._id] ?? [];
+      for (const im of ptImgs) {
+        if (im.localPath) {
+          queue.push(im.localPath);
+        }
+      }
+    }
+    if (queue.length === 0) {
+      return;
+    }
+    return prefetchImageBatch(queue, 2);
+  }, [activePointIndex, defaultMediaImages, imagesByInfoPoint, sectionPoints]);
 
   const handleGlobalPlay = () => {
     if (isAccordionMode) {

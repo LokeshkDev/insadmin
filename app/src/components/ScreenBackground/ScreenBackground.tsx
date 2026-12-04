@@ -46,6 +46,7 @@ const ScreenBackground: React.FC<ScreenBackgroundProps> = ({
       source={backgroundSource ?? BG_114}
       style={[styles.root, webViewportBound]}
       resizeMode={backgroundResizeMode}
+      resizeMethod="resize"
       imageStyle={backgroundImageStyle}>
       <View
         pointerEvents="none"

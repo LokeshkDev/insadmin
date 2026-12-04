@@ -364,58 +364,88 @@ async function downloadBundleImages(
   const mediaDir = `${RNFS.DocumentDirectoryPath}/museum_media`;
   await RNFS.mkdir(mediaDir);
 
-  const resolved: SyncImageEntry[] = [];
-  for (let i = 0; i < images.length; i += 1) {
-    const img = images[i];
-    const safeFilename = (
-      img.filename || `img_${img._id || i}_${Date.now()}.jpg`
-    ).replace(/[^a-zA-Z0-9._-]/g, '_');
-    const localDest = `${mediaDir}/${safeFilename}`;
+  const resolved: SyncImageEntry[] = new Array(images.length);
+  const inFlightByDest = new Map<string, Promise<string | null>>();
+  let completedCount = 0;
+  let nextIdx = 0;
 
-    const remoteUrl = img.downloadUrl
-      ? img.downloadUrl.startsWith('http')
-        ? img.downloadUrl
-        : `${baseUrl}${img.downloadUrl.startsWith('/') ? '' : '/'}${img.downloadUrl}`
-      : `${baseUrl}/uploads/${encodeURIComponent(safeFilename)}`;
-
-    try {
-      const res = await withRetry(async () => {
-        const dl = RNFS.downloadFile({
-          fromUrl: remoteUrl,
-          toFile: localDest,
-          connectionTimeout: REQUEST_TIMEOUT_MS,
-          readTimeout: REQUEST_TIMEOUT_MS,
-          headers: {
-            'ngrok-skip-browser-warning': '1',
-          },
-        });
-        const dlRes = await dl.promise;
-        if (dlRes.statusCode < 200 || dlRes.statusCode >= 300) {
-          throw new Error(`Image HTTP ${dlRes.statusCode}`);
-        }
-        return dlRes;
-      });
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        const stat = await RNFS.stat(localDest).catch(() => null);
-        if (stat && Number(stat.size) > 0) {
-          resolved.push({
-            ...img,
-            localPath: localDest,
-          });
-        }
-      }
-    } catch {
-      if (await RNFS.exists(localDest)) {
-        resolved.push({
-          ...img,
-          localPath: localDest,
-        });
-      }
+  const downloadUniqueDest = (
+    localDest: string,
+    remoteUrl: string,
+  ): Promise<string | null> => {
+    const existing = inFlightByDest.get(localDest);
+    if (existing) {
+      return existing;
     }
-    onProgress(Math.round(((i + 1) / images.length) * 100));
-  }
+    const task = (async () => {
+      try {
+        const res = await withRetry(async () => {
+          const dl = RNFS.downloadFile({
+            fromUrl: remoteUrl,
+            toFile: localDest,
+            connectionTimeout: REQUEST_TIMEOUT_MS,
+            readTimeout: REQUEST_TIMEOUT_MS,
+            headers: {
+              'ngrok-skip-browser-warning': '1',
+            },
+          });
+          const dlRes = await dl.promise;
+          if (dlRes.statusCode < 200 || dlRes.statusCode >= 300) {
+            throw new Error(`Image HTTP ${dlRes.statusCode}`);
+          }
+          return dlRes;
+        });
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          const stat = await RNFS.stat(localDest).catch(() => null);
+          if (stat && Number(stat.size) > 0) {
+            return localDest;
+          }
+        }
+      } catch {
+        if (await RNFS.exists(localDest)) {
+          return localDest;
+        }
+      }
+      return null;
+    })();
+    inFlightByDest.set(localDest, task);
+    return task;
+  };
 
-  return resolved;
+  const workerCount = Math.min(3, images.length);
+  const runWorker = async () => {
+    while (true) {
+      const i = nextIdx;
+      nextIdx += 1;
+      if (i >= images.length) {
+        return;
+      }
+      const img = images[i];
+      const safeFilename = (
+        img.filename || `img_${img._id || i}_${Date.now()}.jpg`
+      ).replace(/[^a-zA-Z0-9._-]/g, '_');
+      const localDest = `${mediaDir}/${safeFilename}`;
+
+      const remoteUrl = img.downloadUrl
+        ? img.downloadUrl.startsWith('http')
+          ? img.downloadUrl
+          : `${baseUrl}${img.downloadUrl.startsWith('/') ? '' : '/'}${img.downloadUrl}`
+        : `${baseUrl}/uploads/${encodeURIComponent(safeFilename)}`;
+
+      const finalPath = await downloadUniqueDest(localDest, remoteUrl);
+      if (finalPath) {
+        resolved[i] = {
+          ...img,
+          localPath: finalPath,
+        };
+      }
+      completedCount += 1;
+      onProgress(Math.round((completedCount / images.length) * 100));
+    }
+  };
+
+  await Promise.all(Array.from({length: workerCount}, () => runWorker()));
+  return resolved.filter(Boolean);
 }
 
 export async function syncNow(

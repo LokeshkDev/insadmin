@@ -22,6 +22,13 @@ import {
 } from '../../theme/motion';
 import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
+import {
+  getCachedImageAspect,
+  loadImageAspect,
+  normalizeImageUri,
+  prefetchImageWindow,
+  setCachedImageAspect,
+} from '../../utils/imageCache';
 
 export interface SectionMediaPanelProps {
   images: ImageItem[];
@@ -31,20 +38,6 @@ export interface SectionMediaPanelProps {
   fallbackSource?: ImageSourcePropType;
   isAutoReading?: boolean;
   onIndexChange?: (index: number) => void;
-}
-
-function normalizeImageUri(localPath: string): string {
-  if (
-    localPath.startsWith('file://') ||
-    localPath.startsWith('content://') ||
-    localPath.startsWith('http://') ||
-    localPath.startsWith('https://') ||
-    localPath.startsWith('data:') ||
-    localPath.startsWith('blob:')
-  ) {
-    return localPath;
-  }
-  return `file://${localPath}`;
 }
 
 const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
@@ -87,6 +80,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
     startDist: 0,
   });
   const [zoomPct, setZoomPct] = useState(100);
+  const zoomPctRef = useRef(100);
 
   const safeIndex = images.length > 0 ? Math.min(index, images.length - 1) : 0;
   const current = images[safeIndex] ?? images[0] ?? null;
@@ -136,22 +130,28 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
     if (!currentUri) {
       return;
     }
+    const cached = getCachedImageAspect(currentUri);
+    if (cached) {
+      setAspect({uri: currentUri, w: cached.w, h: cached.h});
+      return;
+    }
     let mounted = true;
-    Image.getSize(
-      currentUri,
-      (w, h) => {
-        if (mounted && w > 0 && h > 0) {
-          setAspect({uri: currentUri, w, h});
-        }
-      },
-      () => {
-        // Fallback to <Image onLoad> dimensions
-      },
-    );
+    loadImageAspect(currentUri).then(dims => {
+      if (mounted && dims) {
+        setAspect({uri: currentUri, w: dims.w, h: dims.h});
+      }
+    });
     return () => {
       mounted = false;
     };
   }, [currentUri]);
+
+  useEffect(() => {
+    if (images.length <= 1) {
+      return;
+    }
+    return prefetchImageWindow(images, safeIndex, 1, 2);
+  }, [images, safeIndex]);
 
   const renderedRect = useMemo(() => {
     if (
@@ -187,7 +187,11 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
       zoomScale.setValue(scale);
       zoomX.setValue(x);
       zoomY.setValue(y);
-      setZoomPct(Math.round(scale * 100));
+      const nextPct = Math.round(scale * 100);
+      if (nextPct !== zoomPctRef.current) {
+        zoomPctRef.current = nextPct;
+        setZoomPct(nextPct);
+      }
     };
     const applyScale = (scale: number) => {
       const clamped = clampPan(zoomRef.current.x, zoomRef.current.y, scale);
@@ -295,7 +299,10 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
     zoomScale.setValue(1);
     zoomX.setValue(0);
     zoomY.setValue(0);
-    setZoomPct(100);
+    if (zoomPctRef.current !== 100) {
+      zoomPctRef.current = 100;
+      setZoomPct(100);
+    }
   };
 
   useEffect(() => {
@@ -312,7 +319,10 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
     zoomScale.setValue(1);
     zoomX.setValue(0);
     zoomY.setValue(0);
-    setZoomPct(100);
+    if (zoomPctRef.current !== 100) {
+      zoomPctRef.current = 100;
+      setZoomPct(100);
+    }
   }, [currentUri, zoomScale, zoomX, zoomY]);
 
   const marksSignature = useMemo(
@@ -566,6 +576,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
                 }
                 const src = e.nativeEvent?.source;
                 if (src?.width && src?.height) {
+                  setCachedImageAspect(currentUri, src.width, src.height);
                   setAspect({uri: currentUri, w: src.width, h: src.height});
                 }
               }}
@@ -574,6 +585,7 @@ const SectionMediaPanel: React.FC<SectionMediaPanelProps> = ({
               }}
               style={styles.image}
               resizeMode="contain"
+              resizeMethod="resize"
             />
             {marks.map((mark, idx) => (
               <Animated.View

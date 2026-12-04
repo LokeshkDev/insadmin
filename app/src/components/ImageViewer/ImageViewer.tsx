@@ -2,12 +2,12 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Animated,
   Easing,
+  FlatList,
   Image,
   Modal,
   PanResponder,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -25,6 +25,13 @@ import {
 import {typography} from '../../theme/typography';
 import {spacing} from '../../theme/spacing';
 import {computeHighlightArrowGeometry} from '../../utils/arrowGeometry';
+import {
+  getCachedImageAspect,
+  loadImageAspect,
+  normalizeImageUri,
+  prefetchImageWindow,
+  setCachedImageAspect,
+} from '../../utils/imageCache';
 
 export interface ImageHighlightMark {
   x: number;
@@ -69,20 +76,6 @@ export interface ImageViewerProps {
   useModal?: boolean;
 }
 
-function normalizeImageUri(localPath: string): string {
-  if (
-    localPath.startsWith('file://') ||
-    localPath.startsWith('content://') ||
-    localPath.startsWith('http://') ||
-    localPath.startsWith('https://') ||
-    localPath.startsWith('data:') ||
-    localPath.startsWith('blob:')
-  ) {
-    return localPath;
-  }
-  return `file://${localPath}`;
-}
-
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 3.5;
 
@@ -107,6 +100,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [slideDir, setSlideDir] = useState<1 | -1>(1);
   const [zoomPct, setZoomPct] = useState(100);
+  const zoomPctRef = useRef(100);
   const [isClosing, setIsClosing] = useState(false);
   const [mountSize, setMountSize] = useState({w: 600, h: 400});
   const [imgAspect, setImgAspect] = useState<{w: number; h: number} | null>(null);
@@ -169,7 +163,11 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
             );
       currentZoomRef.current = nextZoom;
       currentPanRef.current = nextPan;
-      setZoomPct(Math.round(nextZoom * 100));
+      const nextPct = Math.round(nextZoom * 100);
+      if (nextPct !== zoomPctRef.current) {
+        zoomPctRef.current = nextPct;
+        setZoomPct(nextPct);
+      }
 
       if (!animated || reduceMotion) {
         zoomScale.setValue(nextZoom);
@@ -297,9 +295,39 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   ]);
 
   const currentImage = images[currentIndex] || images[0];
+  const currentUri = currentImage
+    ? normalizeImageUri(currentImage.localPath)
+    : '';
   const activeImageKey = currentImage
     ? `${currentImage._id || ''}_${currentImage.localPath}`
     : '';
+
+  useEffect(() => {
+    if (!visible || !currentUri) {
+      return;
+    }
+    const cached = getCachedImageAspect(currentUri);
+    if (cached) {
+      setImgAspect(cached);
+    } else {
+      let active = true;
+      loadImageAspect(currentUri).then(dims => {
+        if (active && dims) {
+          setImgAspect(dims);
+        }
+      });
+      return () => {
+        active = false;
+      };
+    }
+  }, [currentUri, visible]);
+
+  useEffect(() => {
+    if (!visible || images.length <= 1) {
+      return;
+    }
+    return prefetchImageWindow(images, currentIndex, 1, 2);
+  }, [currentIndex, images, visible]);
 
   useEffect(() => {
     if (!visible) {
@@ -687,15 +715,17 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
                   onPress={handleImageDoubleTap}
                   style={{width: '100%', height: '100%'}}>
                   <Image
-                    source={{uri: normalizeImageUri(currentImage.localPath)}}
+                    source={{uri: currentUri}}
                     onLoad={e => {
                       const src = e.nativeEvent?.source;
                       if (src?.width && src?.height) {
+                        setCachedImageAspect(currentUri, src.width, src.height);
                         setImgAspect({w: src.width, h: src.height});
                       }
                     }}
                     style={styles.image}
                     resizeMode="contain"
+                    resizeMethod="resize"
                   />
                   {hasHighlight ? (
                     <>
@@ -858,15 +888,20 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
           </View>
 
           {images.length > 1 ? (
-            <ScrollView
+            <FlatList
               horizontal
+              data={images}
+              keyExtractor={(img, idx) => img._id || `${img.localPath}_${idx}`}
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.thumbStrip}>
-              {images.map((img, idx) => {
+              contentContainerStyle={styles.thumbStrip}
+              initialNumToRender={8}
+              maxToRenderPerBatch={6}
+              windowSize={5}
+              removeClippedSubviews={Platform.OS === 'android'}
+              renderItem={({item: img, index: idx}) => {
                 const selected = idx === currentIndex;
                 return (
                   <AnimaxxingPressable
-                    key={img._id || `${img.localPath}_${idx}`}
                     onPress={() => {
                       setSlideDir(idx >= currentIndex ? 1 : -1);
                       setCurrentIndex(idx);
@@ -880,11 +915,12 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
                       source={{uri: normalizeImageUri(img.localPath)}}
                       style={styles.thumbImg}
                       resizeMode="cover"
+                      resizeMethod="resize"
                     />
                   </AnimaxxingPressable>
                 );
-              })}
-            </ScrollView>
+              }}
+            />
           ) : null}
         </Animated.View>
       </Animated.View>

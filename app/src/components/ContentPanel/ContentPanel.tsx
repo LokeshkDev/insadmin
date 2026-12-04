@@ -530,6 +530,55 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     return <>{parts}</>;
   };
 
+  const phraseRangesByPointId = useMemo(() => {
+    const out: Record<
+      string,
+      Record<number, Array<{start: number; end: number; image: ImageItem}>>
+    > = {};
+    for (const ip of displayedPoints) {
+      const parsed = parsedBlocksByPointId[ip._id];
+      if (!parsed || parsed.flatSentences.length === 0) {
+        out[ip._id] = {};
+        continue;
+      }
+      const itemImages = getImagesForInfoPoint(ip._id);
+      const flatSegTexts = parsed.flatSentences.map(s => s.sentence.text);
+      const perSentenceRanges: Record<
+        number,
+        Array<{start: number; end: number; image: ImageItem}>
+      > = {};
+      for (const img of itemImages) {
+        const phrases = getImageLinkedPhrases(img);
+        for (const raw of phrases) {
+          if (raw.length < 2) {
+            continue;
+          }
+          const matched = findPhraseAcrossSegments(flatSegTexts, raw);
+          if (!matched) {
+            continue;
+          }
+          for (const slice of matched.slices) {
+            const segIdx =
+              parsed.flatSentences[slice.segmentIdx]?.sentence.sentenceIndex;
+            if (segIdx === undefined) {
+              continue;
+            }
+            if (!perSentenceRanges[segIdx]) {
+              perSentenceRanges[segIdx] = [];
+            }
+            perSentenceRanges[segIdx].push({
+              start: slice.start,
+              end: slice.end,
+              image: img,
+            });
+          }
+        }
+      }
+      out[ip._id] = perSentenceRanges;
+    }
+    return out;
+  }, [displayedPoints, getImagesForInfoPoint, parsedBlocksByPointId]);
+
   const renderInfoPoint = ({
     item,
     index,
@@ -553,38 +602,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
       parsed.flatSentences,
     );
 
-    const flatSegTexts = parsed.flatSentences.map(s => s.sentence.text);
-    const perSentenceRanges: Record<
-      number,
-      Array<{start: number; end: number; image: ImageItem}>
-    > = {};
-    for (const img of itemImages) {
-      const phrases = getImageLinkedPhrases(img);
-      for (const raw of phrases) {
-        if (raw.length < 2) {
-          continue;
-        }
-        const matched = findPhraseAcrossSegments(flatSegTexts, raw);
-        if (!matched) {
-          continue;
-        }
-        for (const slice of matched.slices) {
-          const segIdx =
-            parsed.flatSentences[slice.segmentIdx]?.sentence.sentenceIndex;
-          if (segIdx === undefined) {
-            continue;
-          }
-          if (!perSentenceRanges[segIdx]) {
-            perSentenceRanges[segIdx] = [];
-          }
-          perSentenceRanges[segIdx].push({
-            start: slice.start,
-            end: slice.end,
-            image: img,
-          });
-        }
-      }
-    }
+    const perSentenceRanges = phraseRangesByPointId[item._id] || {};
 
     const renderSentenceRow = (
       seg: RichSentenceSegment,
@@ -1031,7 +1049,11 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
           data={displayedPoints}
           keyExtractor={item => item._id}
           renderItem={renderInfoPoint}
-          initialNumToRender={12}
+          initialNumToRender={5}
+          maxToRenderPerBatch={4}
+          windowSize={5}
+          updateCellsBatchingPeriod={40}
+          removeClippedSubviews={Platform.OS === 'android'}
           onScrollBeginDrag={() => {
             manualScrollPauseUntilRef.current = Date.now() + 4500;
           }}

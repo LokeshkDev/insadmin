@@ -3,6 +3,7 @@ import {
   Animated,
   Image,
   ImageBackground,
+  InteractionManager,
   Platform,
   ScrollView,
   StyleSheet,
@@ -36,6 +37,7 @@ import {
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
 import {spacing} from '../theme/spacing';
+import {normalizeImageUri, prefetchImageBatch} from '../utils/imageCache';
 
 type Props = StackScreenProps<VisitorStackParamList, 'Home'>;
 
@@ -58,20 +60,6 @@ interface SectionCardData {
 interface LocationSectionGroup {
   location: Location;
   cards: SectionCardData[];
-}
-
-function normalizeImageUri(localPath: string): string {
-  if (
-    localPath.startsWith('file://') ||
-    localPath.startsWith('content://') ||
-    localPath.startsWith('http://') ||
-    localPath.startsWith('https://') ||
-    localPath.startsWith('data:') ||
-    localPath.startsWith('blob:')
-  ) {
-    return localPath;
-  }
-  return `file://${localPath}`;
 }
 
 function buildSectionCardData(section: Section): SectionCardData {
@@ -171,7 +159,6 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
           const fastLocId = resolvedFast ? resolvedFast._id : fastLocs[0]._id;
           setSelectedHomeLocId(fastLocId);
           loadSectionCardsForLocation(fastLocId);
-          loadAllGroups(fastLocId);
         }
       } catch {
         // Realm not opened yet on cold launch; async initHome below will populate
@@ -196,7 +183,6 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
             : allLocs[0]?._id ?? null;
           setSelectedHomeLocId(initialLocId);
           loadSectionCardsForLocation(initialLocId);
-          loadAllGroups(initialLocId);
 
           if (welcomePendingRef.current) {
             welcomePendingRef.current = false;
@@ -283,7 +269,10 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
   useEffect(() => {
     if (selectedHomeLocId) {
       loadSectionCardsForLocation(selectedHomeLocId);
-      loadAllGroups(selectedHomeLocId);
+      const task = InteractionManager.runAfterInteractions(() => {
+        loadAllGroups(selectedHomeLocId);
+      });
+      return () => task.cancel();
     } else {
       setSectionCards([]);
       setAllGroups([]);
@@ -294,6 +283,16 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
     loadAllGroups,
     loadSectionCardsForLocation,
   ]);
+
+  useEffect(() => {
+    if (sectionCards.length === 0) {
+      return;
+    }
+    const coverUris = sectionCards
+      .map(c => c.imagePath || '')
+      .filter(Boolean);
+    return prefetchImageBatch(coverUris, 2);
+  }, [sectionCards]);
 
   const handleAdminSecret = () => {
     ttsService.stopWelcome();
@@ -391,12 +390,14 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
                   source={{uri: normalizeImageUri(imagePath)}}
                   style={styles.cardFullImage}
                   resizeMode="contain"
+                  resizeMethod="resize"
                 />
               ) : (
                 <Image
                   source={SECTION_FALLBACK}
                   style={styles.cardFullImage}
                   resizeMode="contain"
+                  resizeMethod="resize"
                 />
               )}
             </View>
@@ -421,7 +422,8 @@ const HomeScreen: React.FC<Props> = ({navigation, route}) => {
     <ImageBackground
       source={HOME_BG}
       style={styles.container}
-      resizeMode="cover">
+      resizeMode="cover"
+      resizeMethod="resize">
       <View style={styles.whiteOverlay} pointerEvents="none" />
 
       <Animated.View style={[styles.topRow, topBarStyle]}>
