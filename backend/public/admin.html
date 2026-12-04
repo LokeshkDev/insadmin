@@ -605,46 +605,6 @@
           <h3 style="margin:0">Aircraft Locations</h3>
           <button class="btn" onclick="openAddLocationModal()">+ Add Location</button>
         </div>
-        <div style="text-align:center;margin-bottom:12px">
-          <svg id="sidebarJetMap" width="180" height="300" viewBox="0 0 300 500"
-               style="background:#0B1F3A;border:1px solid var(--border);border-radius:12px;cursor:pointer">
-            <line x1="150" y1="14" x2="150" y2="486" stroke="rgba(255,255,255,0.12)" stroke-width="1" stroke-dasharray="4,6" />
-            <g id="jetRegion_nose" onclick="selectLocation('nose')" style="cursor:pointer">
-              <path d="M 150 22 C 162 24, 171 48, 173 82 L 127 82 C 129 48, 138 24, 150 22 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
-              <circle cx="150" cy="52" r="13" fill="#1E293B" stroke="#FFFFFF" stroke-width="1.5" />
-              <text x="150" y="55" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">NOS</text>
-            </g>
-            <g id="jetRegion_cockpit" onclick="selectLocation('cockpit')" style="cursor:pointer">
-              <path d="M 127 82 L 173 82 C 176 105, 176 128, 175 148 L 125 148 C 124 128, 124 105, 127 82 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
-              <circle cx="150" cy="118" r="13" fill="#1E293B" stroke="#FFFFFF" stroke-width="1.5" />
-              <text x="150" y="121" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">CPT</text>
-            </g>
-            <g id="jetRegion_wingPort" onclick="selectLocation('wingPort')" style="cursor:pointer">
-              <path d="M 125 150 L 14 234 L 14 256 L 44 252 L 125 242 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
-              <circle cx="66" cy="204" r="13" fill="#1E293B" stroke="#FFFFFF" stroke-width="1.5" />
-              <text x="66" y="207" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">PRT</text>
-            </g>
-            <g id="jetRegion_wingStbd" onclick="selectLocation('wingStbd')" style="cursor:pointer">
-              <path d="M 175 150 L 286 234 L 286 256 L 256 252 L 175 242 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
-              <circle cx="234" cy="204" r="13" fill="#1E293B" stroke="#FFFFFF" stroke-width="1.5" />
-              <text x="234" y="207" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">STB</text>
-            </g>
-            <g id="jetRegion_fuselage" onclick="selectLocation('fuselage')" style="cursor:pointer">
-              <path d="M 125 148 L 175 148 L 175 338 C 175 358, 170 374, 165 386 L 135 386 C 130 374, 125 358, 125 338 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
-              <circle cx="150" cy="272" r="13" fill="#1E293B" stroke="#FFFFFF" stroke-width="1.5" />
-              <text x="150" y="275" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">FUS</text>
-            </g>
-            <g id="jetRegion_tail" onclick="selectLocation('tail')" style="cursor:pointer">
-              <path d="M 135 386 L 165 386 L 156 468 C 154 476, 146 476, 144 468 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
-              <path d="M 139 412 L 80 456 L 80 468 L 143 450 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
-              <path d="M 161 412 L 220 456 L 220 468 L 157 450 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
-              <circle cx="150" cy="432" r="13" fill="#1E293B" stroke="#FFFFFF" stroke-width="1.5" />
-              <text x="150" y="435" fill="#FFFFFF" font-size="7.5" font-weight="700" text-anchor="middle">TAIL</text>
-            </g>
-            <g id="sidebarCustomPinsLayer"></g>
-          </svg>
-          <div class="muted" style="font-size:11px;margin-top:4px">Click any station or pin on the jet to edit</div>
-        </div>
         <div id="locationsList"></div>
       </div>
       <div>
@@ -664,22 +624,6 @@
               <textarea id="locIntro"></textarea>
               <label>Display Order</label>
               <input id="locOrder" type="number" min="1" value="1" />
-            </div>
-            <div id="editPinWrap" style="text-align:center;min-width:150px">
-              <label style="text-align:center">Jet Pin Position (click to move)</label>
-              <svg id="editLocJetSvg" width="120" height="200" viewBox="0 0 300 500"
-                   style="background:#0B1F3A;border:1px solid var(--border);border-radius:10px;cursor:crosshair"
-                   onclick="moveSelectedLocationPin(event)">
-                <path d="M 150 22 C 164 24, 174 52, 175 96 L 175 348 C 175 372, 168 394, 158 468 C 154 476, 146 476, 142 468 C 132 394, 125 372, 125 348 L 125 96 C 126 52, 136 22, 150 22 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
-                <path d="M 125 150 L 14 234 L 14 256 L 44 252 L 125 242 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
-                <path d="M 175 150 L 286 234 L 286 256 L 256 252 L 175 242 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
-                <path d="M 139 412 L 80 456 L 80 468 L 143 450 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
-                <path d="M 161 412 L 220 456 L 220 468 L 157 450 Z" fill="rgba(59,130,246,0.28)" stroke="#60A5FA" stroke-width="2" />
-                <circle id="editLocPinRing" cx="-50" cy="-50" r="18" fill="rgba(245,158,11,0.3)" stroke="#F59E0B" stroke-width="2.5" />
-                <circle id="editLocPinDot" cx="-50" cy="-50" r="9" fill="#F59E0B" stroke="#FFFFFF" stroke-width="2.5" />
-              </svg>
-              <div id="editLocCoordHint" class="muted" style="font-size:11px;color:var(--amber)">Not pinned</div>
-              <button type="button" id="resetPinBtn" class="btn btn-ghost hidden" style="margin-top:4px;padding:4px 10px;font-size:11px" onclick="resetSelectedLocationPin()">Reset Default Pos</button>
             </div>
           </div>
         </div>
