@@ -22,23 +22,33 @@
       margin: 0;
       min-height: 100vh;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: radial-gradient(circle at top, #ffffff 0%, var(--bg) 68%);
+      background: var(--bg);
       color: var(--text);
       display: flex;
       flex-direction: column;
       position: relative;
       overflow-x: hidden;
     }
-    .jet-bg {
+    .login-bg {
       position: fixed;
       inset: 0;
       pointer-events: none;
       z-index: 0;
-      opacity: 0.085;
+      background-image: url('/assets/bg_home.jpg');
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+    }
+    .login-bg::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: rgba(242, 246, 252, 0.28);
     }
     header, .main { position: relative; z-index: 1; }
     header {
-      background: #ffffff;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(6px);
       border-bottom: 1px solid var(--border);
       padding: 14px 24px;
       display: flex;
@@ -46,14 +56,6 @@
       justify-content: space-between;
     }
     .brand { color: var(--accent); font-weight: 800; letter-spacing: 1px; font-size: 17px; }
-    .badge {
-      background: var(--surface2);
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 5px 12px;
-      font-size: 12px;
-      color: var(--muted);
-    }
     .main {
       flex: 1;
       display: flex;
@@ -64,11 +66,12 @@
     .card {
       width: 100%;
       max-width: 460px;
-      background: rgba(255, 255, 255, 0.95);
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(8px);
       border: 1px solid var(--border);
       border-radius: 16px;
       padding: 28px;
-      box-shadow: 0 18px 45px rgba(11, 61, 145, 0.12);
+      box-shadow: 0 18px 45px rgba(11, 61, 145, 0.16);
     }
     h1 { margin: 0 0 6px; font-size: 22px; color: var(--accent); }
     .sub { margin: 0 0 18px; color: var(--muted); font-size: 13px; line-height: 1.5; }
@@ -84,7 +87,6 @@
       font-family: inherit;
     }
     input:focus { outline: none; border-color: var(--accent); }
-    .url-row { display: flex; gap: 8px; align-items: center; }
     .btn {
       background: var(--accent);
       color: #fff;
@@ -98,75 +100,23 @@
       margin-top: 18px;
     }
     .btn:hover { opacity: 0.92; }
-    .btn-ghost {
-      background: var(--surface2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 11px 12px;
-      cursor: pointer;
-      font-size: 12px;
-      font-weight: 600;
-      white-space: nowrap;
-    }
     .status-msg { padding: 10px 12px; border-radius: 8px; margin-top: 14px; font-size: 13px; }
     .status-ok { background: rgba(34,197,94,0.14); border: 1px solid var(--green); color: var(--green); }
     .status-err { background: rgba(239,68,68,0.14); border: 1px solid var(--red); color: var(--red); }
-    .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
-    .footer-links {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-top: 16px;
-      padding-top: 14px;
-      border-top: 1px solid var(--border);
-      font-size: 12px;
-      color: var(--muted);
-    }
-    .link-btn {
-      background: none;
-      border: none;
-      color: var(--amber);
-      cursor: pointer;
-      font-size: 12px;
-      font-weight: 600;
-      padding: 0;
-    }
   </style>
 </head>
 <body>
-  <svg class="jet-bg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">
-    <circle cx="600" cy="360" r="280" fill="none" stroke="#0B3D91" stroke-width="2" stroke-dasharray="10,10" />
-    <g transform="translate(600, 360) rotate(-22) translate(-150, -250) scale(1.25)">
-      <path d="M 150 18 C 164 22, 174 52, 175 96 L 175 348 C 175 372, 168 394, 158 468 C 154 478, 146 478, 142 468 C 132 394, 125 372, 125 348 L 125 96 C 126 52, 136 22, 150 18 Z" fill="#0B3D91" />
-      <path d="M 125 152 L 10 236 L 10 258 L 44 252 L 125 242 Z" fill="#0B3D91" />
-      <path d="M 46 176 C 46 168, 62 168, 62 176 L 63 230 C 63 236, 45 236, 45 230 Z" fill="#0B2545" />
-      <path d="M 86 160 C 86 152, 102 152, 102 160 L 103 216 C 103 222, 85 222, 85 216 Z" fill="#0B2545" />
-      <path d="M 175 152 L 290 236 L 290 258 L 256 252 L 175 242 Z" fill="#0B3D91" />
-      <path d="M 198 160 C 198 152, 214 152, 214 160 L 215 216 C 215 222, 197 222, 197 216 Z" fill="#0B2545" />
-      <path d="M 238 176 C 238 168, 254 168, 254 176 L 255 230 C 255 236, 237 236, 237 230 Z" fill="#0B2545" />
-      <path d="M 138 412 L 76 458 L 76 470 L 143 450 Z" fill="#0B3D91" />
-      <path d="M 162 412 L 224 458 L 224 470 L 157 450 Z" fill="#0B3D91" />
-    </g>
-  </svg>
+  <div class="login-bg" aria-hidden="true"></div>
   <header>
-    <div class="brand">⚓ INS RAJALI · NAVY RAJALI DESKTOP ADMIN</div>
-    <div class="badge" id="serverBadge">Checking API...</div>
+    <div class="brand">TU 142M ADMIN PANEL</div>
   </header>
 
   <div class="main">
     <div class="card">
-      <h1 id="formHeading">🔐 Desktop Admin Login</h1>
+      <h1 id="formHeading">Desktop Admin Login</h1>
       <p class="sub" id="formSub">
         Sign in to manage museum content, images, voiceover scripts, and publish updates to tablets.
       </p>
-
-      <label>Backend API / Sync Server URL</label>
-      <div class="url-row">
-        <input id="apiBaseUrl" type="url" placeholder="https://your-server.com or http://localhost:3001" />
-        <button class="btn-ghost" type="button" onclick="testConnection()">Test</button>
-      </div>
-      <div class="hint">Supports local server or any separate public URL (e.g. ngrok / Render / custom domain).</div>
 
       <label>Admin Email</label>
       <input id="loginEmail" type="email" value="admin@museum.local" autocomplete="username" />
@@ -177,18 +127,13 @@
       <button class="btn" id="submitBtn" type="button" onclick="submitAuth()">Sign In to Admin Dashboard</button>
 
       <div id="authMsg"></div>
-
-      <div class="footer-links">
-        <span id="modeLabel">Existing admin account</span>
-        <button class="link-btn" type="button" onclick="toggleMode()" id="toggleModeBtn">First-time setup?</button>
-      </div>
     </div>
   </div>
 
   <script>
     const TOKEN_KEY = 'navy_admin_jwt';
     const API_URL_KEY = 'navy_admin_api_url';
-    let isSetupMode = false;
+    const DEFAULT_PROD_API = 'https://insadminbak.onrender.com';
 
     function normalizeApiUrl(raw) {
       let clean = (raw || '').trim().replace(/\/+$/, '');
@@ -211,14 +156,13 @@
       ) {
         return window.location.origin;
       }
-      return '';
+      return DEFAULT_PROD_API;
     }
 
-    const apiInput = document.getElementById('apiBaseUrl');
-    apiInput.value = getInitialApiUrl();
+    const apiBase = getInitialApiUrl();
 
-    if (localStorage.getItem(TOKEN_KEY) && apiInput.value) {
-      const apiParam = encodeURIComponent(normalizeApiUrl(apiInput.value));
+    if (localStorage.getItem(TOKEN_KEY) && apiBase) {
+      const apiParam = encodeURIComponent(normalizeApiUrl(apiBase));
       window.location.replace('/admin/dashboard?api=' + apiParam);
     }
 
@@ -227,52 +171,8 @@
         `<div class="status-msg ${ok ? 'status-ok' : 'status-err'}">${text}</div>`;
     }
 
-    async function testConnection() {
-      if (!apiInput.value.trim()) {
-        const badge = document.getElementById('serverBadge');
-        badge.textContent = 'Enter Render Backend URL';
-        badge.style.color = '#d97706';
-        return;
-      }
-      const base = normalizeApiUrl(apiInput.value);
-      apiInput.value = base;
-      const badge = document.getElementById('serverBadge');
-      badge.textContent = 'Connecting...';
-      try {
-        const res = await fetch(base + '/health', {
-          headers: { 'ngrok-skip-browser-warning': '1' }
-        });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        badge.textContent = 'API Online: ' + base;
-        badge.style.color = '#15803d';
-        showMsg('Connected to backend server successfully.', true);
-      } catch (err) {
-        badge.textContent = 'API Unreachable';
-        badge.style.color = '#dc2626';
-        showMsg('Could not reach ' + base + ' (' + err.message + ')', false);
-      }
-    }
-
-    function toggleMode() {
-      isSetupMode = !isSetupMode;
-      document.getElementById('formHeading').textContent = isSetupMode
-        ? '🛠️ First-Time Admin Setup'
-        : '🔐 Desktop Admin Login';
-      document.getElementById('submitBtn').textContent = isSetupMode
-        ? 'Create Initial Admin Account'
-        : 'Sign In to Admin Dashboard';
-      document.getElementById('modeLabel').textContent = isSetupMode
-        ? 'Creates admin only if none exists'
-        : 'Existing admin account';
-      document.getElementById('toggleModeBtn').textContent = isSetupMode
-        ? 'Back to Login'
-        : 'First-time setup?';
-      document.getElementById('authMsg').innerHTML = '';
-    }
-
     async function submitAuth() {
-      const base = normalizeApiUrl(apiInput.value);
-      apiInput.value = base;
+      const base = normalizeApiUrl(apiBase);
       const email = document.getElementById('loginEmail').value.trim();
       const password = document.getElementById('loginPassword').value;
 
@@ -282,8 +182,7 @@
       }
 
       try {
-        const endpoint = isSetupMode ? '/api/auth/setup' : '/api/auth/login';
-        const res = await fetch(base + endpoint, {
+        const res = await fetch(base + '/api/auth/login', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -294,12 +193,6 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           throw new Error(data.error || ('HTTP ' + res.status));
-        }
-
-        if (isSetupMode) {
-          showMsg('Admin account created! Switching to Sign In...', true);
-          toggleMode();
-          return;
         }
 
         localStorage.setItem(TOKEN_KEY, data.token);
@@ -313,8 +206,6 @@
     document.getElementById('loginPassword').addEventListener('keydown', e => {
       if (e.key === 'Enter') submitAuth();
     });
-
-    testConnection();
   </script>
 </body>
 </html>

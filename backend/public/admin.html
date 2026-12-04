@@ -27,12 +27,16 @@
       position: relative;
       min-height: 100vh;
     }
-    .jet-bg {
+    .tupolev-bg {
       position: fixed;
       inset: 0;
       pointer-events: none;
       z-index: 0;
-      opacity: 0.065;
+      background-image: url('/assets/Tupolev_Logo_historisch.svg.webp');
+      background-position: center center;
+      background-repeat: no-repeat;
+      background-size: min(64vw, 560px) auto;
+      opacity: 0.095;
     }
     header, .container { position: relative; z-index: 1; }
     header {
@@ -89,7 +93,7 @@
     .btn-ghost { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
     .container { max-width: 1280px; margin: 0 auto; padding: 20px 24px; }
     .card {
-      background: rgba(255, 255, 255, 0.94);
+      background: rgba(255, 255, 255, 0.9);
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 18px;
@@ -560,20 +564,7 @@
   </style>
 </head>
 <body>
-  <svg class="jet-bg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">
-    <circle cx="600" cy="360" r="280" fill="none" stroke="#0B3D91" stroke-width="2" stroke-dasharray="10,10" />
-    <g transform="translate(600, 360) rotate(-22) translate(-150, -250) scale(1.25)">
-      <path d="M 150 18 C 164 22, 174 52, 175 96 L 175 348 C 175 372, 168 394, 158 468 C 154 478, 146 478, 142 468 C 132 394, 125 372, 125 348 L 125 96 C 126 52, 136 22, 150 18 Z" fill="#0B3D91" />
-      <path d="M 125 152 L 10 236 L 10 258 L 44 252 L 125 242 Z" fill="#0B3D91" />
-      <path d="M 46 176 C 46 168, 62 168, 62 176 L 63 230 C 63 236, 45 236, 45 230 Z" fill="#0B2545" />
-      <path d="M 86 160 C 86 152, 102 152, 102 160 L 103 216 C 103 222, 85 222, 85 216 Z" fill="#0B2545" />
-      <path d="M 175 152 L 290 236 L 290 258 L 256 252 L 175 242 Z" fill="#0B3D91" />
-      <path d="M 198 160 C 198 152, 214 152, 214 160 L 215 216 C 215 222, 197 222, 197 216 Z" fill="#0B2545" />
-      <path d="M 238 176 C 238 168, 254 168, 254 176 L 255 230 C 255 236, 237 236, 237 230 Z" fill="#0B2545" />
-      <path d="M 138 412 L 76 458 L 76 470 L 143 450 Z" fill="#0B3D91" />
-      <path d="M 162 412 L 224 458 L 224 470 L 157 450 Z" fill="#0B3D91" />
-    </g>
-  </svg>
+  <div class="tupolev-bg" aria-hidden="true"></div>
   <header>
     <div class="brand">⚓ INS RAJALI · NAVY RAJALI ADMIN DASHBOARD</div>
     <div class="row">
@@ -590,9 +581,6 @@
         <div>
           <strong>Connected Backend / Tablet Sync URL:</strong>
           <code id="publicSyncUrl" style="color:var(--amber);margin-left:8px;font-size:14px"></code>
-        </div>
-        <div class="muted" style="margin-top:4px">
-          Paste this URL into your Huawei Tablet → Admin → Online Sync.
         </div>
       </div>
       <div class="row">
