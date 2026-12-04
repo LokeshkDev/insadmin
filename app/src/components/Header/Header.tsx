@@ -12,7 +12,7 @@ import {PingBeacon, useReduceMotion, useRiseIn} from '../../theme/motion';
 import {spacing} from '../../theme/spacing';
 import {typography} from '../../theme/typography';
 
-const RAJALI_CREST = require('../../assets/crest_312.png');
+const RAJALI_CREST = require('../../assets/ins-rajali.png');
 
 export interface HeaderProps {
   locationTitle: string;

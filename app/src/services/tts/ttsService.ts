@@ -1784,9 +1784,13 @@ export const ttsService = {
     activePlaybackMode = 'welcome_mp3';
     store.setWelcomeStatus('playing', null);
 
+    const welcomeSpeed = Math.max(
+      0.55,
+      Math.min(1.6, (useSettingsStore.getState().speechRate || 0.45) * 2.0),
+    );
     for (const source of candidates) {
       try {
-        await OfflineAudioPlayer.playSource(source, 1.0);
+        await OfflineAudioPlayer.playSource(source, welcomeSpeed);
         return true;
       } catch {
         // Try next bundled welcome clip path

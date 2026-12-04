@@ -484,7 +484,23 @@
       text-align: center;
     }
     .mini-img-pick.selected { border-color: var(--amber); background: rgba(245,158,11,0.12); }
+    .mini-img-pick.linked-match { border-color: var(--green); background: rgba(21,128,61,0.08); }
+    .mini-img-pick.multi-selected { border-color: var(--accent); background: rgba(11,61,145,0.1); box-shadow: 0 0 0 2px rgba(11,61,145,0.18); }
     .mini-img-pick img { width: 100%; height: 68px; object-fit: cover; border-radius: 4px; display: block; }
+    .ip-attached-active-banner {
+      background: rgba(245,158,11,0.12);
+      border: 1px solid rgba(217,119,6,0.35);
+      border-radius: 8px;
+      padding: 6px 10px;
+      margin-bottom: 8px;
+      font-size: 11px;
+      color: #78350f;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
     .hl-stage {
       position: relative;
       display: inline-block;
@@ -935,7 +951,7 @@
             </div>
             <div id="ipTriggerTargetHint" class="muted" style="font-size:11px;margin-bottom:4px">Highlight text on the left or type phrase below, then upload or pick an image.</div>
             <label style="margin-top:4px">Exact Text Place (Highlight on Left OR Edit Here)</label>
-            <input id="ipTriggerPhraseInput" placeholder="e.g. the low-pressure fuel system," />
+            <input id="ipTriggerPhraseInput" placeholder="e.g. the low-pressure fuel system," oninput="onTriggerPhraseInputChanged()" />
             <label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer;font-weight:500">
               <input id="ipTriggerManualCloseCheck" type="checkbox" style="width:auto" />
               <span>Keep popup open until visitor closes manually</span>
@@ -955,8 +971,9 @@
           <div class="ip-panel-box">
             <div class="row" style="margin-bottom:6px">
               <strong style="color:var(--accent);font-size:14px">2. Attached Highlight Images (<span id="ipAttachedCount">0</span>)</strong>
-              <span class="muted">Tap image to mark · Remove text/image below</span>
+              <span class="muted">Select directly for active text or tap photo to mark</span>
             </div>
+            <div id="ipAttachedActiveTriggerBar" class="ip-attached-active-banner hidden"></div>
             <div id="ipMarkerImageGrid" class="mini-img-grid"></div>
           </div>
 
@@ -1050,6 +1067,8 @@
         <div id="existingImgGrid" class="mini-img-grid" style="grid-template-columns:repeat(auto-fill, minmax(145px, 1fr));max-height:52vh;overflow-y:auto;padding-right:4px"></div>
       </div>
       <div class="modal-footer">
+        <span id="existingSelectedCountLabel" class="muted hidden" style="margin-right:auto;font-weight:600">0 selected</span>
+        <button type="button" id="confirmExistingMultiBtn" class="btn btn-green hidden" onclick="confirmSelectedExistingImages()" disabled>+ Add Selected Images (0)</button>
         <button class="btn btn-ghost" onclick="closeModal('existingImagesModal')">Close</button>
       </div>
     </div>
@@ -1173,6 +1192,7 @@
     let existingImagesLibraryCache = [];
     let existingImagePickerMode = null; // 'sectionModal' | 'directSection' | 'infoPoint'
     let existingImageTargetSectionId = null;
+    let selectedExistingImageIds = [];
     let editingIpId = null;
     let editingIpSectionId = null;
     let ipModalImagesCache = [];
@@ -2474,6 +2494,7 @@
       document.getElementById('ipSelectedSnippetPreview').textContent = `"${preview}"`;
       document.getElementById('ipSelectionBanner').classList.remove('hidden');
       document.getElementById('ipTriggerPhraseInput').value = selected;
+      renderIpMarkerImages();
     }
 
     function highlightPhrasesInPreviewElement(containerEl, phrasedImages) {
@@ -2498,7 +2519,7 @@
         return { norm, map };
       };
 
-      const wrapTextSlice = (tn, startOffset, endOffset, im) => {
+      const wrapTextSlice = (tn, startOffset, endOffset, primaryImg, groupImages) => {
         const val = tn.nodeValue || '';
         const frag = document.createDocumentFragment();
         if (startOffset > 0) {
@@ -2506,9 +2527,11 @@
         }
         const mark = document.createElement('mark');
         mark.className = 'word-mark';
-        mark.title = 'Click to edit image & marks';
+        mark.title = groupImages.length > 1
+          ? `${groupImages.length} images attached — click to edit`
+          : 'Click to edit image & marks';
         mark.appendChild(document.createTextNode(val.slice(startOffset, endOffset)));
-        mark.onclick = () => openInlineMarkerForImage(im._id);
+        mark.onclick = () => openInlineMarkerForImage(primaryImg._id);
         frag.appendChild(mark);
         if (endOffset < val.length) {
           frag.appendChild(document.createTextNode(val.slice(endOffset)));
@@ -2517,12 +2540,23 @@
         return mark;
       };
 
+      const groupedByNorm = [];
+      const groupLookup = new Map();
       phrasedImages.forEach(im => {
         const phrase = (im.linkedPhrase || '').trim();
         if (phrase.length < 2) return;
         const needle = normalizeWithMap(phrase).norm;
         if (!needle) return;
+        if (!groupLookup.has(needle)) {
+          const entry = { needle, phrase, images: [im] };
+          groupLookup.set(needle, entry);
+          groupedByNorm.push(entry);
+        } else {
+          groupLookup.get(needle).images.push(im);
+        }
+      });
 
+      groupedByNorm.forEach(group => {
         const walker = document.createTreeWalker(containerEl, NodeFilter.SHOW_TEXT, null);
         const nodes = [];
         let fullText = '';
@@ -2542,11 +2576,11 @@
         }
 
         const hay = normalizeWithMap(fullText);
-        const at = hay.norm.indexOf(needle);
+        const at = hay.norm.indexOf(group.needle);
         if (at < 0) return;
 
         const matchStart = hay.map[at];
-        const matchEnd = hay.map[at + needle.length - 1] + 1;
+        const matchEnd = hay.map[at + group.needle.length - 1] + 1;
 
         let lastMark = null;
         for (let i = nodes.length - 1; i >= 0; i -= 1) {
@@ -2554,11 +2588,12 @@
           const s = Math.max(entry.start, matchStart);
           const e = Math.min(entry.end, matchEnd);
           if (s >= e) continue;
-          const mark = wrapTextSlice(entry.node, s - entry.start, e - entry.start, im);
+          const mark = wrapTextSlice(entry.node, s - entry.start, e - entry.start, group.images[0], group.images);
           if (!lastMark) lastMark = mark;
         }
         if (lastMark) {
-          lastMark.appendChild(document.createTextNode(' 🖼'));
+          const countLabel = group.images.length > 1 ? ` 🖼 ×${group.images.length}` : ' 🖼';
+          lastMark.appendChild(document.createTextNode(countLabel));
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
           delBtn.className = 'word-mark-del';
@@ -2566,7 +2601,7 @@
           delBtn.textContent = '✕';
           delBtn.onclick = (ev) => {
             ev.stopPropagation();
-            removeHighlightTextFromImage(im._id);
+            removeHighlightTextFromPhraseGroup(group.images.map(im => im._id));
           };
           lastMark.appendChild(delBtn);
         }
@@ -2690,6 +2725,7 @@
       document.getElementById('ipSelectedSnippetPreview').textContent = `"${preview}"`;
       document.getElementById('ipSelectionBanner').classList.remove('hidden');
       document.getElementById('ipTriggerPhraseInput').value = selected;
+      renderIpMarkerImages();
     }
 
     function applyCurrentTextSelectionToTrigger() {
@@ -2699,7 +2735,8 @@
         return;
       }
       document.getElementById('ipTriggerPhraseInput').value = phrase;
-      notice(`Trigger phrase set: "${phrase.slice(0, 48)}${phrase.length > 48 ? '…' : ''}" — now Upload or click Existing Images on the right.`);
+      renderIpMarkerImages();
+      notice(`Trigger phrase set: "${phrase.slice(0, 48)}${phrase.length > 48 ? '…' : ''}" — click any image in Attached Highlight Images or pick Existing Images.`);
     }
 
     function openExistingImagesForSelectedText() {
@@ -2714,6 +2751,21 @@
       const mc = document.getElementById('ipTriggerManualCloseCheck');
       if (mc) mc.checked = false;
       document.getElementById('ipSelectionBanner').classList.add('hidden');
+      renderIpMarkerImages();
+    }
+
+    function normalizeHighlightPhraseKey(raw) {
+      return String(raw || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    }
+
+    function getActiveHighlightPhraseTarget() {
+      const inputPhrase = (document.getElementById('ipTriggerPhraseInput')?.value || '').trim();
+      if (inputPhrase) return inputPhrase;
+      return (pendingWordSelection?.phrase || '').trim();
+    }
+
+    function onTriggerPhraseInputChanged() {
+      renderIpMarkerImages();
     }
 
     function renderIpWordDocumentState() {
@@ -2809,7 +2861,27 @@
     function renderIpMarkerImages() {
       const grid = document.getElementById('ipMarkerImageGrid');
       const countEl = document.getElementById('ipAttachedCount');
+      const barEl = document.getElementById('ipAttachedActiveTriggerBar');
+      const activePhrase = getActiveHighlightPhraseTarget();
+      const activeKey = normalizeHighlightPhraseKey(activePhrase);
+
       if (countEl) countEl.textContent = String(ipModalImagesCache.length);
+      if (barEl) {
+        if (activePhrase) {
+          const linkedCount = ipModalImagesCache.filter(
+            im => normalizeHighlightPhraseKey(im.linkedPhrase) === activeKey
+          ).length;
+          barEl.classList.remove('hidden');
+          const shortP = activePhrase.length > 42 ? activePhrase.slice(0, 42) + '…' : activePhrase;
+          barEl.innerHTML = `
+            <span><strong>Active Highlight:</strong> "${shortP.replace(/</g, '&lt;')}" (${linkedCount} linked)</span>
+            <span class="muted" style="font-size:11px">Click a button on any image card below to link or add extra</span>
+          `;
+        } else {
+          barEl.classList.add('hidden');
+          barEl.innerHTML = '';
+        }
+      }
       if (!grid) return;
       grid.innerHTML = '';
       if (ipModalImagesCache.length === 0) {
@@ -2819,25 +2891,57 @@
       }
       ipModalImagesCache.forEach(img => {
         const isPicked = img._id === activeInlineEditImageId;
+        const imgKey = normalizeHighlightPhraseKey(img.linkedPhrase);
+        const matchesActive = Boolean(activeKey && imgKey === activeKey);
         const card = document.createElement('div');
-        card.className = 'mini-img-pick' + (isPicked ? ' selected' : '');
+        card.className = 'mini-img-pick' + (isPicked ? ' selected' : '') + (matchesActive ? ' linked-match' : '');
         const hasTrig = Boolean((img.linkedPhrase || '').trim());
         const trigText = hasTrig
           ? `"${img.linkedPhrase.slice(0, 26)}${img.linkedPhrase.length > 26 ? '…' : ''}"`
           : 'No text highlighted';
         const mCount = normalizeMarksFromImg(img).length;
         const spotBadge = mCount > 0 ? ` · ✦ ${mCount} Mark${mCount > 1 ? 's' : ''}` : '';
+
+        let quickLinkHtml = '';
+        if (matchesActive) {
+          quickLinkHtml = `<span style="font-size:10px;font-weight:700;color:var(--green);flex:1">✓ Linked to This Text</span>`;
+        } else if (activePhrase) {
+          if (!hasTrig) {
+            quickLinkHtml = `<button type="button" class="btn btn-amber" style="padding:3px 6px;font-size:10px;width:100%" data-linkhere="${img._id}">🎯 Use for This Text</button>`;
+          } else {
+            quickLinkHtml = `
+              <button type="button" class="btn btn-amber" style="padding:3px 5px;font-size:10px;flex:1" data-linkhere="${img._id}" title="Replace existing highlight phrase on this image">🎯 Move Here</button>
+              <button type="button" class="btn" style="padding:3px 5px;font-size:10px;flex:1" data-clonehere="${img._id}" title="Add another copy of this image onto the highlighted text">+ Add Extra</button>
+            `;
+          }
+        }
+
         card.innerHTML = `
           <img src="${apiBase}/uploads/${encodeURIComponent(img.filename)}" alt="${(img.caption || '').replace(/"/g, '&quot;')}" />
           <div style="font-size:11px;margin-top:4px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${img.caption || 'Exhibit Photo'}</div>
-          <div style="font-size:10px;color:${hasTrig ? 'var(--amber)' : 'var(--muted)'}">${trigText}</div>
-          <div style="font-size:10px;color:var(--accent)">${isPicked ? '✎ Editing below' : 'Tap to mark part'}${spotBadge}</div>
-          <div class="row" style="gap:4px;margin-top:6px">
-            ${hasTrig ? `<button type="button" class="btn btn-ghost" style="padding:3px 6px;font-size:10px;flex:1" data-unlink="${img._id}">✕ Remove Text</button>` : ''}
+          <div style="font-size:10px;color:${matchesActive ? 'var(--green)' : hasTrig ? 'var(--amber)' : 'var(--muted)'}">${trigText}</div>
+          <div style="font-size:10px;color:var(--accent)">${isPicked ? '✎ Editing below' : 'Tap photo to mark part'}${spotBadge}</div>
+          ${quickLinkHtml ? `<div class="row" style="gap:4px;margin-top:5px">${quickLinkHtml}</div>` : ''}
+          <div class="row" style="gap:4px;margin-top:5px">
+            ${hasTrig ? `<button type="button" class="btn btn-ghost" style="padding:3px 6px;font-size:10px;flex:1" data-unlink="${img._id}">✕ Unlink Text</button>` : ''}
             <button type="button" class="btn btn-red" style="padding:3px 6px;font-size:10px;flex:1" data-delimg="${img._id}">🗑 Remove</button>
           </div>
         `;
         card.onclick = () => openInlineMarkerForImage(img._id);
+        const linkBtn = card.querySelector('[data-linkhere]');
+        if (linkBtn) {
+          linkBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            assignAttachedImageToActiveTrigger(img._id, false);
+          };
+        }
+        const cloneBtn = card.querySelector('[data-clonehere]');
+        if (cloneBtn) {
+          cloneBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            assignAttachedImageToActiveTrigger(img._id, true);
+          };
+        }
         const unlinkBtn = card.querySelector('[data-unlink]');
         if (unlinkBtn) {
           unlinkBtn.onclick = (ev) => {
@@ -2854,6 +2958,79 @@
         }
         grid.appendChild(card);
       });
+    }
+
+    async function assignAttachedImageToActiveTrigger(imageId, addExtraCopy = false) {
+      const phrase = getActiveHighlightPhraseTarget();
+      if (!phrase) {
+        notice('Select or type highlighted text first before assigning an image.', false);
+        return;
+      }
+      const ipId = await ensureInfoPointSavedForMarker();
+      if (!ipId) return;
+      const srcImg = ipModalImagesCache.find(im => im._id === imageId);
+      if (!srcImg) return;
+
+      const plain = document.getElementById('ipBodyInput')?.value || '';
+      const lowerIdx = plain.toLowerCase().indexOf(phrase.toLowerCase());
+      const charStart =
+        pendingWordSelection?.phrase === phrase && pendingWordSelection.charStart !== null
+          ? pendingWordSelection.charStart
+          : lowerIdx >= 0 ? lowerIdx : null;
+      const charEnd =
+        pendingWordSelection?.phrase === phrase && pendingWordSelection.charEnd !== null
+          ? pendingWordSelection.charEnd
+          : lowerIdx >= 0 ? lowerIdx + phrase.length : null;
+      const manualClose = Boolean(document.getElementById('ipTriggerManualCloseCheck')?.checked);
+
+      try {
+        let targetId = imageId;
+        if (addExtraCopy) {
+          const created = await api('/api/images/attach-existing', {
+            method: 'POST',
+            headers: headers(),
+            body: JSON.stringify({
+              infoPointId: ipId,
+              sourceImageId: srcImg._id,
+              sourceFilename: srcImg.filename,
+              caption: srcImg.caption || 'Exhibit Photo',
+              linkedSentenceIndex: null,
+              linkedEndSentenceIndex: null,
+              linkedPhrase: phrase,
+              linkedPhraseEndMode: manualClose ? 'manual' : 'sentence',
+              linkedCharStart: charStart,
+              linkedCharEnd: charEnd,
+              autoCloseOnEnd: !manualClose,
+              highlightMarks: []
+            })
+          });
+          if (created?._id) targetId = created._id;
+        } else {
+          await api('/api/images/' + imageId, {
+            method: 'PUT',
+            headers: headers(),
+            body: JSON.stringify({
+              linkedPhrase: phrase,
+              linkedPhraseEndMode: manualClose ? 'manual' : 'sentence',
+              linkedCharStart: charStart,
+              linkedCharEnd: charEnd,
+              linkedSentenceIndex: null,
+              linkedEndSentenceIndex: null,
+              autoCloseOnEnd: !manualClose,
+            })
+          });
+        }
+        ipModalImagesCache = await api('/api/images/info-point/' + ipId);
+        renderIpWordDocumentState();
+        openInlineMarkerForImage(targetId);
+        notice(
+          addExtraCopy
+            ? `Added extra copy of "${srcImg.caption || 'Exhibit Photo'}" to "${phrase.slice(0, 32)}".`
+            : `Linked "${srcImg.caption || 'Exhibit Photo'}" to "${phrase.slice(0, 32)}".`
+        );
+      } catch (e) {
+        notice(e.message, false);
+      }
     }
 
     function normalizeMarksFromImg(img) {
@@ -2895,6 +3072,42 @@
       document.getElementById('ipInlineMarkerCard').classList.remove('hidden');
       updateTriggerPanelButtons(img);
       renderIpMarkerImages();
+    }
+
+    async function removeHighlightTextFromPhraseGroup(imageIds) {
+      if (!Array.isArray(imageIds) || imageIds.length === 0) return;
+      if (imageIds.length === 1) {
+        return removeHighlightTextFromImage(imageIds[0]);
+      }
+      if (!editingIpId) return;
+      try {
+        await Promise.all(
+          imageIds.map(id =>
+            api('/api/images/' + id, {
+              method: 'PUT',
+              headers: headers(),
+              body: JSON.stringify({
+                linkedPhrase: '',
+                linkedSentenceIndex: null,
+                linkedEndSentenceIndex: null,
+                linkedCharStart: null,
+                linkedCharEnd: null,
+              })
+            })
+          )
+        );
+        if (activeInlineEditImageId && imageIds.includes(activeInlineEditImageId)) {
+          document.getElementById('ipTriggerPhraseInput').value = '';
+          pendingWordSelection = { phrase: '', charStart: null, charEnd: null };
+          document.getElementById('ipSelectionBanner').classList.add('hidden');
+        }
+        ipModalImagesCache = await api('/api/images/info-point/' + editingIpId);
+        renderIpWordDocumentState();
+        renderIpMarkerImages();
+        const refreshed = ipModalImagesCache.find(im => im._id === activeInlineEditImageId);
+        if (refreshed) openInlineMarkerForImage(refreshed._id);
+        notice(`Removed highlighted text trigger from ${imageIds.length} image(s).`);
+      } catch (e) { notice(e.message, false); }
     }
 
     async function removeHighlightTextFromImage(imageId) {
@@ -3126,17 +3339,25 @@
     async function openExistingImagesModal(mode, sectionId = null) {
       existingImagePickerMode = mode;
       existingImageTargetSectionId = sectionId;
+      selectedExistingImageIds = [];
       if (mode === 'infoPoint') {
         const ipId = await ensureInfoPointSavedForMarker();
         if (!ipId) return;
       }
+      const isMultiInfoPoint = mode === 'infoPoint';
+      const countLbl = document.getElementById('existingSelectedCountLabel');
+      const confirmBtn = document.getElementById('confirmExistingMultiBtn');
+      if (countLbl) countLbl.classList.toggle('hidden', !isMultiInfoPoint);
+      if (confirmBtn) confirmBtn.classList.toggle('hidden', !isMultiInfoPoint);
+      updateExistingMultiSelectFooter();
+
       const trigPhrase = document.getElementById('ipTriggerPhraseInput')?.value?.trim() || '';
       document.getElementById('existingImgSearchInput').value = '';
       document.getElementById('existingImagesModalTitle').textContent =
         mode === 'infoPoint'
           ? (trigPhrase
-              ? `Select Existing Image for "${trigPhrase.slice(0, 42)}${trigPhrase.length > 42 ? '…' : ''}"`
-              : 'Select Existing Image for Info Point')
+              ? `Add Existing Image(s) for "${trigPhrase.slice(0, 40)}${trigPhrase.length > 40 ? '…' : ''}"`
+              : 'Add Existing Image(s) to Info Point')
           : 'Select Existing Image for Section Cover';
       const grid = document.getElementById('existingImgGrid');
       grid.innerHTML = '<p class="muted" style="grid-column:1/-1">Loading uploaded images...</p>';
@@ -3149,30 +3370,68 @@
       }
     }
 
+    function updateExistingMultiSelectFooter() {
+      const count = selectedExistingImageIds.length;
+      const countLbl = document.getElementById('existingSelectedCountLabel');
+      const confirmBtn = document.getElementById('confirmExistingMultiBtn');
+      if (countLbl) {
+        countLbl.textContent = count === 0
+          ? 'Click one or more images to select'
+          : `${count} image${count === 1 ? '' : 's'} selected`;
+      }
+      if (confirmBtn) {
+        confirmBtn.disabled = count === 0;
+        if (!confirmBtn.dataset.loading) {
+          confirmBtn.textContent = `+ Add Selected Image${count === 1 ? '' : 's'} (${count})`;
+        }
+      }
+    }
+
     function renderExistingImagesGrid() {
       const grid = document.getElementById('existingImgGrid');
       const hint = document.getElementById('existingImagesCountHint');
       const q = (document.getElementById('existingImgSearchInput')?.value || '').trim().toLowerCase();
       if (!grid) return;
+      const isMulti = existingImagePickerMode === 'infoPoint';
+      const activeKey = isMulti ? normalizeHighlightPhraseKey(getActiveHighlightPhraseTarget()) : '';
+      const alreadyLinkedFiles = new Set(
+        activeKey
+          ? ipModalImagesCache
+              .filter(im => normalizeHighlightPhraseKey(im.linkedPhrase) === activeKey)
+              .map(im => im.filename)
+          : []
+      );
       const items = existingImagesLibraryCache.filter(item => {
         if (!q) return true;
         return (item.caption || '').toLowerCase().includes(q) || (item.filename || '').toLowerCase().includes(q);
       });
-      if (hint) hint.textContent = `${items.length} existing image${items.length === 1 ? '' : 's'} available — click any image to add it.`;
+      if (hint) {
+        hint.textContent = isMulti
+          ? `${items.length} existing image${items.length === 1 ? '' : 's'} available — click to select multiple images, then click Add Selected.`
+          : `${items.length} existing image${items.length === 1 ? '' : 's'} available — click any image to add it.`;
+      }
       grid.innerHTML = '';
       if (items.length === 0) {
         grid.innerHTML = '<p class="muted" style="grid-column:1/-1;margin:8px 0">No uploaded images found yet. Upload an image first.</p>';
         return;
       }
       items.forEach(item => {
+        const isChecked = isMulti && selectedExistingImageIds.includes(item._id);
+        const alreadyOnPhrase = isMulti && alreadyLinkedFiles.has(item.filename);
         const card = document.createElement('div');
-        card.className = 'mini-img-pick';
+        card.className = 'mini-img-pick' + (isChecked ? ' multi-selected' : '');
         const badge = item.sourceType === 'section' ? 'Section Cover' : 'Exhibit Photo';
         const hlTag = typeof item.highlightX === 'number' ? ' · ✦ Marked' : '';
+        const statusTag = isChecked
+          ? '<div style="font-size:10px;font-weight:700;color:var(--accent);margin-top:2px">✓ Selected to Add</div>'
+          : alreadyOnPhrase
+            ? '<div style="font-size:10px;font-weight:600;color:var(--green);margin-top:2px">Already on this text</div>'
+            : '';
         card.innerHTML = `
           <img src="${apiBase}/uploads/${encodeURIComponent(item.filename)}" alt="${(item.caption || '').replace(/"/g, '&quot;')}" style="height:92px" />
           <div style="font-size:12px;margin-top:6px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.caption || item.filename}</div>
           <div style="font-size:10px;color:var(--accent);margin-top:2px">${badge}${hlTag}</div>
+          ${statusTag}
         `;
         card.onclick = () => selectExistingImageItem(item);
         grid.appendChild(card);
@@ -3201,8 +3460,34 @@
           notice('Section cover set from existing image! Click "Publish Update" to sync tablets.');
           await loadSections();
         } else if (existingImagePickerMode === 'infoPoint' && editingIpId) {
-          const trig = readActiveTriggerPayload();
-          const cap = document.getElementById('ipQuickImgCaption').value.trim();
+          const idx = selectedExistingImageIds.indexOf(item._id);
+          if (idx >= 0) {
+            selectedExistingImageIds.splice(idx, 1);
+          } else {
+            selectedExistingImageIds.push(item._id);
+          }
+          updateExistingMultiSelectFooter();
+          renderExistingImagesGrid();
+        }
+      } catch (e) {
+        notice(e.message, false);
+      }
+    }
+
+    async function confirmSelectedExistingImages() {
+      if (!editingIpId || selectedExistingImageIds.length === 0) return;
+      const trig = readActiveTriggerPayload();
+      const cap = document.getElementById('ipQuickImgCaption')?.value?.trim() || '';
+      const singleSelected = selectedExistingImageIds.length === 1;
+      const chosenItems = selectedExistingImageIds
+        .map(id => existingImagesLibraryCache.find(it => it._id === id))
+        .filter(Boolean);
+      if (chosenItems.length === 0) return;
+
+      setUploadBtnLoading('confirmExistingMultiBtn', true, 'Adding...');
+      try {
+        let firstCreatedId = null;
+        for (const item of chosenItems) {
           const created = await api('/api/images/attach-existing', {
             method: 'POST',
             headers: headers(),
@@ -3210,7 +3495,7 @@
               infoPointId: editingIpId,
               sourceImageId: item._id,
               sourceFilename: item.filename,
-              caption: cap || item.caption || 'Exhibit Photo',
+              caption: (singleSelected && cap) ? cap : (item.caption || 'Exhibit Photo'),
               linkedSentenceIndex: trig.linkedSentenceIndex,
               linkedEndSentenceIndex: trig.linkedEndSentenceIndex,
               linkedPhrase: trig.linkedPhrase,
@@ -3221,15 +3506,24 @@
               highlightMarks: []
             })
           });
-          closeModal('existingImagesModal');
-          ipModalImagesCache = await api('/api/images/info-point/' + editingIpId);
-          renderIpWordDocumentState();
-          renderIpMarkerImages();
-          if (created?._id) openInlineMarkerForImage(created._id);
-          notice('Added existing image! Drag box on the photo below to mark part.');
+          if (!firstCreatedId && created?._id) firstCreatedId = created._id;
         }
+        selectedExistingImageIds = [];
+        closeModal('existingImagesModal');
+        ipModalImagesCache = await api('/api/images/info-point/' + editingIpId);
+        renderIpWordDocumentState();
+        renderIpMarkerImages();
+        if (firstCreatedId) openInlineMarkerForImage(firstCreatedId);
+        notice(
+          trig.linkedPhrase
+            ? `Added ${chosenItems.length} image(s) to "${trig.linkedPhrase.slice(0, 36)}".`
+            : `Added ${chosenItems.length} existing image(s) to Info Point.`
+        );
       } catch (e) {
         notice(e.message, false);
+      } finally {
+        setUploadBtnLoading('confirmExistingMultiBtn', false);
+        updateExistingMultiSelectFooter();
       }
     }
 

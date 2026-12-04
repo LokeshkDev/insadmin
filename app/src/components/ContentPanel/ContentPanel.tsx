@@ -445,10 +445,22 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
     const sorted = [...precomputedRanges].sort(
       (a, b) => a.start - b.start || b.end - a.end,
     );
-    const merged: typeof sorted = [];
+    const merged: Array<{start: number; end: number; images: ImageItem[]}> = [];
     for (const m of sorted) {
-      if (merged.length === 0 || m.start >= merged[merged.length - 1].end) {
-        merged.push(m);
+      if (merged.length === 0) {
+        merged.push({start: m.start, end: m.end, images: [m.image]});
+        continue;
+      }
+      const last = merged[merged.length - 1];
+      if (m.start >= last.end) {
+        merged.push({start: m.start, end: m.end, images: [m.image]});
+      } else {
+        if (!last.images.some(existing => existing._id === m.image._id)) {
+          last.images.push(m.image);
+        }
+        if (m.end > last.end) {
+          last.end = m.end;
+        }
       }
     }
 
@@ -467,7 +479,7 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
           accessibilityLabel={`View image for ${snippet}`}
           onPress={e => {
             (e as unknown as {stopPropagation?: () => void})?.stopPropagation?.();
-            onImagePress([m.image], 0);
+            onImagePress(m.images, 0);
           }}>
           {renderPlainRunsSlice(m.start, m.end, `hl_${i}`)}
         </Text>,

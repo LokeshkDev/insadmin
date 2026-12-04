@@ -253,7 +253,7 @@ export async function buildPackage(
       .map((sec) => sec._id)
   );
   void ensureVoiceClipsForScripts([
-    'Welcome to TUPOLEV 142M Walkthrough Museum.',
+    'Welcome to one Fourty two M Walk Through Museum.',
     ...infoPoints
       .filter((ip) => !accordionSectionIds.has(ip.sectionId))
       .map((ip) => ip.ttsText || ip.body || ''),
