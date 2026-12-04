@@ -68,7 +68,7 @@ export function resolveSelectedIndianVoiceId(voicePreference?: string): string {
 }
 
 export const HOMEPAGE_WELCOME_SCRIPT =
-  'Welcome to one Fourty two M Walk Through Museum.';
+  'Welcome to T U one four two M Walk Through Museum.';
 
 /**
  * Relative asset paths inside android/app/src/main/assets/

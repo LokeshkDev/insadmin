@@ -1784,10 +1784,7 @@ export const ttsService = {
     activePlaybackMode = 'welcome_mp3';
     store.setWelcomeStatus('playing', null);
 
-    const welcomeSpeed = Math.max(
-      0.55,
-      Math.min(1.6, (useSettingsStore.getState().speechRate || 0.45) * 2.0),
-    );
+    const welcomeSpeed = 0.8; // Neural 0.40x scale (0.40 * 2.0)
     for (const source of candidates) {
       try {
         await OfflineAudioPlayer.playSource(source, welcomeSpeed);
