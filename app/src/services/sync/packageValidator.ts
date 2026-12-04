@@ -1,6 +1,7 @@
 import RNFS from 'react-native-fs';
 import Realm from 'realm';
 import {verifyChecksum} from '../../utils/checksumUtil';
+import {normalizeLinkedPhrases} from '../../utils/phraseMatch';
 import {
   exportAllContentSnapshot,
   pruneOrphanSectionImages,
@@ -254,6 +255,10 @@ export function applyContentJSON(
           )
         : [];
       const firstMark = validMarks[0];
+      const linkedPhrases = normalizeLinkedPhrases(
+        item.linkedPhrases ?? item.linkedPhrasesJson,
+        item.linkedPhrase,
+      );
 
       realm.create(
         'ImageObj',
@@ -273,9 +278,10 @@ export function applyContentJSON(
             item.linkedEndSentenceIndex > 0
               ? Math.round(item.linkedEndSentenceIndex)
               : undefined,
-          linkedPhrase:
-            typeof item.linkedPhrase === 'string' && item.linkedPhrase.trim()
-              ? item.linkedPhrase.trim()
+          linkedPhrase: linkedPhrases[0],
+          linkedPhrasesJson:
+            linkedPhrases.length > 0
+              ? JSON.stringify(linkedPhrases)
               : undefined,
           linkedEndPhrase:
             typeof item.linkedEndPhrase === 'string' &&

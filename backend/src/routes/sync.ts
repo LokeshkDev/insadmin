@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { ContentVersion } from '../db/models/ContentVersion';
 import { GuidanceStep } from '../db/models/GuidanceStep';
-import { Image } from '../db/models/Image';
+import { Image, resolveStoredLinkedPhrases } from '../db/models/Image';
 import { InfoPoint } from '../db/models/InfoPoint';
 import { Location } from '../db/models/Location';
 import { Section } from '../db/models/Section';
@@ -94,7 +94,12 @@ router.get(
         Translation.find().lean(),
       ]);
 
-      const packagedImages = images.map((img) => ({
+      const packagedImages = images.map((img) => {
+        const linkedPhrases = resolveStoredLinkedPhrases(
+          img.linkedPhrases,
+          img.linkedPhrase
+        );
+        return {
         _id: img._id,
         infoPointId: img.infoPointId,
         filename: img.filename,
@@ -109,7 +114,8 @@ router.get(
           typeof img.linkedEndSentenceIndex === 'number'
             ? img.linkedEndSentenceIndex
             : null,
-        linkedPhrase: img.linkedPhrase || '',
+        linkedPhrase: linkedPhrases[0] || '',
+        linkedPhrases,
         linkedEndPhrase: img.linkedEndPhrase || '',
         linkedPhraseEndMode: img.linkedPhraseEndMode || 'sentence',
         linkedCharStart:
@@ -141,7 +147,8 @@ router.get(
             : [],
         localPath: img.filename,
         downloadUrl: `/uploads/${encodeURIComponent(img.filename)}`,
-      }));
+        };
+      });
 
       const generatedAt = new Date().toISOString();
 

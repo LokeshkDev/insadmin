@@ -30,6 +30,7 @@ import {spacing} from '../../theme/spacing';
 import {
   canonicalizeText,
   findPhraseAcrossSegments,
+  getImageLinkedPhrases,
 } from '../../utils/phraseMatch';
 import {
   InlineStyleRun,
@@ -194,6 +195,47 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
         );
       }
 
+      const fallbackPos =
+        currentSentenceIndex > 0
+          ? Math.min(currentSentenceIndex - 1, flatSentences.length - 1)
+          : 0;
+
+      if (!matchEntry && canonicalChunk.length > 0) {
+        const chunkTokens = canonicalChunk.split(' ').filter(t => t.length > 1);
+        if (chunkTokens.length > 0) {
+          const chunkSet = new Set(chunkTokens);
+          let bestIdx = -1;
+          let bestScore = 0;
+          let bestDist = Infinity;
+          for (let i = 0; i < flatSentences.length; i += 1) {
+            const canSent = canonicalizeText(flatSentences[i].sentence.text);
+            if (!canSent) {
+              continue;
+            }
+            const sentTokens = canSent.split(' ').filter(t => t.length > 1);
+            if (sentTokens.length === 0) {
+              continue;
+            }
+            let shared = 0;
+            for (const tok of sentTokens) {
+              if (chunkSet.has(tok)) {
+                shared += 1;
+              }
+            }
+            const score = shared / Math.max(chunkTokens.length, sentTokens.length);
+            const dist = Math.abs(i - fallbackPos);
+            if (score > bestScore || (score === bestScore && dist < bestDist)) {
+              bestScore = score;
+              bestDist = dist;
+              bestIdx = i;
+            }
+          }
+          if (bestIdx >= 0 && bestScore >= 0.35) {
+            matchEntry = flatSentences[bestIdx];
+          }
+        }
+      }
+
       if (matchEntry) {
         return {
           activeIdx: matchEntry.sentence.sentenceIndex,
@@ -201,10 +243,6 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
         };
       }
 
-      const fallbackPos =
-        currentSentenceIndex > 0
-          ? Math.min(currentSentenceIndex - 1, flatSentences.length - 1)
-          : 0;
       const fallback = flatSentences[fallbackPos];
       return {
         activeIdx: fallback.sentence.sentenceIndex,
@@ -521,28 +559,30 @@ const ContentPanel: React.FC<ContentPanelProps> = ({
       Array<{start: number; end: number; image: ImageItem}>
     > = {};
     for (const img of itemImages) {
-      const raw = (img.linkedPhrase || '').trim();
-      if (raw.length < 2) {
-        continue;
-      }
-      const matched = findPhraseAcrossSegments(flatSegTexts, raw);
-      if (!matched) {
-        continue;
-      }
-      for (const slice of matched.slices) {
-        const segIdx =
-          parsed.flatSentences[slice.segmentIdx]?.sentence.sentenceIndex;
-        if (segIdx === undefined) {
+      const phrases = getImageLinkedPhrases(img);
+      for (const raw of phrases) {
+        if (raw.length < 2) {
           continue;
         }
-        if (!perSentenceRanges[segIdx]) {
-          perSentenceRanges[segIdx] = [];
+        const matched = findPhraseAcrossSegments(flatSegTexts, raw);
+        if (!matched) {
+          continue;
         }
-        perSentenceRanges[segIdx].push({
-          start: slice.start,
-          end: slice.end,
-          image: img,
-        });
+        for (const slice of matched.slices) {
+          const segIdx =
+            parsed.flatSentences[slice.segmentIdx]?.sentence.sentenceIndex;
+          if (segIdx === undefined) {
+            continue;
+          }
+          if (!perSentenceRanges[segIdx]) {
+            perSentenceRanges[segIdx] = [];
+          }
+          perSentenceRanges[segIdx].push({
+            start: slice.start,
+            end: slice.end,
+            image: img,
+          });
+        }
       }
     }
 

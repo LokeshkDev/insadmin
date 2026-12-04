@@ -1264,6 +1264,43 @@ export const ttsService = {
       if (fuzzyIdx >= 0) {
         return fuzzyIdx;
       }
+
+      // Word-token overlap alignment when ttsText has pronunciation tweaks vs body text
+      const targetTokens = canonicalTarget.split(' ').filter(t => t.length > 1);
+      if (targetTokens.length > 0) {
+        const targetSet = new Set(targetTokens);
+        const safeFallback = Math.max(0, Math.min(chunks.length - 1, fallbackIndex));
+        let bestIdx = -1;
+        let bestScore = 0;
+        let bestDist = Infinity;
+
+        for (let i = 0; i < chunks.length; i += 1) {
+          const canChunk = canonicalizeText(chunks[i].text);
+          if (!canChunk) {
+            continue;
+          }
+          const chunkTokens = canChunk.split(' ').filter(t => t.length > 1);
+          if (chunkTokens.length === 0) {
+            continue;
+          }
+          let shared = 0;
+          for (const tok of chunkTokens) {
+            if (targetSet.has(tok)) {
+              shared += 1;
+            }
+          }
+          const score = shared / Math.max(targetTokens.length, chunkTokens.length);
+          const dist = Math.abs(i - safeFallback);
+          if (score > bestScore || (score === bestScore && dist < bestDist)) {
+            bestScore = score;
+            bestDist = dist;
+            bestIdx = i;
+          }
+        }
+        if (bestIdx >= 0 && bestScore >= 0.35) {
+          return bestIdx;
+        }
+      }
     }
     return Math.max(0, Math.min(chunks.length - 1, fallbackIndex));
   },

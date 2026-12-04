@@ -43,6 +43,10 @@ import {
   Section,
   useContentStore,
 } from '../store/contentStore';
+import {
+  getImageLinkedPhrases,
+  normalizeLinkedPhrases,
+} from '../utils/phraseMatch';
 import {useSettingsStore} from '../store/settingsStore';
 
 /**
@@ -459,6 +463,11 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
   };
 
   const linkImageAtPhrase = (img: ImageItem) => {
+    const typed = markerPhraseInput.trim();
+    const existing = getImageLinkedPhrases(img);
+    const nextPhrases = typed
+      ? normalizeLinkedPhrases([...existing, typed])
+      : existing;
     upsertImage({
       _id: img._id,
       infoPointId: img.infoPointId,
@@ -467,7 +476,8 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
       displayOrder: img.displayOrder,
       linkedSentenceIndex: null,
       linkedEndSentenceIndex: null,
-      linkedPhrase: markerPhraseInput.trim() || img.linkedPhrase || null,
+      linkedPhrase: nextPhrases[0] || null,
+      linkedPhrases: nextPhrases,
       linkedPhraseEndMode: markerAutoClose ? 'sentence' : 'manual',
       autoCloseOnEnd: markerAutoClose,
       highlightX: img.highlightX,
@@ -475,6 +485,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
       highlightW: img.highlightW,
       highlightH: img.highlightH,
       highlightLabel: img.highlightLabel,
+      highlightMarks: img.highlightMarks,
     });
     bumpContentRevision();
     setIpImages(getImages(img.infoPointId));
@@ -490,6 +501,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
       linkedSentenceIndex: null,
       linkedEndSentenceIndex: null,
       linkedPhrase: null,
+      linkedPhrases: [],
       linkedPhraseEndMode: img.linkedPhraseEndMode,
       autoCloseOnEnd: img.autoCloseOnEnd,
       highlightX: img.highlightX,
@@ -544,6 +556,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
         linkedSentenceIndex: null,
         linkedEndSentenceIndex: null,
         linkedPhrase: markerPhraseInput.trim() || undefined,
+        linkedPhrases: markerPhraseInput.trim() ? [markerPhraseInput.trim()] : [],
         linkedPhraseEndMode: markerAutoClose ? 'sentence' : 'manual',
         autoCloseOnEnd: markerAutoClose,
       });
@@ -601,6 +614,7 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
         linkedSentenceIndex: null,
         linkedEndSentenceIndex: null,
         linkedPhrase: markerPhraseInput.trim() || undefined,
+        linkedPhrases: markerPhraseInput.trim() ? [markerPhraseInput.trim()] : [],
         linkedPhraseEndMode: markerAutoClose ? 'sentence' : 'manual',
         autoCloseOnEnd: markerAutoClose,
         // Keep reused images isolated per highlighted phrase with zero copied marks.
@@ -1338,18 +1352,25 @@ const AdminSectionScreen: React.FC<Props> = ({route, navigation}) => {
                             <Text
                               style={{
                                 fontSize: 9,
-                                color: img.linkedPhrase
-                                  ? colors.highlight
-                                  : colors.textMuted,
+                                color:
+                                  getImageLinkedPhrases(img).length > 0
+                                    ? colors.highlight
+                                    : colors.textMuted,
                               }}
                               numberOfLines={1}>
-                              {img.linkedPhrase
-                                ? `"${img.linkedPhrase}"`
-                                : 'Tap to link phrase'}
+                              {(() => {
+                                const phrases = getImageLinkedPhrases(img);
+                                if (phrases.length > 1) {
+                                  return `${phrases.length} texts: "${phrases[0]}"`;
+                                }
+                                return phrases[0]
+                                  ? `"${phrases[0]}"`
+                                  : 'Tap to add phrase';
+                              })()}
                             </Text>
                           </TouchableOpacity>
                           <View style={[styles.markerRuleRow, {marginTop: 4}]}>
-                            {img.linkedPhrase ? (
+                            {getImageLinkedPhrases(img).length > 0 ? (
                               <TouchableOpacity
                                 style={styles.smallBtn}
                                 onPress={() => unlinkPhraseFromImage(img)}>

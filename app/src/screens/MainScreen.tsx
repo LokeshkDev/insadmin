@@ -25,8 +25,13 @@ import {
 } from '../store/contentStore';
 import {useTtsStore} from '../store/ttsStore';
 import {useReduceMotion, useRiseIn} from '../theme/motion';
-import {canonicalizeText, findPhraseAcrossSegments} from '../utils/phraseMatch';
-import {stripRichMarkupToPlainText} from '../utils/richTextParser';
+import {
+  canonicalizeText,
+  findPhraseAcrossSegments,
+  getImageLinkedPhrases,
+  SegmentPhraseMatch,
+} from '../utils/phraseMatch';
+import {parseRichBlocks, stripRichMarkupToPlainText} from '../utils/richTextParser';
 
 type Props = StackScreenProps<VisitorStackParamList, 'Main'>;
 
@@ -348,10 +353,11 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
   const getImageActiveMatch = useCallback(
     (
       img: ImageItem,
+      phraseRaw: string,
       chunkText: string,
       progress: number,
     ): {active: boolean; startRatio: number} => {
-      const phrase = normalizePhrase(img.linkedPhrase);
+      const phrase = normalizePhrase(phraseRaw);
       const normChunk = normalizePhrase(chunkText);
       if (!phrase || !normChunk) {
         return {active: false, startRatio: -1};
@@ -398,6 +404,161 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     [normalizePhrase],
   );
 
+  const renderedSentencesByPointId = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const ip of infoPoints) {
+      const blocks = parseRichBlocks(ip.bodyHtml, ip.body);
+      const sents: string[] = [];
+      for (const blk of blocks) {
+        if (blk.type === 'table' && blk.tableRows) {
+          for (const row of blk.tableRows) {
+            const rowTxt = (row.spokenText || '').trim();
+            if (rowTxt) {
+              sents.push(rowTxt);
+            }
+          }
+          continue;
+        }
+        for (const seg of blk.sentences) {
+          const txt = (seg.text || '').trim();
+          if (txt) {
+            sents.push(txt);
+          }
+        }
+      }
+      map[ip._id] = sents;
+    }
+    return map;
+  }, [infoPoints]);
+
+  const resolveRenderedChunkIndex = useCallback(
+    (
+      renderedSentences: string[],
+      activeChunkIdx: number,
+      chunkText: string,
+    ): number => {
+      if (renderedSentences.length === 0) {
+        return -1;
+      }
+      const canChunk = canonicalizeText(chunkText);
+      const safePos =
+        activeChunkIdx >= 0
+          ? Math.min(activeChunkIdx, renderedSentences.length - 1)
+          : 0;
+
+      if (canChunk.length > 0) {
+        // 1. Exact canonical match (closest to activeChunkIdx if repeated)
+        let exactIdx = -1;
+        let exactDist = Infinity;
+        for (let i = 0; i < renderedSentences.length; i += 1) {
+          if (canonicalizeText(renderedSentences[i]) === canChunk) {
+            const dist = Math.abs(i - safePos);
+            if (dist < exactDist) {
+              exactDist = dist;
+              exactIdx = i;
+            }
+          }
+        }
+        if (exactIdx >= 0) {
+          return exactIdx;
+        }
+
+        // 2. Canonical containment / high word-token overlap (handles ttsText pronunciation edits)
+        const chunkTokens = canChunk.split(' ').filter(t => t.length > 1);
+        const chunkTokenSet = new Set(chunkTokens);
+        let bestIdx = -1;
+        let bestScore = 0;
+        let bestDist = Infinity;
+
+        for (let i = 0; i < renderedSentences.length; i += 1) {
+          const canSent = canonicalizeText(renderedSentences[i]);
+          if (!canSent) {
+            continue;
+          }
+          let score = 0;
+          if (
+            canSent.length >= 4 &&
+            canChunk.length >= 4 &&
+            (canSent.includes(canChunk) || canChunk.includes(canSent))
+          ) {
+            score = 0.92;
+          } else if (chunkTokenSet.size > 0) {
+            const sentTokens = canSent.split(' ').filter(t => t.length > 1);
+            if (sentTokens.length > 0) {
+              let shared = 0;
+              for (const tok of sentTokens) {
+                if (chunkTokenSet.has(tok)) {
+                  shared += 1;
+                }
+              }
+              score = shared / Math.max(chunkTokens.length, sentTokens.length);
+            }
+          }
+          const dist = Math.abs(i - safePos);
+          if (score > bestScore || (score === bestScore && dist < bestDist)) {
+            bestScore = score;
+            bestDist = dist;
+            bestIdx = i;
+          }
+        }
+        if (bestIdx >= 0 && bestScore >= 0.35) {
+          return bestIdx;
+        }
+      }
+
+      return activeChunkIdx >= 0 ? safePos : -1;
+    },
+    [],
+  );
+
+  const evaluateSegmentMatch = useCallback(
+    (
+      multi: SegmentPhraseMatch,
+      segmentIdx: number,
+      progress: number,
+      isBetweenSentences: boolean,
+      isManual: boolean,
+      showImmediatelyOnStartSegment: boolean,
+    ): {active: boolean; startRatio: number} => {
+      if (segmentIdx < multi.startSegmentIdx || segmentIdx > multi.endSegmentIdx) {
+        return {
+          active: isManual && segmentIdx > multi.endSegmentIdx,
+          startRatio: multi.globalStartRatio,
+        };
+      }
+
+      const isSingle = multi.startSegmentIdx === multi.endSegmentIdx;
+      const startRatio = showImmediatelyOnStartSegment
+        ? 0
+        : Math.max(0, multi.startRatioInFirst - 0.03);
+      const endRatio = Math.min(1, multi.endRatioInLast + 0.06);
+
+      if (isSingle) {
+        if (isBetweenSentences) {
+          return {active: isManual, startRatio: multi.globalStartRatio};
+        }
+        const active = isManual
+          ? progress >= startRatio
+          : progress >= startRatio && progress <= endRatio;
+        return {active, startRatio: multi.globalStartRatio};
+      }
+
+      if (segmentIdx === multi.startSegmentIdx) {
+        const active = isBetweenSentences ? true : progress >= startRatio;
+        return {active, startRatio: multi.globalStartRatio};
+      }
+      if (segmentIdx < multi.endSegmentIdx) {
+        return {active: true, startRatio: multi.globalStartRatio};
+      }
+      if (isBetweenSentences) {
+        return {active: isManual, startRatio: multi.globalStartRatio};
+      }
+      const active = isManual ? true : progress <= endRatio;
+      return {active, startRatio: multi.globalStartRatio};
+    },
+    [],
+  );
+
   const evaluateMediaForTtsState = useCallback(
     (
       status: string,
@@ -429,10 +590,10 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       }
 
       const pointImages = imagesByInfoPoint[activeTtsPointId] ?? [];
-      const phrasedImages = pointImages.filter(
-        img => img.linkedPhrase && img.linkedPhrase.trim().length > 0,
+      const phraseTargets = pointImages.flatMap(img =>
+        getImageLinkedPhrases(img).map(phrase => ({img, phrase})),
       );
-      if (phrasedImages.length === 0) {
+      if (phraseTargets.length === 0) {
         clearAutoOverride();
         return;
       }
@@ -446,85 +607,86 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
           : -1;
 
       const pt = infoPoints.find(ip => ip._id === activeTtsPointId) || null;
-      const activeEntries = phrasedImages
-        .map(img => {
-          const isManual =
-            img.autoCloseOnEnd === false || img.linkedPhraseEndMode === 'manual';
-          if (activeChunkIdx >= 0 && activeChunks.length > 0) {
-            const multi = findPhraseAcrossSegments(
-              activeChunks,
-              img.linkedPhrase || '',
-            );
-            if (multi) {
-              const inRange =
-                activeChunkIdx >= multi.startSegmentIdx &&
-                activeChunkIdx <= multi.endSegmentIdx;
-              if (!inRange) {
-                return {
-                  img,
-                  match: {
-                    active: isManual && activeChunkIdx > multi.endSegmentIdx,
-                    startRatio: multi.globalStartRatio,
-                  },
-                };
-              }
-              const isSingle = multi.startSegmentIdx === multi.endSegmentIdx;
-              const startRatio = Math.max(0, multi.startRatioInFirst - 0.03);
-              const endRatio = Math.min(1, multi.endRatioInLast + 0.04);
+      const renderedSentences =
+        renderedSentencesByPointId[activeTtsPointId] ?? [];
+      const renderedChunkIdx =
+        renderedSentences.length > 0
+          ? resolveRenderedChunkIndex(renderedSentences, activeChunkIdx, chunkText)
+          : -1;
 
-              if (isSingle) {
-                if (isBetweenSentences) {
-                  return {
-                    img,
-                    match: {active: isManual, startRatio: multi.globalStartRatio},
-                  };
-                }
-                const active = isManual
-                  ? progress >= startRatio
-                  : progress >= startRatio && progress <= endRatio;
-                return {
-                  img,
-                  match: {active, startRatio: multi.globalStartRatio},
-                };
-              }
-
-              // Multi-sentence highlighted text: stay visible smoothly between boundary
-              // chunks until the final chunk passes its endRatio.
-              if (activeChunkIdx === multi.startSegmentIdx) {
-                const active = isBetweenSentences
-                  ? true
-                  : progress >= startRatio;
-                return {
-                  img,
-                  match: {active, startRatio: multi.globalStartRatio},
-                };
-              }
-              if (activeChunkIdx < multi.endSegmentIdx) {
-                return {
-                  img,
-                  match: {active: true, startRatio: multi.globalStartRatio},
-                };
-              }
-              // Final chunk of multi-sentence highlight
-              if (isBetweenSentences) {
-                return {
-                  img,
-                  match: {active: isManual, startRatio: multi.globalStartRatio},
-                };
-              }
-              const active = isManual ? true : progress <= endRatio;
-              return {
-                img,
-                match: {active, startRatio: multi.globalStartRatio},
-              };
-            }
-          }
-          if (isBetweenSentences) {
-            return {img, match: {active: false, startRatio: -1}};
-          }
+      const resolvedMatches = phraseTargets.map(({img, phrase}) => {
+        const directMatch =
+          activeChunkIdx >= 0 && activeChunks.length > 0
+            ? findPhraseAcrossSegments(activeChunks, phrase)
+            : null;
+        if (directMatch) {
           return {
             img,
-            match: getImageActiveMatch(img, chunkText, progress),
+            phrase,
+            mode: 'direct' as const,
+            multi: directMatch,
+            segmentIdx: activeChunkIdx,
+          };
+        }
+        const renderedMatch =
+          renderedChunkIdx >= 0 && renderedSentences.length > 0
+            ? findPhraseAcrossSegments(renderedSentences, phrase)
+            : null;
+        return {
+          img,
+          phrase,
+          mode: renderedMatch ? ('rendered' as const) : ('fallback' as const),
+          multi: renderedMatch,
+          segmentIdx: renderedChunkIdx,
+        };
+      });
+
+      const earliestRatioBySegment = new Map<string, number>();
+      for (const item of resolvedMatches) {
+        if (!item.multi) {
+          continue;
+        }
+        const segKey = `${item.mode}:${item.multi.startSegmentIdx}`;
+        const prevMin = earliestRatioBySegment.get(segKey);
+        if (prevMin === undefined || item.multi.startRatioInFirst < prevMin) {
+          earliestRatioBySegment.set(segKey, item.multi.startRatioInFirst);
+        }
+      }
+
+      const activeEntries = resolvedMatches
+        .map(item => {
+          const isManual =
+            item.img.autoCloseOnEnd === false ||
+            item.img.linkedPhraseEndMode === 'manual';
+          if (item.multi && item.segmentIdx >= 0) {
+            const segKey = `${item.mode}:${item.multi.startSegmentIdx}`;
+            const minRatio = earliestRatioBySegment.get(segKey);
+            const showImmediately =
+              minRatio === undefined ||
+              Math.abs(item.multi.startRatioInFirst - minRatio) <= 0.015;
+            return {
+              img: item.img,
+              match: evaluateSegmentMatch(
+                item.multi,
+                item.segmentIdx,
+                progress,
+                isBetweenSentences,
+                isManual,
+                showImmediately,
+              ),
+            };
+          }
+          if (isBetweenSentences) {
+            return {img: item.img, match: {active: false, startRatio: -1}};
+          }
+          return {
+            img: item.img,
+            match: getImageActiveMatch(
+              item.img,
+              item.phrase,
+              chunkText,
+              progress,
+            ),
           };
         })
         .filter(entry => entry.match.active);
@@ -534,9 +696,16 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       let matchingImages: ImageItem[] = [];
       if (activeEntries.length > 0) {
         const latestStart = Math.max(...activeEntries.map(e => e.match.startRatio));
-        matchingImages = activeEntries
-          .filter(e => Math.abs(e.match.startRatio - latestStart) <= 0.015)
-          .map(e => e.img);
+        const seenIds = new Set<string>();
+        for (const e of activeEntries) {
+          if (
+            Math.abs(e.match.startRatio - latestStart) <= 0.015 &&
+            !seenIds.has(e.img._id)
+          ) {
+            seenIds.add(e.img._id);
+            matchingImages.push(e.img);
+          }
+        }
       }
 
       if (matchingImages.length > 0) {
@@ -575,9 +744,12 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
     },
     [
       buildBreadcrumb,
+      evaluateSegmentMatch,
       getImageActiveMatch,
       imagesByInfoPoint,
       infoPoints,
+      renderedSentencesByPointId,
+      resolveRenderedChunkIndex,
       selectedInfoPointId,
     ],
   );
@@ -671,15 +843,8 @@ const MainScreen: React.FC<Props> = ({navigation, route}) => {
       stripRichMarkupToPlainText(infoPoint.bodyHtml || infoPoint.body) ||
       infoPoint.body;
     const rawTts = (infoPoint.ttsText || '').trim();
-    let script = rawTts || renderedPlain;
-    if (isExplicitParagraphTap && startSentenceText && rawTts) {
-      const canTarget = canonicalizeText(startSentenceText);
-      const canScript = canonicalizeText(rawTts);
-      if (canTarget.length >= 2 && !canScript.includes(canTarget)) {
-        // Fallback when rich body was updated with new paragraphs/bullets while ttsText stayed stale
-        script = renderedPlain;
-      }
-    }
+    // Always speak Admin's configured Voiceover (TTS) Script verbatim when present.
+    const script = rawTts || renderedPlain;
     const chunkIdx = isExplicitParagraphTap
       ? ttsService.getSentenceChunkIndex(
           script,

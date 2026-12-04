@@ -71,6 +71,7 @@ export interface IImage {
   linkedSentenceIndex?: number | null;
   linkedEndSentenceIndex?: number | null;
   linkedPhrase?: string;
+  linkedPhrases?: string[];
   linkedEndPhrase?: string;
   linkedPhraseEndMode?: string;
   linkedCharStart?: number | null;

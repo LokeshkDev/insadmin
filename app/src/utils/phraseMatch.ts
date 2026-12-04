@@ -52,6 +52,68 @@ export function canonicalizeText(text: string): string {
 }
 
 /**
+ * Normalizes and deduplicates multi-phrase trigger lists stored either as an array
+ * or a JSON-encoded string, falling back to single `linkedPhrase` when absent.
+ */
+export function normalizeLinkedPhrases(
+  rawPhrases?: unknown,
+  fallbackSingle?: unknown,
+): string[] {
+  let items: unknown = rawPhrases;
+  if (typeof rawPhrases === 'string') {
+    const trimmed = rawPhrases.trim();
+    if (!trimmed) {
+      items = [];
+    } else if (trimmed.startsWith('[')) {
+      try {
+        items = JSON.parse(trimmed);
+      } catch {
+        items = [trimmed];
+      }
+    } else {
+      items = [trimmed];
+    }
+  }
+
+  const seen = new Set<string>();
+  const out: string[] = [];
+  if (Array.isArray(items)) {
+    for (const entry of items) {
+      if (typeof entry !== 'string') {
+        continue;
+      }
+      const clean = entry.replace(/\s+/g, ' ').trim();
+      if (!clean) {
+        continue;
+      }
+      const key = clean.toLowerCase();
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      out.push(clean);
+    }
+  }
+
+  if (out.length === 0 && typeof fallbackSingle === 'string') {
+    const clean = fallbackSingle.replace(/\s+/g, ' ').trim();
+    if (clean) {
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+export function getImageLinkedPhrases(
+  img?: {linkedPhrase?: string; linkedPhrases?: unknown} | null,
+): string[] {
+  if (!img) {
+    return [];
+  }
+  return normalizeLinkedPhrases(img.linkedPhrases, img.linkedPhrase);
+}
+
+/**
  * Finds `phrase` inside `haystack` ignoring case, punctuation and whitespace
  * differences. Returns the range in `haystack` coordinates, extended over
  * trailing punctuation/whitespace so the visual highlight covers the whole
@@ -72,13 +134,61 @@ export function findPhraseRange(
     return null;
   }
 
-  const at = hay.norm.indexOf(needle.norm);
-  if (at < 0) {
+  const SENTENCE_DELIM_RE = /[.!?\r\n]/;
+  const hasWordBeforeInSentence = (pos: number): boolean => {
+    for (let k = pos - 1; k >= 0; k -= 1) {
+      if (SENTENCE_DELIM_RE.test(haystack[k])) {
+        return false;
+      }
+      if (isWordChar(haystack[k])) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const hasWordAfterInSentence = (pos: number): boolean => {
+    for (let k = pos; k < haystack.length; k += 1) {
+      if (SENTENCE_DELIM_RE.test(haystack[k])) {
+        return false;
+      }
+      if (isWordChar(haystack[k])) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  let bestAt = -1;
+  let bestScore = -1;
+  let searchFrom = 0;
+  let at = -1;
+  while ((at = hay.norm.indexOf(needle.norm, searchFrom)) !== -1) {
+    const normEnd = at + needle.norm.length;
+    const candStart = hay.map[at];
+    const candEnd = hay.map[normEnd - 1] + 1;
+    const isFull = at === 0 && normEnd === hay.norm.length;
+    const isStandaloneSentence =
+      !hasWordBeforeInSentence(candStart) && !hasWordAfterInSentence(candEnd);
+    const leftBoundary = at === 0 || hay.norm[at - 1] === ' ';
+    const rightBoundary = normEnd === hay.norm.length || hay.norm[normEnd] === ' ';
+    const score =
+      (isFull ? 2000 : 0) +
+      (isStandaloneSentence ? 1000 : 0) +
+      (leftBoundary ? 50 : 0) +
+      (rightBoundary ? 50 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestAt = at;
+    }
+    searchFrom = at + 1;
+  }
+
+  if (bestAt < 0) {
     return null;
   }
 
-  const start = hay.map[at];
-  const lastNormIdx = at + needle.norm.length - 1;
+  const start = hay.map[bestAt];
+  const lastNormIdx = bestAt + needle.norm.length - 1;
   let end = hay.map[lastNormIdx] + 1;
 
   // Extend over immediately trailing whitespace/punctuation so the underline
@@ -162,63 +272,86 @@ export function findPhraseAcrossSegments(
     return null;
   }
 
-  const at = hay.norm.indexOf(needle.norm);
-  if (at < 0) {
-    return null;
+  let bestMatch: SegmentPhraseMatch | null = null;
+  let bestScore = -1;
+  let searchFrom = 0;
+  let at = -1;
+
+  while ((at = hay.norm.indexOf(needle.norm, searchFrom)) !== -1) {
+    const normEnd = at + needle.norm.length;
+    const matchStart = hay.map[at];
+    const lastNormIdx = normEnd - 1;
+    const matchEnd = hay.map[lastNormIdx] + 1;
+
+    const slices: SegmentPhraseSlice[] = [];
+    for (const seg of segMeta) {
+      if (!seg.text) {
+        continue;
+      }
+      const overlapStart = Math.max(seg.start, matchStart);
+      let overlapEnd = Math.min(seg.end, matchEnd);
+      if (overlapStart >= overlapEnd) {
+        continue;
+      }
+      // Extend over immediately trailing punctuation inside this segment only
+      // (never past a segment boundary, and never over letters of an incomplete word).
+      while (overlapEnd < seg.end && !isWordChar(joined[overlapEnd])) {
+        overlapEnd += 1;
+      }
+      let localStart = overlapStart - seg.start;
+      let localEnd = overlapEnd - seg.start;
+      while (localStart < localEnd && WHITESPACE_RE.test(seg.text[localStart])) {
+        localStart += 1;
+      }
+      while (localEnd > localStart && WHITESPACE_RE.test(seg.text[localEnd - 1])) {
+        localEnd -= 1;
+      }
+      if (localStart >= localEnd) {
+        continue;
+      }
+      const len = Math.max(1, seg.text.length);
+      slices.push({
+        segmentIdx: seg.idx,
+        start: localStart,
+        end: localEnd,
+        startRatio: localStart / len,
+        endRatio: localEnd / len,
+      });
+    }
+
+    if (slices.length > 0) {
+      const first = slices[0];
+      const last = slices[slices.length - 1];
+      const firstSeg = segments[first.segmentIdx] || '';
+      const lastSeg = segments[last.segmentIdx] || '';
+      const cleanBefore = !WORD_CHAR_RE.test(firstSeg.slice(0, first.start));
+      const cleanAfter = !WORD_CHAR_RE.test(lastSeg.slice(last.end));
+      const leftBoundary = at === 0 || hay.norm[at - 1] === ' ';
+      const rightBoundary =
+        normEnd === hay.norm.length || hay.norm[normEnd] === ' ';
+
+      const score =
+        (cleanBefore && cleanAfter ? 10000 : 0) +
+        (cleanBefore ? 50 : 0) +
+        (cleanAfter ? 50 : 0) +
+        (leftBoundary ? 25 : 0) +
+        (rightBoundary ? 25 : 0);
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestMatch = {
+          slices,
+          startSegmentIdx: first.segmentIdx,
+          endSegmentIdx: last.segmentIdx,
+          startRatioInFirst: first.startRatio,
+          endRatioInLast: last.endRatio,
+          globalStartRatio: matchStart / Math.max(1, joined.length),
+        };
+      }
+    }
+
+    searchFrom = at + 1;
   }
 
-  const matchStart = hay.map[at];
-  const lastNormIdx = at + needle.norm.length - 1;
-  const matchEnd = hay.map[lastNormIdx] + 1;
-
-  const slices: SegmentPhraseSlice[] = [];
-  for (const seg of segMeta) {
-    if (!seg.text) {
-      continue;
-    }
-    const overlapStart = Math.max(seg.start, matchStart);
-    let overlapEnd = Math.min(seg.end, matchEnd);
-    if (overlapStart >= overlapEnd) {
-      continue;
-    }
-    // Extend over immediately trailing punctuation inside this segment only
-    // (never past a segment boundary, and never over letters of an incomplete word).
-    while (overlapEnd < seg.end && !isWordChar(joined[overlapEnd])) {
-      overlapEnd += 1;
-    }
-    let localStart = overlapStart - seg.start;
-    let localEnd = overlapEnd - seg.start;
-    while (localStart < localEnd && WHITESPACE_RE.test(seg.text[localStart])) {
-      localStart += 1;
-    }
-    while (localEnd > localStart && WHITESPACE_RE.test(seg.text[localEnd - 1])) {
-      localEnd -= 1;
-    }
-    if (localStart >= localEnd) {
-      continue;
-    }
-    const len = Math.max(1, seg.text.length);
-    slices.push({
-      segmentIdx: seg.idx,
-      start: localStart,
-      end: localEnd,
-      startRatio: localStart / len,
-      endRatio: localEnd / len,
-    });
-  }
-
-  if (slices.length === 0) {
-    return null;
-  }
-
-  const first = slices[0];
-  const last = slices[slices.length - 1];
-  return {
-    slices,
-    startSegmentIdx: first.segmentIdx,
-    endSegmentIdx: last.segmentIdx,
-    startRatioInFirst: first.startRatio,
-    endRatioInLast: last.endRatio,
-    globalStartRatio: matchStart / Math.max(1, joined.length),
-  };
+  return bestMatch;
 }

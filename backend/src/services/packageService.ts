@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { ContentVersion } from '../db/models/ContentVersion';
 import { GuidanceStep } from '../db/models/GuidanceStep';
-import { Image } from '../db/models/Image';
+import { Image, resolveStoredLinkedPhrases } from '../db/models/Image';
 import { InfoPoint } from '../db/models/InfoPoint';
 import { Location } from '../db/models/Location';
 import { Section } from '../db/models/Section';
@@ -104,6 +104,7 @@ interface PackagedInfoPoint extends IInfoPoint {
     linkedSentenceIndex?: number | null;
     linkedEndSentenceIndex?: number | null;
     linkedPhrase?: string;
+    linkedPhrases?: string[];
     linkedEndPhrase?: string;
     linkedPhraseEndMode?: string;
     linkedCharStart?: number | null;
@@ -148,7 +149,12 @@ export async function buildPackage(
 
   const infoPointsBySection = new Map<string, PackagedInfoPoint[]>();
   for (const ip of infoPoints) {
-    const ipImages = (imagesByInfoPoint.get(ip._id) ?? []).map((img) => ({
+    const ipImages = (imagesByInfoPoint.get(ip._id) ?? []).map((img) => {
+      const linkedPhrases = resolveStoredLinkedPhrases(
+        img.linkedPhrases,
+        img.linkedPhrase
+      );
+      return {
       _id: img._id,
       filename: img.filename || `${img._id}.jpg`,
       originalName: img.originalName || '',
@@ -162,7 +168,8 @@ export async function buildPackage(
         typeof img.linkedEndSentenceIndex === 'number'
           ? img.linkedEndSentenceIndex
           : null,
-      linkedPhrase: img.linkedPhrase || '',
+      linkedPhrase: linkedPhrases[0] || '',
+      linkedPhrases,
       linkedEndPhrase: img.linkedEndPhrase || '',
       linkedPhraseEndMode: img.linkedPhraseEndMode || 'sentence',
       linkedCharStart:
@@ -189,7 +196,8 @@ export async function buildPackage(
             ]
           : [],
       packagePath: `media/${img.filename || `${img._id}.jpg`}`,
-    }));
+      };
+    });
     const list = infoPointsBySection.get(ip.sectionId) ?? [];
     list.push({ ...ip, images: ipImages });
     infoPointsBySection.set(ip.sectionId, list);

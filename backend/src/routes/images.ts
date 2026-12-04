@@ -1,7 +1,10 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
-import { Image } from '../db/models/Image';
+import {
+  Image,
+  normalizeLinkedPhrasesInput,
+} from '../db/models/Image';
 import { InfoPoint } from '../db/models/InfoPoint';
 import { Section } from '../db/models/Section';
 import { verifyToken } from '../middleware/auth';
@@ -199,6 +202,7 @@ router.post(
         linkedSentenceIndex,
         linkedEndSentenceIndex,
         linkedPhrase,
+        linkedPhrases,
         linkedEndPhrase,
         linkedPhraseEndMode,
         linkedCharStart,
@@ -301,6 +305,8 @@ router.post(
             });
 
       const existingCount = await Image.countDocuments({ infoPointId: cleanInfoPointId });
+      const attachPhrases =
+        normalizeLinkedPhrasesInput(linkedPhrases, linkedPhrase) ?? [];
       const created = await Image.create({
         _id: uuidv4(),
         infoPointId: cleanInfoPointId,
@@ -314,7 +320,8 @@ router.post(
         displayOrder: existingCount + 1,
         linkedSentenceIndex: parsedStart,
         linkedEndSentenceIndex: parsedEnd,
-        linkedPhrase: typeof linkedPhrase === 'string' ? linkedPhrase.trim() : '',
+        linkedPhrase: attachPhrases[0] || '',
+        linkedPhrases: attachPhrases,
         linkedEndPhrase: typeof linkedEndPhrase === 'string' ? linkedEndPhrase.trim() : '',
         linkedPhraseEndMode:
           typeof linkedPhraseEndMode === 'string' && linkedPhraseEndMode.trim()
@@ -378,6 +385,7 @@ router.post(
         linkedSentenceIndex,
         linkedEndSentenceIndex,
         linkedPhrase,
+        linkedPhrases,
         linkedEndPhrase,
         linkedPhraseEndMode,
         linkedCharStart,
@@ -465,6 +473,8 @@ router.post(
               highlightLabel: typeof highlightLabel === 'string' ? highlightLabel.trim() : '',
             });
 
+      const uploadPhrases =
+        normalizeLinkedPhrasesInput(linkedPhrases, linkedPhrase) ?? [];
       const image = await Image.create({
         _id: uuidv4(),
         infoPointId: cleanInfoPointId,
@@ -475,7 +485,8 @@ router.post(
         displayOrder: Number.isFinite(parsedOrder) ? parsedOrder : 0,
         linkedSentenceIndex: parsedLinkedSentence,
         linkedEndSentenceIndex: parsedEndSentence,
-        linkedPhrase: typeof linkedPhrase === 'string' ? linkedPhrase.trim() : '',
+        linkedPhrase: uploadPhrases[0] || '',
+        linkedPhrases: uploadPhrases,
         linkedEndPhrase: typeof linkedEndPhrase === 'string' ? linkedEndPhrase.trim() : '',
         linkedPhraseEndMode:
           typeof linkedPhraseEndMode === 'string' && linkedPhraseEndMode.trim()
@@ -520,6 +531,7 @@ async function handleUpdateImage(
       linkedSentenceIndex,
       linkedEndSentenceIndex,
       linkedPhrase,
+      linkedPhrases,
       linkedEndPhrase,
       linkedPhraseEndMode,
       linkedCharStart,
@@ -598,8 +610,13 @@ async function handleUpdateImage(
       );
     }
 
-    if (linkedPhrase !== undefined) {
-      updates.linkedPhrase = typeof linkedPhrase === 'string' ? linkedPhrase.trim() : '';
+    const updatedPhrases = normalizeLinkedPhrasesInput(
+      linkedPhrases,
+      linkedPhrase
+    );
+    if (updatedPhrases !== undefined) {
+      updates.linkedPhrases = updatedPhrases;
+      updates.linkedPhrase = updatedPhrases[0] || '';
     }
     if (linkedEndPhrase !== undefined) {
       updates.linkedEndPhrase = typeof linkedEndPhrase === 'string' ? linkedEndPhrase.trim() : '';

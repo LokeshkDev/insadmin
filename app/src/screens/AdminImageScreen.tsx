@@ -32,6 +32,10 @@ import {
   useContentStore,
 } from '../store/contentStore';
 import {computeHighlightArrowGeometry} from '../utils/arrowGeometry';
+import {
+  getImageLinkedPhrases,
+  normalizeLinkedPhrases,
+} from '../utils/phraseMatch';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
 import {spacing} from '../theme/spacing';
@@ -207,6 +211,11 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
     }
 
     const first = highlightMarks[0];
+    const existingPhrases = getImageLinkedPhrases(editingImage);
+    const typed = linkedPhraseInput.trim();
+    const nextPhrases = typed
+      ? normalizeLinkedPhrases([typed, ...existingPhrases.slice(1)])
+      : existingPhrases.slice(1);
     upsertImage({
       _id: editingImage._id,
       infoPointId: editingImage.infoPointId,
@@ -215,7 +224,8 @@ const AdminImageScreen: React.FC<Props> = ({route}) => {
       displayOrder: editingImage.displayOrder,
       linkedSentenceIndex: null,
       linkedEndSentenceIndex: null,
-      linkedPhrase: linkedPhraseInput.trim() || null,
+      linkedPhrase: nextPhrases[0] || null,
+      linkedPhrases: nextPhrases,
       linkedPhraseEndMode: autoCloseInput ? 'sentence' : 'manual',
       autoCloseOnEnd: autoCloseInput,
       highlightX: first ? first.x : null,

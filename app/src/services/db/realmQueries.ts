@@ -1,5 +1,6 @@
 import Realm from 'realm';
 import {getRealm} from './realmConfig';
+import {normalizeLinkedPhrases} from '../../utils/phraseMatch';
 import {
   GuidanceStep,
   ImageHighlightMark,
@@ -495,6 +496,10 @@ export function getImages(infoPointId: string): ImageItem[] {
       highlightLabel: item.highlightLabel,
     });
     const first = marks[0];
+    const linkedPhrases = normalizeLinkedPhrases(
+      item.linkedPhrasesJson,
+      item.linkedPhrase,
+    );
     return {
       _id: String(item._id),
       infoPointId: String(item.infoPointId),
@@ -509,7 +514,8 @@ export function getImages(infoPointId: string): ImageItem[] {
         typeof item.linkedEndSentenceIndex === 'number'
           ? Number(item.linkedEndSentenceIndex)
           : undefined,
-      linkedPhrase: item.linkedPhrase ? String(item.linkedPhrase) : undefined,
+      linkedPhrase: linkedPhrases[0],
+      linkedPhrases,
       linkedEndPhrase: item.linkedEndPhrase
         ? String(item.linkedEndPhrase)
         : undefined,
@@ -565,6 +571,7 @@ export function upsertImage(image: {
   linkedSentenceIndex?: number | null;
   linkedEndSentenceIndex?: number | null;
   linkedPhrase?: string | null;
+  linkedPhrases?: string[] | null;
   linkedEndPhrase?: string | null;
   linkedPhraseEndMode?: string | null;
   linkedCharStart?: number | null;
@@ -604,6 +611,10 @@ export function upsertImage(image: {
           highlightLabel: image.highlightLabel,
         });
   const first = marks[0];
+  const normalizedPhrases = normalizeLinkedPhrases(
+    image.linkedPhrases,
+    image.linkedPhrase,
+  );
 
   const baseRecord = {
     _id: image._id || generateStringId('img'),
@@ -613,7 +624,7 @@ export function upsertImage(image: {
     displayOrder: image.displayOrder ?? existingCount + 1,
     linkedSentenceIndex: parsedSentenceIdx,
     linkedEndSentenceIndex: parsedEndSentenceIdx,
-    linkedPhrase: image.linkedPhrase ? image.linkedPhrase.trim() : undefined,
+    linkedPhrase: normalizedPhrases[0],
     linkedEndPhrase: image.linkedEndPhrase
       ? image.linkedEndPhrase.trim()
       : undefined,
@@ -642,6 +653,10 @@ export function upsertImage(image: {
       'ImageObj',
       {
         ...baseRecord,
+        linkedPhrasesJson:
+          normalizedPhrases.length > 0
+            ? JSON.stringify(normalizedPhrases)
+            : undefined,
         highlightMarksJson: JSON.stringify(marks),
       },
       Realm.UpdateMode.Modified,
@@ -650,6 +665,7 @@ export function upsertImage(image: {
 
   return {
     ...baseRecord,
+    linkedPhrases: normalizedPhrases,
     highlightMarks: marks,
   };
 }
@@ -945,7 +961,16 @@ export function exportAllContentSnapshot(): {
           typeof item.linkedEndSentenceIndex === 'number'
             ? Number(item.linkedEndSentenceIndex)
             : undefined,
-        linkedPhrase: item.linkedPhrase ? String(item.linkedPhrase) : undefined,
+        ...(() => {
+          const linkedPhrases = normalizeLinkedPhrases(
+            item.linkedPhrasesJson,
+            item.linkedPhrase,
+          );
+          return {
+            linkedPhrase: linkedPhrases[0],
+            linkedPhrases,
+          };
+        })(),
         linkedEndPhrase: item.linkedEndPhrase
           ? String(item.linkedEndPhrase)
           : undefined,

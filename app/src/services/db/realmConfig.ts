@@ -75,6 +75,7 @@ export const ImageSchema: Realm.ObjectSchema = {
     linkedSentenceIndex: 'int?',
     linkedEndSentenceIndex: 'int?',
     linkedPhrase: 'string?',
+    linkedPhrasesJson: 'string?',
     linkedEndPhrase: 'string?',
     linkedPhraseEndMode: 'string?',
     linkedCharStart: 'int?',
@@ -139,7 +140,7 @@ export const ALL_REALM_SCHEMAS: Realm.ObjectSchema[] = [
 
 const REALM_CONFIG: Realm.Configuration = {
   schema: ALL_REALM_SCHEMAS,
-  schemaVersion: 9,
+  schemaVersion: 10,
   onMigration: (_oldRealm: Realm, _newRealm: Realm) => {},
 };
 

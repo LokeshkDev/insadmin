@@ -54,6 +54,7 @@ export interface ImageItem {
   linkedSentenceIndex?: number;
   linkedEndSentenceIndex?: number;
   linkedPhrase?: string;
+  linkedPhrases?: string[];
   linkedEndPhrase?: string;
   linkedPhraseEndMode?: string;
   linkedCharStart?: number;

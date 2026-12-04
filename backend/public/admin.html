@@ -501,6 +501,54 @@
       gap: 8px;
       flex-wrap: wrap;
     }
+    .phrase-chips-box {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fffbeb;
+    }
+    .phrase-chips-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .phrase-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid #f59e0b;
+      background: #fef3c7;
+      color: #78350f;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .phrase-chip.editing {
+      border-color: var(--accent);
+      background: #dbeafe;
+      color: #0b1f3a;
+    }
+    .phrase-chip-x {
+      border: none;
+      background: rgba(185, 28, 28, 0.14);
+      color: #b91c1c;
+      border-radius: 50%;
+      width: 16px;
+      height: 16px;
+      line-height: 15px;
+      text-align: center;
+      font-size: 10px;
+      font-weight: 800;
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+    }
+    .phrase-chip-x:hover { background: #fecaca; }
     .hl-stage {
       position: relative;
       display: inline-block;
@@ -950,7 +998,17 @@
             </div>
             <div id="ipTriggerTargetHint" class="muted" style="font-size:11px;margin-bottom:4px">Highlight text on the left or type phrase below, then upload or pick an image.</div>
             <label style="margin-top:4px">Exact Text Place (Highlight on Left OR Edit Here)</label>
-            <input id="ipTriggerPhraseInput" placeholder="e.g. the low-pressure fuel system," oninput="onTriggerPhraseInputChanged()" />
+            <div class="row" style="gap:6px;align-items:center">
+              <input id="ipTriggerPhraseInput" placeholder="e.g. the low-pressure fuel system," oninput="onTriggerPhraseInputChanged()" style="flex:1" />
+              <button type="button" id="ipAddPhraseChipBtn" class="btn btn-amber hidden" style="padding:7px 10px;font-size:12px;white-space:nowrap" onclick="addTypedPhraseToSelectedImage()">+ Add Text</button>
+            </div>
+            <div id="ipSelectedImagePhrasesWrap" class="phrase-chips-box hidden">
+              <div class="row" style="gap:6px">
+                <strong style="font-size:11px;color:#9a3412">Linked Highlight Texts on Selected Image (<span id="ipSelectedImgPhraseCount">0</span>)</strong>
+                <span class="muted" style="font-size:10px">Click text to edit · ✕ removes only that text</span>
+              </div>
+              <div id="ipSelectedImagePhrasesList" class="phrase-chips-list"></div>
+            </div>
             <label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer;font-weight:500">
               <input id="ipTriggerManualCloseCheck" type="checkbox" style="width:auto" />
               <span>Keep popup open until visitor closes manually</span>
@@ -1020,7 +1078,12 @@
         <label>Exact Trigger Text / Highlighted Phrase (opens image when read or clicked)</label>
         <div class="row" style="gap:8px;align-items:center">
           <input id="captionPhraseInput" placeholder="e.g. the low-pressure fuel system," style="flex:1" />
-          <button type="button" class="btn btn-red" style="padding:8px 12px;font-size:12px" onclick="document.getElementById('captionPhraseInput').value='';">✕ Clear Text</button>
+          <button type="button" class="btn btn-amber" style="padding:8px 10px;font-size:12px" onclick="addCaptionModalPhrase()">+ Add Text</button>
+          <button type="button" class="btn btn-red" style="padding:8px 12px;font-size:12px" onclick="document.getElementById('captionPhraseInput').value='';">✕ Clear</button>
+        </div>
+        <div id="captionPhrasesWrap" class="phrase-chips-box hidden" style="margin-top:8px">
+          <strong style="font-size:11px;color:#9a3412">All Linked Texts on This Image (<span id="captionPhraseCount">0</span>)</strong>
+          <div id="captionPhrasesList" class="phrase-chips-list"></div>
         </div>
         <label style="display:flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer">
           <input id="captionAutoCloseCheck" type="checkbox" checked style="width:auto" />
@@ -1198,8 +1261,11 @@
     let activeMarkerSentence = null;
     let pendingWordSelection = { phrase: '', charStart: null, charEnd: null };
     let activeInlineEditImageId = null;
+    let ipInlineLinkedPhrases = [];
+    let activeInlinePhraseIdx = -1;
     let ipInlineMarks = [];
     let editingImageId = null;
+    let modalLinkedPhrases = [];
     let modalMarks = [];
     let hlDragging = false;
     let hlStartPt = null;
@@ -2482,18 +2548,71 @@
       if (!editor.contains(range.commonAncestorContainer)) return;
       const selected = sel.toString().replace(/\s+/g, ' ').trim();
       if (selected.length < 2) return;
+
       const plain = document.getElementById('ipBodyInput').value || '';
-      const charIdx = plain.toLowerCase().indexOf(selected.toLowerCase());
+      let charIdx = -1;
+      try {
+        const preRange = document.createRange();
+        preRange.selectNodeContents(editor);
+        preRange.setEnd(range.startContainer, range.startOffset);
+        const approxOffset = preRange.toString().replace(/\s+/g, ' ').trim().length;
+        const lowerPlain = plain.toLowerCase();
+        const lowerSel = selected.toLowerCase();
+        let searchFrom = 0;
+        let bestDist = Infinity;
+        let hit = -1;
+        while ((hit = lowerPlain.indexOf(lowerSel, searchFrom)) !== -1) {
+          const d = Math.abs(hit - approxOffset);
+          if (d < bestDist) {
+            bestDist = d;
+            charIdx = hit;
+          }
+          searchFrom = hit + 1;
+        }
+      } catch {
+        charIdx = plain.toLowerCase().indexOf(selected.toLowerCase());
+      }
+
       pendingWordSelection = {
         phrase: selected,
         charStart: charIdx >= 0 ? charIdx : null,
         charEnd: charIdx >= 0 ? charIdx + selected.length : null
       };
+      activeInlinePhraseIdx = -1;
       const preview = selected.length > 72 ? selected.slice(0, 72) + '…' : selected;
       document.getElementById('ipSelectedSnippetPreview').textContent = `"${preview}"`;
       document.getElementById('ipSelectionBanner').classList.remove('hidden');
       document.getElementById('ipTriggerPhraseInput').value = selected;
+      renderIpSelectedImagePhrasesUI();
       renderIpMarkerImages();
+    }
+
+    function normalizePhraseList(rawList, fallbackSingle = '') {
+      const seen = new Set();
+      const out = [];
+      const src = Array.isArray(rawList) ? rawList : [];
+      src.forEach(item => {
+        if (typeof item !== 'string') return;
+        const clean = item.replace(/\s+/g, ' ').trim();
+        if (!clean) return;
+        const key = clean.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        out.push(clean);
+      });
+      if (out.length === 0 && typeof fallbackSingle === 'string') {
+        const clean = fallbackSingle.replace(/\s+/g, ' ').trim();
+        if (clean) out.push(clean);
+      }
+      return out;
+    }
+
+    function getImgLinkedPhrases(img) {
+      if (!img) return [];
+      const arr = Array.isArray(img.linkedPhrases) && img.linkedPhrases.length > 0
+        ? img.linkedPhrases
+        : [];
+      return normalizePhraseList(arr.length > 0 ? arr : [img.linkedPhrase || '']);
     }
 
     function highlightPhrasesInPreviewElement(containerEl, phrasedImages) {
@@ -2518,7 +2637,7 @@
         return { norm, map };
       };
 
-      const wrapTextSlice = (tn, startOffset, endOffset, primaryImg, groupImages) => {
+      const wrapTextSlice = (tn, startOffset, endOffset, primaryImg, groupImages, matchedPhrase) => {
         const val = tn.nodeValue || '';
         const frag = document.createDocumentFragment();
         if (startOffset > 0) {
@@ -2530,7 +2649,7 @@
           ? `${groupImages.length} images attached — click to edit`
           : 'Click to edit image & marks';
         mark.appendChild(document.createTextNode(val.slice(startOffset, endOffset)));
-        mark.onclick = () => openInlineMarkerForImage(primaryImg._id);
+        mark.onclick = () => openInlineMarkerForImage(primaryImg._id, matchedPhrase);
         frag.appendChild(mark);
         if (endOffset < val.length) {
           frag.appendChild(document.createTextNode(val.slice(endOffset)));
@@ -2542,52 +2661,132 @@
       const groupedByNorm = [];
       const groupLookup = new Map();
       phrasedImages.forEach(im => {
-        const phrase = (im.linkedPhrase || '').trim();
-        if (phrase.length < 2) return;
-        const needle = normalizeWithMap(phrase).norm;
-        if (!needle) return;
-        if (!groupLookup.has(needle)) {
-          const entry = { needle, phrase, images: [im] };
-          groupLookup.set(needle, entry);
-          groupedByNorm.push(entry);
-        } else {
-          groupLookup.get(needle).images.push(im);
+        getImgLinkedPhrases(im).forEach(phrase => {
+          if (phrase.length < 2) return;
+          const needle = normalizeWithMap(phrase).norm;
+          if (!needle) return;
+          if (!groupLookup.has(needle)) {
+            const entry = { needle, phrase, images: [im] };
+            groupLookup.set(needle, entry);
+            groupedByNorm.push(entry);
+          } else if (!groupLookup.get(needle).images.some(existing => existing._id === im._id)) {
+            groupLookup.get(needle).images.push(im);
+          }
+        });
+      });
+
+      if (groupedByNorm.length === 0) return;
+
+      // Pass 1: Walk clean DOM text ONCE and track block boundaries so whole-line/bullet matches
+      // beat interior substrings (e.g. "Strike variant" matches Bullet 3 instead of inside Bullet 1).
+      const walker = document.createTreeWalker(containerEl, NodeFilter.SHOW_TEXT, null);
+      const nodes = [];
+      const blockSpansRaw = new Map();
+      let fullText = '';
+      let node = null;
+      let lastBlockEl = null;
+      while ((node = walker.nextNode())) {
+        const blockEl = node.parentElement ? node.parentElement.closest('p,li,h1,h2,h3,h4,td,th,div') : null;
+        if (lastBlockEl && blockEl && blockEl !== lastBlockEl && fullText.length > 0) {
+          fullText += ' ';
+        }
+        lastBlockEl = blockEl || lastBlockEl;
+        const start = fullText.length;
+        const val = node.nodeValue || '';
+        fullText += val;
+        const end = fullText.length;
+        nodes.push({ node, start, end });
+        if (blockEl) {
+          const prevSpan = blockSpansRaw.get(blockEl);
+          if (!prevSpan) {
+            blockSpansRaw.set(blockEl, { start, end });
+          } else {
+            prevSpan.end = end;
+          }
+        }
+      }
+
+      const hay = normalizeWithMap(fullText);
+      if (!hay.norm) return;
+
+      const blockNormKeys = Array.from(blockSpansRaw.values()).map(sp => ({
+        start: sp.start,
+        end: sp.end,
+        norm: normalizeWithMap(fullText.slice(sp.start, sp.end)).norm,
+      }));
+
+      // Pass 2: Find best occurrence for every phrase independently on the untouched document.
+      const resolvedGroups = [];
+      groupedByNorm.forEach(group => {
+        const candidates = [];
+        let searchFrom = 0;
+        let at = -1;
+        while ((at = hay.norm.indexOf(group.needle, searchFrom)) !== -1) {
+          const normEnd = at + group.needle.length;
+          const matchStart = hay.map[at];
+          const matchEnd = hay.map[normEnd - 1] + 1;
+          const leftBoundary = at === 0 || hay.norm[at - 1] === ' ';
+          const rightBoundary = normEnd === hay.norm.length || hay.norm[normEnd] === ' ';
+          const isWholeBlock = blockNormKeys.some(b =>
+            b.norm === group.needle && matchStart >= b.start && matchEnd <= b.end
+          );
+          let score = 0;
+          if (isWholeBlock) score += 10000;
+          if (leftBoundary) score += 50;
+          if (rightBoundary) score += 50;
+          const hintedImg = group.images.find(im => typeof im.linkedCharStart === 'number');
+          if (hintedImg) {
+            const dist = Math.abs(matchStart - hintedImg.linkedCharStart);
+            score += Math.max(0, 20 - dist * 0.05);
+          }
+          candidates.push({ matchStart, matchEnd, score, len: group.needle.length });
+          searchFrom = at + 1;
+        }
+        if (candidates.length === 0) return;
+        candidates.sort((a, b) => b.score - a.score || a.matchStart - b.matchStart);
+        const best = candidates[0];
+        resolvedGroups.push({
+          ...group,
+          matchStart: best.matchStart,
+          matchEnd: best.matchEnd,
+          score: best.score,
+          len: best.len,
+        });
+      });
+
+      // Pass 3: Place longer / higher-scoring highlights first without breaking/hiding overlapping ranges.
+      resolvedGroups.sort((a, b) => b.len - a.len || b.score - a.score || a.matchStart - b.matchStart);
+      const placed = [];
+      resolvedGroups.forEach(g => {
+        const overlapping = placed.find(p => g.matchStart < p.matchEnd && g.matchEnd > p.matchStart);
+        if (!overlapping) {
+          placed.push(g);
+        } else if (g.matchStart >= overlapping.matchStart && g.matchEnd <= overlapping.matchEnd) {
+          g.images.forEach(im => {
+            if (!overlapping.images.some(ex => ex._id === im._id)) {
+              overlapping.images.push(im);
+            }
+          });
         }
       });
 
-      groupedByNorm.forEach(group => {
-        const walker = document.createTreeWalker(containerEl, NodeFilter.SHOW_TEXT, null);
-        const nodes = [];
-        let fullText = '';
-        let node = null;
-        let lastBlockEl = null;
-        while ((node = walker.nextNode())) {
-          if (node.parentElement && node.parentElement.closest('mark.word-mark')) continue;
-          const blockEl = node.parentElement ? node.parentElement.closest('p,li,h1,h2,h3,h4,div') : null;
-          if (lastBlockEl && blockEl && blockEl !== lastBlockEl && fullText.length > 0) {
-            fullText += ' ';
-          }
-          lastBlockEl = blockEl || lastBlockEl;
-          const start = fullText.length;
-          const val = node.nodeValue || '';
-          fullText += val;
-          nodes.push({ node, start, end: fullText.length });
-        }
-
-        const hay = normalizeWithMap(fullText);
-        const at = hay.norm.indexOf(group.needle);
-        if (at < 0) return;
-
-        const matchStart = hay.map[at];
-        const matchEnd = hay.map[at + group.needle.length - 1] + 1;
-
+      // Pass 4: Wrap DOM nodes from bottom/right to top/left so earlier node offsets stay valid!
+      placed.sort((a, b) => b.matchStart - a.matchStart);
+      placed.forEach(group => {
         let lastMark = null;
         for (let i = nodes.length - 1; i >= 0; i -= 1) {
           const entry = nodes[i];
-          const s = Math.max(entry.start, matchStart);
-          const e = Math.min(entry.end, matchEnd);
+          const s = Math.max(entry.start, group.matchStart);
+          const e = Math.min(entry.end, group.matchEnd);
           if (s >= e) continue;
-          const mark = wrapTextSlice(entry.node, s - entry.start, e - entry.start, group.images[0], group.images);
+          const mark = wrapTextSlice(
+            entry.node,
+            s - entry.start,
+            e - entry.start,
+            group.images[0],
+            group.images,
+            group.phrase
+          );
           if (!lastMark) lastMark = mark;
         }
         if (lastMark) {
@@ -2600,7 +2799,7 @@
           delBtn.textContent = '✕';
           delBtn.onclick = (ev) => {
             ev.stopPropagation();
-            removeHighlightTextFromPhraseGroup(group.images.map(im => im._id));
+            removeHighlightTextFromPhraseGroup(group.images, group.phrase);
           };
           lastMark.appendChild(delBtn);
         }
@@ -2612,6 +2811,8 @@
       editingIpId = ipId;
       activeMarkerSentence = null;
       activeInlineEditImageId = null;
+      ipInlineLinkedPhrases = [];
+      activeInlinePhraseIdx = -1;
       ipInlineMarks = [];
       pendingWordSelection = { phrase: '', charStart: null, charEnd: null };
       ipModalImagesCache = [];
@@ -2720,10 +2921,12 @@
       const selected = el.value.slice(start, end).replace(/\s+/g, ' ').trim();
       if (selected.length < 2) return;
       pendingWordSelection = { phrase: selected, charStart: start, charEnd: end };
+      activeInlinePhraseIdx = -1;
       const preview = selected.length > 72 ? selected.slice(0, 72) + '…' : selected;
       document.getElementById('ipSelectedSnippetPreview').textContent = `"${preview}"`;
       document.getElementById('ipSelectionBanner').classList.remove('hidden');
       document.getElementById('ipTriggerPhraseInput').value = selected;
+      renderIpSelectedImagePhrasesUI();
       renderIpMarkerImages();
     }
 
@@ -2734,8 +2937,9 @@
         return;
       }
       document.getElementById('ipTriggerPhraseInput').value = phrase;
+      renderIpSelectedImagePhrasesUI();
       renderIpMarkerImages();
-      notice(`Trigger phrase set: "${phrase.slice(0, 48)}${phrase.length > 48 ? '…' : ''}" — click any image in Attached Highlight Images or pick Existing Images.`);
+      notice(`Trigger phrase set: "${phrase.slice(0, 48)}${phrase.length > 48 ? '…' : ''}" — click "+ Add Text" on any image or card button.`);
     }
 
     function openExistingImagesForSelectedText() {
@@ -2746,10 +2950,12 @@
     function clearTriggerBuilder() {
       pendingWordSelection = { phrase: '', charStart: null, charEnd: null };
       activeMarkerSentence = null;
+      activeInlinePhraseIdx = -1;
       document.getElementById('ipTriggerPhraseInput').value = '';
       const mc = document.getElementById('ipTriggerManualCloseCheck');
       if (mc) mc.checked = false;
       document.getElementById('ipSelectionBanner').classList.add('hidden');
+      renderIpSelectedImagePhrasesUI();
       renderIpMarkerImages();
     }
 
@@ -2764,7 +2970,23 @@
     }
 
     function onTriggerPhraseInputChanged() {
+      renderIpSelectedImagePhrasesUI();
       renderIpMarkerImages();
+    }
+
+    function computeEffectivePhrasesForSave(inputPhrase) {
+      const cleanInput = String(inputPhrase || '').replace(/\s+/g, ' ').trim();
+      const base = [...ipInlineLinkedPhrases];
+      if (activeInlinePhraseIdx >= 0 && activeInlinePhraseIdx < base.length) {
+        if (cleanInput) {
+          base[activeInlinePhraseIdx] = cleanInput;
+        } else {
+          base.splice(activeInlinePhraseIdx, 1);
+        }
+      } else if (cleanInput) {
+        base.push(cleanInput);
+      }
+      return normalizePhraseList(base);
     }
 
     function renderIpWordDocumentState() {
@@ -2781,7 +3003,7 @@
       const previewWrap = document.getElementById('ipWordPreviewWrap');
       const previewEl = document.getElementById('ipWordPreview');
       if (previewWrap && previewEl) {
-        const phrasedImages = ipModalImagesCache.filter(im => (im.linkedPhrase || '').trim().length > 1);
+        const phrasedImages = ipModalImagesCache.filter(im => getImgLinkedPhrases(im).length > 0);
         if (phrasedImages.length === 0 || !bodyRaw.trim()) {
           previewWrap.classList.add('hidden');
         } else {
@@ -2792,14 +3014,19 @@
       }
     }
 
-    function readActiveTriggerPayload() {
+    function readActiveTriggerPayload(phrasesOverride = null) {
       const phrase = document.getElementById('ipTriggerPhraseInput').value.trim();
+      const phrases = Array.isArray(phrasesOverride)
+        ? normalizePhraseList(phrasesOverride)
+        : normalizePhraseList(phrase ? [phrase] : []);
+      const primary = phrases[0] || '';
       const manualClose = Boolean(document.getElementById('ipTriggerManualCloseCheck')?.checked);
       return {
-        linkedPhrase: phrase,
+        linkedPhrase: primary,
+        linkedPhrases: phrases,
         linkedPhraseEndMode: manualClose ? 'manual' : 'sentence',
-        linkedCharStart: pendingWordSelection.phrase === phrase ? pendingWordSelection.charStart : null,
-        linkedCharEnd: pendingWordSelection.phrase === phrase ? pendingWordSelection.charEnd : null,
+        linkedCharStart: pendingWordSelection.phrase === primary ? pendingWordSelection.charStart : null,
+        linkedCharEnd: pendingWordSelection.phrase === primary ? pendingWordSelection.charEnd : null,
         linkedSentenceIndex: null,
         linkedEndSentenceIndex: null,
         autoCloseOnEnd: !manualClose,
@@ -2831,6 +3058,8 @@
 
     function startNewHighlightTrigger() {
       activeInlineEditImageId = null;
+      ipInlineLinkedPhrases = [];
+      activeInlinePhraseIdx = -1;
       ipInlineMarks = [];
       clearTriggerBuilder();
       document.getElementById('ipQuickImgCaption').value = '';
@@ -2840,21 +3069,177 @@
       if (removeBtn) removeBtn.classList.add('hidden');
       const hintEl = document.getElementById('ipTriggerTargetHint');
       if (hintEl) hintEl.textContent = 'Ready for a new trigger: highlight text on the left, then upload or pick an image.';
+      renderIpSelectedImagePhrasesUI();
       renderIpMarkerImages();
     }
 
     function updateTriggerPanelButtons(img) {
       const removeBtn = document.getElementById('ipRemovePhraseBtn');
       const hintEl = document.getElementById('ipTriggerTargetHint');
+      const imgPhrases = getImgLinkedPhrases(img);
       if (removeBtn) {
-        const hasPhrase = Boolean(img && (img.linkedPhrase || '').trim().length > 0);
-        removeBtn.classList.toggle('hidden', !hasPhrase);
+        removeBtn.classList.toggle('hidden', imgPhrases.length === 0);
       }
       if (hintEl) {
         hintEl.textContent = img
-          ? `Editing "${img.caption || 'Exhibit Photo'}" — edit phrase or click ✕ Remove Highlighted Text.`
+          ? `Editing "${img.caption || 'Exhibit Photo'}" (${imgPhrases.length} linked text${imgPhrases.length === 1 ? '' : 's'}) — add more highlighted texts on the left or manage chips below.`
           : 'Highlight text on the left or type phrase below, then upload or pick an image.';
       }
+    }
+
+    function renderIpSelectedImagePhrasesUI() {
+      const wrap = document.getElementById('ipSelectedImagePhrasesWrap');
+      const listEl = document.getElementById('ipSelectedImagePhrasesList');
+      const countEl = document.getElementById('ipSelectedImgPhraseCount');
+      const addBtn = document.getElementById('ipAddPhraseChipBtn');
+      const typed = (document.getElementById('ipTriggerPhraseInput')?.value || '').trim();
+      const typedKey = normalizeHighlightPhraseKey(typed);
+      const alreadyHasTyped = Boolean(
+        typedKey && ipInlineLinkedPhrases.some(p => normalizeHighlightPhraseKey(p) === typedKey)
+      );
+
+      if (addBtn) {
+        const showAddBtn = Boolean(activeInlineEditImageId && typed.length >= 2 && !alreadyHasTyped);
+        addBtn.classList.toggle('hidden', !showAddBtn);
+      }
+      if (!wrap || !listEl || !countEl) return;
+      if (!activeInlineEditImageId) {
+        wrap.classList.add('hidden');
+        listEl.innerHTML = '';
+        return;
+      }
+      countEl.textContent = String(ipInlineLinkedPhrases.length);
+      wrap.classList.toggle('hidden', ipInlineLinkedPhrases.length === 0);
+      listEl.innerHTML = '';
+      ipInlineLinkedPhrases.forEach((phrase, idx) => {
+        const chip = document.createElement('div');
+        chip.className = 'phrase-chip' + (idx === activeInlinePhraseIdx ? ' editing' : '');
+        const label = phrase.length > 44 ? phrase.slice(0, 44) + '…' : phrase;
+        const txtSpan = document.createElement('span');
+        txtSpan.textContent = `"${label}"`;
+        txtSpan.title = phrase;
+        const xBtn = document.createElement('button');
+        xBtn.type = 'button';
+        xBtn.className = 'phrase-chip-x';
+        xBtn.textContent = '✕';
+        xBtn.title = 'Remove this text from image';
+        xBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          removePhraseFromAttachedImage(activeInlineEditImageId, phrase);
+        };
+        chip.onclick = () => {
+          activeInlinePhraseIdx = idx;
+          document.getElementById('ipTriggerPhraseInput').value = phrase;
+          renderIpSelectedImagePhrasesUI();
+          renderIpMarkerImages();
+        };
+        chip.appendChild(txtSpan);
+        chip.appendChild(xBtn);
+        listEl.appendChild(chip);
+      });
+    }
+
+    async function updateAttachedImagePhrases(imageId, nextPhrases, noticeText, focusedPhrase = null) {
+      const ipId = await ensureInfoPointSavedForMarker();
+      if (!ipId) return;
+      const cleanList = normalizePhraseList(nextPhrases);
+      const primary = cleanList[0] || '';
+      const plain = document.getElementById('ipBodyInput')?.value || '';
+      const lowerIdx = primary ? plain.toLowerCase().indexOf(primary.toLowerCase()) : -1;
+      const charStart =
+        pendingWordSelection?.phrase === primary && pendingWordSelection.charStart !== null
+          ? pendingWordSelection.charStart
+          : lowerIdx >= 0 ? lowerIdx : null;
+      const charEnd =
+        pendingWordSelection?.phrase === primary && pendingWordSelection.charEnd !== null
+          ? pendingWordSelection.charEnd
+          : lowerIdx >= 0 ? lowerIdx + primary.length : null;
+      const manualClose = Boolean(document.getElementById('ipTriggerManualCloseCheck')?.checked);
+
+      await api('/api/images/' + imageId, {
+        method: 'PUT',
+        headers: headers(),
+        body: JSON.stringify({
+          linkedPhrase: primary,
+          linkedPhrases: cleanList,
+          linkedPhraseEndMode: manualClose ? 'manual' : 'sentence',
+          linkedCharStart: charStart,
+          linkedCharEnd: charEnd,
+          linkedSentenceIndex: null,
+          linkedEndSentenceIndex: null,
+          autoCloseOnEnd: !manualClose,
+        })
+      });
+      ipModalImagesCache = await api('/api/images/info-point/' + ipId);
+      renderIpWordDocumentState();
+      openInlineMarkerForImage(imageId, focusedPhrase);
+      if (noticeText) notice(noticeText);
+    }
+
+    async function addTypedPhraseToSelectedImage() {
+      if (!activeInlineEditImageId) return;
+      const phrase = getActiveHighlightPhraseTarget();
+      if (!phrase || phrase.length < 2) {
+        notice('Select or type highlighted text first.', false);
+        return;
+      }
+      await addPhraseToAttachedImage(activeInlineEditImageId, phrase);
+    }
+
+    async function addPhraseToAttachedImage(imageId, rawPhrase) {
+      const phrase = String(rawPhrase || getActiveHighlightPhraseTarget() || '').replace(/\s+/g, ' ').trim();
+      if (!phrase) {
+        notice('Select or type highlighted text first before assigning an image.', false);
+        return;
+      }
+      const img = ipModalImagesCache.find(im => im._id === imageId);
+      if (!img) return;
+      const existing = getImgLinkedPhrases(img);
+      const targetKey = normalizeHighlightPhraseKey(phrase);
+      if (existing.some(p => normalizeHighlightPhraseKey(p) === targetKey)) {
+        openInlineMarkerForImage(imageId, phrase);
+        notice('This text is already linked to that image.');
+        return;
+      }
+      try {
+        await updateAttachedImagePhrases(
+          imageId,
+          [...existing, phrase],
+          `Added "${phrase.slice(0, 32)}" to "${img.caption || 'Exhibit Photo'}" (${existing.length + 1} text${existing.length + 1 === 1 ? '' : 's'} linked).`,
+          phrase
+        );
+      } catch (e) { notice(e.message, false); }
+    }
+
+    async function replacePhrasesOnAttachedImage(imageId, rawPhrase) {
+      const phrase = String(rawPhrase || getActiveHighlightPhraseTarget() || '').replace(/\s+/g, ' ').trim();
+      if (!phrase) return;
+      const img = ipModalImagesCache.find(im => im._id === imageId);
+      if (!img) return;
+      try {
+        await updateAttachedImagePhrases(
+          imageId,
+          [phrase],
+          `Replaced linked text on "${img.caption || 'Exhibit Photo'}" with "${phrase.slice(0, 32)}".`,
+          phrase
+        );
+      } catch (e) { notice(e.message, false); }
+    }
+
+    async function removePhraseFromAttachedImage(imageId, phraseToRemove) {
+      if (!imageId || !editingIpId) return;
+      const img = ipModalImagesCache.find(im => im._id === imageId);
+      if (!img) return;
+      const remKey = normalizeHighlightPhraseKey(phraseToRemove);
+      const next = getImgLinkedPhrases(img).filter(p => normalizeHighlightPhraseKey(p) !== remKey);
+      try {
+        await updateAttachedImagePhrases(
+          imageId,
+          next,
+          `Removed "${String(phraseToRemove).slice(0, 30)}" from "${img.caption || 'Exhibit Photo'}".`,
+          next[0] || ''
+        );
+      } catch (e) { notice(e.message, false); }
     }
 
     function renderIpMarkerImages() {
@@ -2868,13 +3253,13 @@
       if (barEl) {
         if (activePhrase) {
           const linkedCount = ipModalImagesCache.filter(
-            im => normalizeHighlightPhraseKey(im.linkedPhrase) === activeKey
+            im => getImgLinkedPhrases(im).some(p => normalizeHighlightPhraseKey(p) === activeKey)
           ).length;
           barEl.classList.remove('hidden');
           const shortP = activePhrase.length > 42 ? activePhrase.slice(0, 42) + '…' : activePhrase;
           barEl.innerHTML = `
             <span><strong>Active Highlight:</strong> "${shortP.replace(/</g, '&lt;')}" (${linkedCount} linked)</span>
-            <span class="muted" style="font-size:11px">Click a button on any image card below to link or add extra</span>
+            <span class="muted" style="font-size:11px">Click "+ Add Text" on any image below to highlight this text too</span>
           `;
         } else {
           barEl.classList.add('hidden');
@@ -2890,27 +3275,35 @@
       }
       ipModalImagesCache.forEach(img => {
         const isPicked = img._id === activeInlineEditImageId;
-        const imgKey = normalizeHighlightPhraseKey(img.linkedPhrase);
-        const matchesActive = Boolean(activeKey && imgKey === activeKey);
+        const imgPhrases = getImgLinkedPhrases(img);
+        const matchedPhrase = activeKey
+          ? imgPhrases.find(p => normalizeHighlightPhraseKey(p) === activeKey)
+          : null;
+        const matchesActive = Boolean(matchedPhrase);
         const card = document.createElement('div');
         card.className = 'mini-img-pick' + (isPicked ? ' selected' : '') + (matchesActive ? ' linked-match' : '');
-        const hasTrig = Boolean((img.linkedPhrase || '').trim());
-        const trigText = hasTrig
-          ? `"${img.linkedPhrase.slice(0, 26)}${img.linkedPhrase.length > 26 ? '…' : ''}"`
-          : 'No text highlighted';
+        const hasTrig = imgPhrases.length > 0;
+        const trigText = !hasTrig
+          ? 'No text highlighted'
+          : imgPhrases.length === 1
+            ? `"${imgPhrases[0].slice(0, 26)}${imgPhrases[0].length > 26 ? '…' : ''}"`
+            : `${imgPhrases.length} texts: "${imgPhrases[0].slice(0, 18)}…" +${imgPhrases.length - 1}`;
         const mCount = normalizeMarksFromImg(img).length;
         const spotBadge = mCount > 0 ? ` · ✦ ${mCount} Mark${mCount > 1 ? 's' : ''}` : '';
 
         let quickLinkHtml = '';
         if (matchesActive) {
-          quickLinkHtml = `<span style="font-size:10px;font-weight:700;color:var(--green);flex:1">✓ Linked to This Text</span>`;
+          quickLinkHtml = `
+            <span style="font-size:10px;font-weight:700;color:var(--green);flex:1">✓ Linked to This Text</span>
+            <button type="button" class="btn btn-ghost" style="padding:2px 6px;font-size:10px" data-unlinkone="${img._id}">✕ Unlink</button>
+          `;
         } else if (activePhrase) {
           if (!hasTrig) {
-            quickLinkHtml = `<button type="button" class="btn btn-amber" style="padding:3px 6px;font-size:10px;width:100%" data-linkhere="${img._id}">🎯 Use for This Text</button>`;
+            quickLinkHtml = `<button type="button" class="btn btn-amber" style="padding:3px 6px;font-size:10px;width:100%" data-addphrase="${img._id}">🎯 Use for This Text</button>`;
           } else {
             quickLinkHtml = `
-              <button type="button" class="btn btn-amber" style="padding:3px 5px;font-size:10px;flex:1" data-linkhere="${img._id}" title="Replace existing highlight phrase on this image">🎯 Move Here</button>
-              <button type="button" class="btn" style="padding:3px 5px;font-size:10px;flex:1" data-clonehere="${img._id}" title="Add another copy of this image onto the highlighted text">+ Add Extra</button>
+              <button type="button" class="btn btn-amber" style="padding:3px 5px;font-size:10px;flex:1" data-addphrase="${img._id}" title="Keep existing texts and also trigger on this text">+ Add Text</button>
+              <button type="button" class="btn" style="padding:3px 5px;font-size:10px;flex:1" data-replacephrase="${img._id}" title="Replace linked texts with only this text">⇄ Replace</button>
             `;
           }
         }
@@ -2918,27 +3311,34 @@
         card.innerHTML = `
           <img src="${apiBase}/uploads/${encodeURIComponent(img.filename)}" alt="${(img.caption || '').replace(/"/g, '&quot;')}" />
           <div style="font-size:11px;margin-top:4px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${img.caption || 'Exhibit Photo'}</div>
-          <div style="font-size:10px;color:${matchesActive ? 'var(--green)' : hasTrig ? 'var(--amber)' : 'var(--muted)'}">${trigText}</div>
+          <div style="font-size:10px;color:${matchesActive ? 'var(--green)' : hasTrig ? 'var(--amber)' : 'var(--muted)'}" title="${imgPhrases.join(' | ').replace(/"/g, '&quot;')}">${trigText}</div>
           <div style="font-size:10px;color:var(--accent)">${isPicked ? '✎ Editing below' : 'Tap photo to mark part'}${spotBadge}</div>
           ${quickLinkHtml ? `<div class="row" style="gap:4px;margin-top:5px">${quickLinkHtml}</div>` : ''}
           <div class="row" style="gap:4px;margin-top:5px">
-            ${hasTrig ? `<button type="button" class="btn btn-ghost" style="padding:3px 6px;font-size:10px;flex:1" data-unlink="${img._id}">✕ Unlink Text</button>` : ''}
+            ${hasTrig ? `<button type="button" class="btn btn-ghost" style="padding:3px 6px;font-size:10px;flex:1" data-unlink="${img._id}">${imgPhrases.length > 1 ? '✕ Clear All' : '✕ Unlink Text'}</button>` : ''}
             <button type="button" class="btn btn-red" style="padding:3px 6px;font-size:10px;flex:1" data-delimg="${img._id}">🗑 Remove</button>
           </div>
         `;
         card.onclick = () => openInlineMarkerForImage(img._id);
-        const linkBtn = card.querySelector('[data-linkhere]');
-        if (linkBtn) {
-          linkBtn.onclick = (ev) => {
+        const addBtn = card.querySelector('[data-addphrase]');
+        if (addBtn) {
+          addBtn.onclick = (ev) => {
             ev.stopPropagation();
-            assignAttachedImageToActiveTrigger(img._id, false);
+            addPhraseToAttachedImage(img._id, activePhrase);
           };
         }
-        const cloneBtn = card.querySelector('[data-clonehere]');
-        if (cloneBtn) {
-          cloneBtn.onclick = (ev) => {
+        const repBtn = card.querySelector('[data-replacephrase]');
+        if (repBtn) {
+          repBtn.onclick = (ev) => {
             ev.stopPropagation();
-            assignAttachedImageToActiveTrigger(img._id, true);
+            replacePhrasesOnAttachedImage(img._id, activePhrase);
+          };
+        }
+        const unlinkOneBtn = card.querySelector('[data-unlinkone]');
+        if (unlinkOneBtn) {
+          unlinkOneBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            removePhraseFromAttachedImage(img._id, matchedPhrase);
           };
         }
         const unlinkBtn = card.querySelector('[data-unlink]');
@@ -2957,79 +3357,6 @@
         }
         grid.appendChild(card);
       });
-    }
-
-    async function assignAttachedImageToActiveTrigger(imageId, addExtraCopy = false) {
-      const phrase = getActiveHighlightPhraseTarget();
-      if (!phrase) {
-        notice('Select or type highlighted text first before assigning an image.', false);
-        return;
-      }
-      const ipId = await ensureInfoPointSavedForMarker();
-      if (!ipId) return;
-      const srcImg = ipModalImagesCache.find(im => im._id === imageId);
-      if (!srcImg) return;
-
-      const plain = document.getElementById('ipBodyInput')?.value || '';
-      const lowerIdx = plain.toLowerCase().indexOf(phrase.toLowerCase());
-      const charStart =
-        pendingWordSelection?.phrase === phrase && pendingWordSelection.charStart !== null
-          ? pendingWordSelection.charStart
-          : lowerIdx >= 0 ? lowerIdx : null;
-      const charEnd =
-        pendingWordSelection?.phrase === phrase && pendingWordSelection.charEnd !== null
-          ? pendingWordSelection.charEnd
-          : lowerIdx >= 0 ? lowerIdx + phrase.length : null;
-      const manualClose = Boolean(document.getElementById('ipTriggerManualCloseCheck')?.checked);
-
-      try {
-        let targetId = imageId;
-        if (addExtraCopy) {
-          const created = await api('/api/images/attach-existing', {
-            method: 'POST',
-            headers: headers(),
-            body: JSON.stringify({
-              infoPointId: ipId,
-              sourceImageId: srcImg._id,
-              sourceFilename: srcImg.filename,
-              caption: srcImg.caption || 'Exhibit Photo',
-              linkedSentenceIndex: null,
-              linkedEndSentenceIndex: null,
-              linkedPhrase: phrase,
-              linkedPhraseEndMode: manualClose ? 'manual' : 'sentence',
-              linkedCharStart: charStart,
-              linkedCharEnd: charEnd,
-              autoCloseOnEnd: !manualClose,
-              highlightMarks: []
-            })
-          });
-          if (created?._id) targetId = created._id;
-        } else {
-          await api('/api/images/' + imageId, {
-            method: 'PUT',
-            headers: headers(),
-            body: JSON.stringify({
-              linkedPhrase: phrase,
-              linkedPhraseEndMode: manualClose ? 'manual' : 'sentence',
-              linkedCharStart: charStart,
-              linkedCharEnd: charEnd,
-              linkedSentenceIndex: null,
-              linkedEndSentenceIndex: null,
-              autoCloseOnEnd: !manualClose,
-            })
-          });
-        }
-        ipModalImagesCache = await api('/api/images/info-point/' + ipId);
-        renderIpWordDocumentState();
-        openInlineMarkerForImage(targetId);
-        notice(
-          addExtraCopy
-            ? `Added extra copy of "${srcImg.caption || 'Exhibit Photo'}" to "${phrase.slice(0, 32)}".`
-            : `Linked "${srcImg.caption || 'Exhibit Photo'}" to "${phrase.slice(0, 32)}".`
-        );
-      } catch (e) {
-        notice(e.message, false);
-      }
     }
 
     function normalizeMarksFromImg(img) {
@@ -3055,11 +3382,42 @@
       return [];
     }
 
-    function openInlineMarkerForImage(imageId) {
+    function openInlineMarkerForImage(imageId, focusedPhrase = null) {
       const img = ipModalImagesCache.find(im => im._id === imageId);
       if (!img) return;
+      const switchingImg = activeInlineEditImageId !== img._id;
       activeInlineEditImageId = img._id;
-      document.getElementById('ipTriggerPhraseInput').value = img.linkedPhrase || '';
+      ipInlineLinkedPhrases = getImgLinkedPhrases(img);
+
+      const currentInput = (document.getElementById('ipTriggerPhraseInput').value || '').trim();
+      const keepPendingSelection = Boolean(
+        focusedPhrase === null &&
+        currentInput &&
+        pendingWordSelection?.phrase === currentInput &&
+        !ipInlineLinkedPhrases.some(
+          p => normalizeHighlightPhraseKey(p) === normalizeHighlightPhraseKey(currentInput)
+        )
+      );
+
+      if (typeof focusedPhrase === 'string') {
+        const focKey = normalizeHighlightPhraseKey(focusedPhrase);
+        const idx = ipInlineLinkedPhrases.findIndex(p => normalizeHighlightPhraseKey(p) === focKey);
+        activeInlinePhraseIdx = idx;
+        document.getElementById('ipTriggerPhraseInput').value = focusedPhrase;
+      } else if (keepPendingSelection) {
+        activeInlinePhraseIdx = -1;
+      } else if (switchingImg || ipInlineLinkedPhrases.length === 0) {
+        activeInlinePhraseIdx = ipInlineLinkedPhrases.length > 0 ? 0 : -1;
+        document.getElementById('ipTriggerPhraseInput').value = ipInlineLinkedPhrases[0] || '';
+      } else {
+        if (activeInlinePhraseIdx >= ipInlineLinkedPhrases.length) {
+          activeInlinePhraseIdx = ipInlineLinkedPhrases.length - 1;
+        }
+        if (activeInlinePhraseIdx >= 0) {
+          document.getElementById('ipTriggerPhraseInput').value = ipInlineLinkedPhrases[activeInlinePhraseIdx];
+        }
+      }
+
       const mc = document.getElementById('ipTriggerManualCloseCheck');
       if (mc) mc.checked = img.autoCloseOnEnd === false || img.linkedPhraseEndMode === 'manual';
 
@@ -3070,42 +3428,43 @@
       renderInlineMarksUI();
       document.getElementById('ipInlineMarkerCard').classList.remove('hidden');
       updateTriggerPanelButtons(img);
+      renderIpSelectedImagePhrasesUI();
       renderIpMarkerImages();
     }
 
-    async function removeHighlightTextFromPhraseGroup(imageIds) {
-      if (!Array.isArray(imageIds) || imageIds.length === 0) return;
-      if (imageIds.length === 1) {
-        return removeHighlightTextFromImage(imageIds[0]);
-      }
-      if (!editingIpId) return;
+    async function removeHighlightTextFromPhraseGroup(groupImages, phraseToRemove = '') {
+      if (!Array.isArray(groupImages) || groupImages.length === 0 || !editingIpId) return;
+      const remKey = normalizeHighlightPhraseKey(phraseToRemove);
       try {
         await Promise.all(
-          imageIds.map(id =>
-            api('/api/images/' + id, {
+          groupImages.map(im => {
+            const next = remKey
+              ? getImgLinkedPhrases(im).filter(p => normalizeHighlightPhraseKey(p) !== remKey)
+              : [];
+            return api('/api/images/' + im._id, {
               method: 'PUT',
               headers: headers(),
               body: JSON.stringify({
-                linkedPhrase: '',
+                linkedPhrase: next[0] || '',
+                linkedPhrases: next,
                 linkedSentenceIndex: null,
                 linkedEndSentenceIndex: null,
                 linkedCharStart: null,
                 linkedCharEnd: null,
               })
-            })
-          )
+            });
+          })
         );
-        if (activeInlineEditImageId && imageIds.includes(activeInlineEditImageId)) {
-          document.getElementById('ipTriggerPhraseInput').value = '';
-          pendingWordSelection = { phrase: '', charStart: null, charEnd: null };
-          document.getElementById('ipSelectionBanner').classList.add('hidden');
-        }
         ipModalImagesCache = await api('/api/images/info-point/' + editingIpId);
         renderIpWordDocumentState();
-        renderIpMarkerImages();
         const refreshed = ipModalImagesCache.find(im => im._id === activeInlineEditImageId);
-        if (refreshed) openInlineMarkerForImage(refreshed._id);
-        notice(`Removed highlighted text trigger from ${imageIds.length} image(s).`);
+        if (refreshed) {
+          openInlineMarkerForImage(refreshed._id, getImgLinkedPhrases(refreshed)[0] || '');
+        } else {
+          renderIpSelectedImagePhrasesUI();
+          renderIpMarkerImages();
+        }
+        notice(`Removed highlighted text trigger from ${groupImages.length} image(s).`);
       } catch (e) { notice(e.message, false); }
     }
 
@@ -3121,6 +3480,7 @@
           headers: headers(),
           body: JSON.stringify({
             linkedPhrase: '',
+            linkedPhrases: [],
             linkedSentenceIndex: null,
             linkedEndSentenceIndex: null,
             linkedCharStart: null,
@@ -3128,17 +3488,20 @@
           })
         });
         if (activeInlineEditImageId === imageId) {
+          ipInlineLinkedPhrases = [];
+          activeInlinePhraseIdx = -1;
           document.getElementById('ipTriggerPhraseInput').value = '';
           pendingWordSelection = { phrase: '', charStart: null, charEnd: null };
           document.getElementById('ipSelectionBanner').classList.add('hidden');
         }
         ipModalImagesCache = await api('/api/images/info-point/' + editingIpId);
         renderIpWordDocumentState();
-        renderIpMarkerImages();
         const refreshed = ipModalImagesCache.find(im => im._id === imageId);
         if (activeInlineEditImageId === imageId && refreshed) {
-          openInlineMarkerForImage(imageId);
+          openInlineMarkerForImage(imageId, '');
         } else {
+          renderIpSelectedImagePhrasesUI();
+          renderIpMarkerImages();
           updateTriggerPanelButtons(refreshed || null);
         }
         notice('Highlighted text trigger removed from this image.');
@@ -3228,7 +3591,9 @@
 
     async function saveInlineImageHighlightAndTrigger() {
       if (!activeInlineEditImageId || !editingIpId) return;
-      const trig = readActiveTriggerPayload();
+      const inputPhrase = document.getElementById('ipTriggerPhraseInput').value.trim();
+      const effectivePhrases = computeEffectivePhrasesForSave(inputPhrase);
+      const trig = readActiveTriggerPayload(effectivePhrases);
       const cap = document.getElementById('ipQuickImgCaption').value.trim();
       const firstMark = ipInlineMarks[0] || null;
       try {
@@ -3240,6 +3605,7 @@
             linkedSentenceIndex: trig.linkedSentenceIndex,
             linkedEndSentenceIndex: trig.linkedEndSentenceIndex,
             linkedPhrase: trig.linkedPhrase,
+            linkedPhrases: trig.linkedPhrases,
             linkedPhraseEndMode: trig.linkedPhraseEndMode,
             linkedCharStart: trig.linkedCharStart,
             linkedCharEnd: trig.linkedCharEnd,
@@ -3254,9 +3620,8 @@
         });
         ipModalImagesCache = await api('/api/images/info-point/' + editingIpId);
         renderIpWordDocumentState();
-        renderIpMarkerImages();
-        openInlineMarkerForImage(activeInlineEditImageId);
-        notice('Saved trigger text and ' + ipInlineMarks.length + ' photo mark(s)!');
+        openInlineMarkerForImage(activeInlineEditImageId, inputPhrase || effectivePhrases[0] || '');
+        notice('Saved ' + trig.linkedPhrases.length + ' trigger text(s) and ' + ipInlineMarks.length + ' photo mark(s)!');
       } catch (e) { notice(e.message, false); }
     }
 
@@ -3308,6 +3673,7 @@
         if (trig.linkedSentenceIndex) fd.append('linkedSentenceIndex', String(trig.linkedSentenceIndex));
         if (trig.linkedEndSentenceIndex) fd.append('linkedEndSentenceIndex', String(trig.linkedEndSentenceIndex));
         if (trig.linkedPhrase) fd.append('linkedPhrase', trig.linkedPhrase);
+        if (trig.linkedPhrases?.length) fd.append('linkedPhrases', JSON.stringify(trig.linkedPhrases));
         if (trig.linkedPhraseEndMode) fd.append('linkedPhraseEndMode', trig.linkedPhraseEndMode);
         if (trig.linkedCharStart !== null) fd.append('linkedCharStart', String(trig.linkedCharStart));
         if (trig.linkedCharEnd !== null) fd.append('linkedCharEnd', String(trig.linkedCharEnd));
@@ -3396,7 +3762,7 @@
       const alreadyLinkedFiles = new Set(
         activeKey
           ? ipModalImagesCache
-              .filter(im => normalizeHighlightPhraseKey(im.linkedPhrase) === activeKey)
+              .filter(im => getImgLinkedPhrases(im).some(p => normalizeHighlightPhraseKey(p) === activeKey))
               .map(im => im.filename)
           : []
       );
@@ -3498,6 +3864,7 @@
               linkedSentenceIndex: trig.linkedSentenceIndex,
               linkedEndSentenceIndex: trig.linkedEndSentenceIndex,
               linkedPhrase: trig.linkedPhrase,
+              linkedPhrases: trig.linkedPhrases,
               linkedPhraseEndMode: trig.linkedPhraseEndMode,
               linkedCharStart: trig.linkedCharStart,
               linkedCharEnd: trig.linkedCharEnd,
@@ -3687,10 +4054,13 @@
       imagesCache.forEach(img => {
         const card = document.createElement('div');
         card.className = 'img-card';
+        const imgPhrases = getImgLinkedPhrases(img);
         const linkRange =
-          img.linkedPhrase
-            ? `Text: "${img.linkedPhrase.slice(0, 36)}${img.linkedPhrase.length > 36 ? '…' : ''}"`
-            : '';
+          imgPhrases.length > 1
+            ? `${imgPhrases.length} texts ("${imgPhrases[0].slice(0, 24)}…")`
+            : imgPhrases[0]
+              ? `Text: "${imgPhrases[0].slice(0, 36)}${imgPhrases[0].length > 36 ? '…' : ''}"`
+              : '';
         const closeTag = img.autoCloseOnEnd === false ? ' · Manual close' : '';
         const hlCount = normalizeMarksFromImg(img).length;
         const hlTag = hlCount > 0
@@ -4038,22 +4408,81 @@
       (draft) => renderInlineMarksUI(draft)
     );
 
+let modalEditPhraseIdx = -1;
+    function renderCaptionPhrasesUI() {
+      const wrap = document.getElementById('captionPhrasesWrap');
+      const list = document.getElementById('captionPhrasesList');
+      const count = document.getElementById('captionPhraseCount');
+      if (!wrap || !list || !count) return;
+      count.textContent = String(modalLinkedPhrases.length);
+      wrap.classList.toggle('hidden', modalLinkedPhrases.length === 0);
+      list.innerHTML = '';
+      modalLinkedPhrases.forEach((phrase, idx) => {
+        const chip = document.createElement('div');
+        chip.className = 'phrase-chip' + (idx === modalEditPhraseIdx ? ' editing' : '');
+        const txt = document.createElement('span');
+        txt.textContent = `"${phrase.length > 42 ? phrase.slice(0, 42) + '…' : phrase}"`;
+        txt.title = phrase;
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.className = 'phrase-chip-x';
+        x.textContent = '✕';
+        x.onclick = (ev) => {
+          ev.stopPropagation();
+          modalLinkedPhrases.splice(idx, 1);
+          modalEditPhraseIdx = modalLinkedPhrases.length > 0 ? 0 : -1;
+          document.getElementById('captionPhraseInput').value = modalLinkedPhrases[0] || '';
+          renderCaptionPhrasesUI();
+        };
+        chip.onclick = () => {
+          modalEditPhraseIdx = idx;
+          document.getElementById('captionPhraseInput').value = phrase;
+          renderCaptionPhrasesUI();
+        };
+        chip.appendChild(txt);
+        chip.appendChild(x);
+        list.appendChild(chip);
+      });
+    }
+
+    function addCaptionModalPhrase() {
+      const el = document.getElementById('captionPhraseInput');
+      const phrase = (el?.value || '').replace(/\s+/g, ' ').trim();
+      if (!phrase) return;
+      modalLinkedPhrases = normalizePhraseList([...modalLinkedPhrases, phrase]);
+      modalEditPhraseIdx = -1;
+      el.value = '';
+      renderCaptionPhrasesUI();
+    }
+
     function openCaptionModal(id) {
       editingImageId = id;
       const img = imagesCache.find(i => i._id === id);
+      modalLinkedPhrases = getImgLinkedPhrases(img);
+      modalEditPhraseIdx = modalLinkedPhrases.length > 0 ? 0 : -1;
       document.getElementById('captionEditInput').value = img ? (img.caption || '') : '';
-      document.getElementById('captionPhraseInput').value = img ? (img.linkedPhrase || '') : '';
+      document.getElementById('captionPhraseInput').value = modalLinkedPhrases[0] || '';
       document.getElementById('captionAutoCloseCheck').checked = img ? img.autoCloseOnEnd !== false : true;
       document.getElementById('captionHighlightImg').src = img ? `${apiBase}/uploads/${encodeURIComponent(img.filename)}` : '';
       document.getElementById('captionHighlightLabelInput').value = '';
       modalMarks = normalizeMarksFromImg(img);
+      renderCaptionPhrasesUI();
       renderModalHighlightBox();
       openModal('captionModal');
     }
 
     async function submitCaptionModal() {
       const caption = document.getElementById('captionEditInput').value.trim();
-      const linkedPhrase = document.getElementById('captionPhraseInput').value.trim();
+      const inputPhrase = document.getElementById('captionPhraseInput').value.replace(/\s+/g, ' ').trim();
+      const base = [...modalLinkedPhrases];
+      if (modalEditPhraseIdx >= 0 && modalEditPhraseIdx < base.length) {
+        if (inputPhrase) base[modalEditPhraseIdx] = inputPhrase;
+        else base.splice(modalEditPhraseIdx, 1);
+      } else if (inputPhrase) {
+        base.push(inputPhrase);
+      }
+      const nextPhrases = normalizePhraseList(base);
+      const linkedPhrase = nextPhrases[0] || '';
       const autoCloseOnEnd = document.getElementById('captionAutoCloseCheck').checked;
       const firstMark = modalMarks[0] || null;
       try {
@@ -4063,6 +4492,7 @@
           body: JSON.stringify({
             caption,
             linkedPhrase,
+            linkedPhrases: nextPhrases,
             linkedSentenceIndex: null,
             linkedEndSentenceIndex: null,
             linkedPhraseEndMode: autoCloseOnEnd ? 'sentence' : 'manual',
