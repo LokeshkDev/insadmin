@@ -1,5 +1,6 @@
 import RNFS from 'react-native-fs';
 import Realm from 'realm';
+import {useSettingsStore} from '../../store/settingsStore';
 import {verifyChecksum} from '../../utils/checksumUtil';
 import {normalizeLinkedPhrases} from '../../utils/phraseMatch';
 import {
@@ -149,6 +150,19 @@ export function applyContentJSON(
   contentJSON: Record<string, unknown>,
   realm: Realm,
 ): void {
+  const source =
+    contentJSON.content && typeof contentJSON.content === 'object'
+      ? (contentJSON.content as Record<string, unknown>)
+      : contentJSON;
+  const rawSyncedPin = source.adminPin ?? contentJSON.adminPin;
+  const cleanSyncedPin =
+    typeof rawSyncedPin === 'string' || typeof rawSyncedPin === 'number'
+      ? String(rawSyncedPin).trim()
+      : '';
+  const validSyncedPin = /^\d{4,12}$/.test(cleanSyncedPin)
+    ? cleanSyncedPin
+    : null;
+
   const payload = extractPayload(contentJSON);
   const now = new Date().toISOString();
   const version =
@@ -380,12 +394,29 @@ export function applyContentJSON(
       checksum,
     });
   });
+
+  if (validSyncedPin) {
+    useSettingsStore.getState().setAdminPin(validSyncedPin);
+  }
 }
 
 export function replaceContentFromBundle(
   contentJSON: Record<string, unknown>,
   realm: Realm,
 ): void {
+  const source =
+    contentJSON.content && typeof contentJSON.content === 'object'
+      ? (contentJSON.content as Record<string, unknown>)
+      : contentJSON;
+  const rawSyncedPin = source.adminPin ?? contentJSON.adminPin;
+  const cleanSyncedPin =
+    typeof rawSyncedPin === 'string' || typeof rawSyncedPin === 'number'
+      ? String(rawSyncedPin).trim()
+      : '';
+  const validSyncedPin = /^\d{4,12}$/.test(cleanSyncedPin)
+    ? cleanSyncedPin
+    : null;
+
   const payload = extractPayload(contentJSON);
   if (payload.locations.length === 0) {
     throw new Error('Sync bundle contains no locations; aborting update.');

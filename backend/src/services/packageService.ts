@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { ContentVersion } from '../db/models/ContentVersion';
+import { getAppAdminPin } from '../db/models/AppConfig';
 import { GuidanceStep } from '../db/models/GuidanceStep';
 import { Image, resolveStoredLinkedPhrases } from '../db/models/Image';
 import { InfoPoint } from '../db/models/InfoPoint';
@@ -130,8 +131,9 @@ export async function buildPackage(
   const packagesDir = getPackagesDir();
   fs.mkdirSync(packagesDir, { recursive: true });
 
-  const [locations, sections, infoPoints, images, guidanceSteps, translations] =
+  const [adminPin, locations, sections, infoPoints, images, guidanceSteps, translations] =
     await Promise.all([
+      getAppAdminPin(),
       Location.find().sort({ displayOrder: 1 }).lean(),
       Section.find().select('+coverImage.data').sort({ displayOrder: 1 }).lean(),
       InfoPoint.find().sort({ displayOrder: 1 }).lean(),
@@ -275,6 +277,7 @@ export async function buildPackage(
     {
       version,
       generatedAt,
+      adminPin,
       locations: packagedLocations,
       sectionImages: packagedSectionImages,
     },

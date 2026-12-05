@@ -3,6 +3,7 @@ import { NextFunction, Request, Response, Router } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { ContentVersion } from '../db/models/ContentVersion';
+import { getAppAdminPin } from '../db/models/AppConfig';
 import { GuidanceStep } from '../db/models/GuidanceStep';
 import { Image, resolveStoredLinkedPhrases } from '../db/models/Image';
 import { InfoPoint } from '../db/models/InfoPoint';
@@ -76,6 +77,7 @@ router.get(
     try {
       const [
         latest,
+        adminPin,
         locations,
         sections,
         infoPoints,
@@ -86,6 +88,7 @@ router.get(
         ContentVersion.findOne({ isActive: true })
           .sort({ publishedAt: -1 })
           .lean(),
+        getAppAdminPin(),
         Location.find().sort({ displayOrder: 1 }).lean(),
         Section.find().sort({ displayOrder: 1 }).lean(),
         InfoPoint.find().sort({ displayOrder: 1 }).lean(),
@@ -199,6 +202,7 @@ router.get(
       const payloadWithoutChecksum = {
         version,
         generatedAt,
+        adminPin,
         locations,
         sections,
         sectionImages,

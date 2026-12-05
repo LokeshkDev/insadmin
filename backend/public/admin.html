@@ -633,6 +633,7 @@
     <div class="brand">TU 142M ADMIN DASHBOARD</div>
     <div class="row">
       <span class="pill" id="versionBadge">Published: none</span>
+      <button class="btn btn-ghost" id="tabletPinHeaderBtn" onclick="openAppPinModal()">🔐 App Login PIN</button>
       <button class="btn btn-amber" id="publishUpdateBtn" onclick="publishUpdate(this)">🚀 Publish Update for Tablets</button>
       <a class="btn btn-ghost" id="exportBundleLink" href="/api/sync/bundle" target="_blank" style="text-decoration:none">📦 Export JSON Bundle</a>
       <button class="btn btn-red" onclick="logout()">Logout</button>
@@ -1112,6 +1113,34 @@
       <div class="modal-footer">
         <button class="btn btn-ghost" onclick="closeModal('captionModal')">Cancel</button>
         <button class="btn btn-green" onclick="submitCaptionModal()">Save Details</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- THEMED MODAL: TABLET APP LOGIN PIN -->
+  <div id="appPinModal" class="modal-backdrop hidden">
+    <div class="modal-panel" style="max-width:480px">
+      <div class="modal-header">
+        <h3 class="modal-title">🔐 Tablet App Offline Login PIN</h3>
+        <button class="btn btn-ghost" onclick="closeModal('appPinModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted" style="margin-top:0">
+          Set the 4–12 digit Offline Admin PIN synced to museum tablets. Tablets update automatically once synced.
+        </p>
+        <div id="adminAppPinStatus" class="status-msg status-ok" style="margin:8px 0 12px">Loading PIN settings...</div>
+        <label>Tablet Offline Admin PIN (4–12 digits)</label>
+        <div class="row" style="gap:8px;align-items:center">
+          <input id="adminAppPinInput" type="password" inputmode="numeric" maxlength="12" placeholder="Enter 4-12 digit PIN" style="flex:1" />
+          <button type="button" class="btn btn-ghost" id="toggleAdminAppPinBtn" onclick="toggleAdminAppPinVisibility()">👁 Show</button>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between;flex-wrap:wrap">
+        <button type="button" class="btn btn-red" onclick="resetAppLoginPin()">↺ Reset to Default</button>
+        <div class="row" style="gap:8px">
+          <button type="button" class="btn btn-ghost" onclick="saveAppLoginPin(false)">Save PIN</button>
+          <button type="button" class="btn btn-green" onclick="saveAppLoginPin(true)">🚀 Save &amp; Publish</button>
+        </div>
       </div>
     </div>
   </div>
@@ -4618,13 +4647,91 @@ let modalEditPhraseIdx = -1;
       }
     }
 
+    async function loadAppPinSettings() {
+      try {
+        const cfg = await api('/api/settings', { headers: headers() });
+        const pin = (cfg && cfg.adminPin) ? String(cfg.adminPin) : '202600';
+        const inputEl = document.getElementById('adminAppPinInput');
+        if (inputEl) inputEl.value = pin;
+        const statusEl = document.getElementById('adminAppPinStatus');
+        if (statusEl) {
+          statusEl.textContent = cfg.isDefault
+            ? 'Factory default PIN active (202600).'
+            : 'Custom synced PIN active (' + pin.length + ' digits).';
+        }
+        return cfg;
+      } catch (e) {
+        const statusEl = document.getElementById('adminAppPinStatus');
+        if (statusEl) statusEl.textContent = 'Default PIN active (202600).';
+        return null;
+      }
+    }
+
+    async function openAppPinModal() {
+      const inputEl = document.getElementById('adminAppPinInput');
+      if (inputEl) inputEl.type = 'password';
+      const togBtn = document.getElementById('toggleAdminAppPinBtn');
+      if (togBtn) togBtn.textContent = '👁 Show';
+      openModal('appPinModal');
+      await loadAppPinSettings();
+    }
+
+    function toggleAdminAppPinVisibility() {
+      const inputEl = document.getElementById('adminAppPinInput');
+      const togBtn = document.getElementById('toggleAdminAppPinBtn');
+      if (!inputEl || !togBtn) return;
+      const show = inputEl.type === 'password';
+      inputEl.type = show ? 'text' : 'password';
+      togBtn.textContent = show ? '🙈 Hide' : '👁 Show';
+    }
+
+    async function saveAppLoginPin(andPublish = false) {
+      const raw = (document.getElementById('adminAppPinInput')?.value || '').trim();
+      if (!/^\d{4,12}$/.test(raw)) {
+        notice('Tablet Login PIN must be 4 to 12 digits (numbers only).', false);
+        return;
+      }
+      try {
+        await api('/api/settings/pin', {
+          method: 'PUT',
+          headers: headers(),
+          body: JSON.stringify({ adminPin: raw })
+        });
+        await loadAppPinSettings();
+        if (andPublish) {
+          await publishUpdate();
+          closeModal('appPinModal');
+        } else {
+          notice('Tablet Login PIN saved! Click "Publish Update for Tablets" or sync tablet to apply.');
+          closeModal('appPinModal');
+        }
+      } catch (e) { notice(e.message, false); }
+    }
+
+    async function resetAppLoginPin() {
+      openConfirmModal(
+        'Reset Tablet Login PIN',
+        'Reset the synced Offline Admin PIN back to default (202600)?',
+        async () => {
+          try {
+            await api('/api/settings/pin/reset', {
+              method: 'POST',
+              headers: headers()
+            });
+            await loadAppPinSettings();
+            notice('Tablet Login PIN reset to default (202600). Publish or sync tablets to apply.');
+          } catch (e) { notice(e.message, false); }
+        }
+      );
+    }
+
     function copySyncUrl() {
       navigator.clipboard.writeText(apiBase);
       notice('Copied Sync URL: ' + apiBase);
     }
 
     updateUrlUI();
-    Promise.all([loadLocations(), loadSyncStatus()]).catch(err => notice(err.message, false));
+    Promise.all([loadLocations(), loadSyncStatus(), loadAppPinSettings()]).catch(err => notice(err.message, false));
   </script>
 </body>
 </html>

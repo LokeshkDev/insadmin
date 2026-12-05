@@ -20,7 +20,12 @@ import {
   RootStackParamList,
   useAdminAuth,
 } from '../navigation/RootNavigator';
-import {useSettingsStore} from '../store/settingsStore';
+import {
+  DEFAULT_ADMIN_PIN,
+  OFFLINE_PIN_RECOVERY_CODE,
+  sanitizeAdminPinInput,
+  useSettingsStore,
+} from '../store/settingsStore';
 import {useReduceMotion, useShake} from '../theme/motion';
 import {colors} from '../theme/colors';
 import {typography} from '../theme/typography';
@@ -38,6 +43,10 @@ const AdminLoginScreen: React.FC<Props> = ({navigation}) => {
 
   const [authMode, setAuthMode] = useState<'pin' | 'server'>('pin');
   const [pinInput, setPinInput] = useState('');
+  const [resetMode, setResetMode] = useState(false);
+  const [recoveryCodeInput, setRecoveryCodeInput] = useState('');
+  const [newResetPinInput, setNewResetPinInput] = useState('');
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -99,18 +108,67 @@ const AdminLoginScreen: React.FC<Props> = ({navigation}) => {
     if (lockoutRemaining > 0 || loading) {
       return;
     }
+    setStatusMsg(null);
     const trimmedPin = pinInput.trim();
     if (!trimmedPin) {
       triggerShake();
       setErrorMsg('Please enter the offline admin PIN.');
       return;
     }
-    const expectedPin = adminPin || '202600';
-    if (trimmedPin !== expectedPin) {
+    try {
+      if (!useSettingsStore.persist.hasHydrated()) {
+        await useSettingsStore.persist.rehydrate();
+      }
+    } catch {
+      // Fall back to current in-memory store value
+    }
+    const latestStoredPin =
+      sanitizeAdminPinInput(useSettingsStore.getState().adminPin) ||
+      sanitizeAdminPinInput(adminPin) ||
+      DEFAULT_ADMIN_PIN;
+    if (trimmedPin !== latestStoredPin) {
       registerFailure('Invalid offline admin PIN.');
       return;
     }
     await enterAdminDashboard(`offline-local-admin-${Date.now()}`);
+  };
+
+  const handleOfflinePinReset = () => {
+    setStatusMsg(null);
+    const enteredCode = recoveryCodeInput.trim();
+    if (!enteredCode) {
+      triggerShake();
+      setErrorMsg('Please enter the offline recovery code.');
+      return;
+    }
+    if (enteredCode !== OFFLINE_PIN_RECOVERY_CODE) {
+      triggerShake();
+      setErrorMsg('Invalid offline recovery code.');
+      return;
+    }
+
+    const rawNewPin = newResetPinInput.trim();
+    if (rawNewPin.length > 0) {
+      const cleanNew = sanitizeAdminPinInput(rawNewPin);
+      if (!cleanNew) {
+        triggerShake();
+        setErrorMsg('New PIN must be 4 to 12 digits (numbers only).');
+        return;
+      }
+      useSettingsStore.getState().setAdminPin(cleanNew);
+      setStatusMsg('New offline Admin PIN saved.');
+    } else {
+      useSettingsStore.getState().resetAdminPin();
+      setStatusMsg('Offline Admin PIN reset to factory default.');
+    }
+
+    setFailedAttempts(0);
+    setLockoutRemaining(0);
+    setErrorMsg(null);
+    setRecoveryCodeInput('');
+    setNewResetPinInput('');
+    setPinInput('');
+    setResetMode(false);
   };
 
   const handleServerLogin = async () => {
@@ -189,6 +247,7 @@ const AdminLoginScreen: React.FC<Props> = ({navigation}) => {
             onPress={() => {
               setAuthMode('pin');
               setErrorMsg(null);
+              setStatusMsg(null);
             }}>
             <Text
               style={[
@@ -205,7 +264,9 @@ const AdminLoginScreen: React.FC<Props> = ({navigation}) => {
             ]}
             onPress={() => {
               setAuthMode('server');
+              setResetMode(false);
               setErrorMsg(null);
+              setStatusMsg(null);
             }}>
             <Text
               style={[
@@ -218,20 +279,79 @@ const AdminLoginScreen: React.FC<Props> = ({navigation}) => {
         </View>
 
         {authMode === 'pin' ? (
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Offline Admin PIN (default: 202600)</Text>
-            <TextInput
-              value={pinInput}
-              onChangeText={setPinInput}
-              placeholder="Enter 6-digit PIN"
-              placeholderTextColor={colors.textMuted}
-              keyboardType="numeric"
-              secureTextEntry={true}
-              maxLength={12}
-              editable={!isLocked && !loading}
-              style={styles.input}
-            />
-          </View>
+          resetMode ? (
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Offline Recovery Code</Text>
+              <TextInput
+                value={recoveryCodeInput}
+                onChangeText={val =>
+                  setRecoveryCodeInput(val.replace(/\D+/g, '').slice(0, 12))
+                }
+                placeholder="Enter offline recovery code"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="numeric"
+                secureTextEntry={true}
+                maxLength={12}
+                style={styles.input}
+              />
+              <Text style={styles.label}>
+                New PIN (optional — leave blank for default)
+              </Text>
+              <TextInput
+                value={newResetPinInput}
+                onChangeText={val =>
+                  setNewResetPinInput(val.replace(/\D+/g, '').slice(0, 12))
+                }
+                placeholder="New 4–12 digit PIN"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="numeric"
+                secureTextEntry={true}
+                maxLength={12}
+                returnKeyType="done"
+                onSubmitEditing={handleOfflinePinReset}
+                style={styles.input}
+              />
+              <TouchableOpacity
+                onPress={() => {
+                  setResetMode(false);
+                  setErrorMsg(null);
+                  setRecoveryCodeInput('');
+                  setNewResetPinInput('');
+                }}
+                style={styles.resetLinkBtn}>
+                <Text style={styles.resetLinkText}>← Back to PIN Login</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.fieldGroup}>
+              <TextInput
+                value={pinInput}
+                onChangeText={val =>
+                  setPinInput(val.replace(/\D+/g, '').slice(0, 12))
+                }
+                placeholder="Enter Admin PIN"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="numeric"
+                secureTextEntry={true}
+                maxLength={12}
+                returnKeyType="done"
+                onSubmitEditing={handlePinLogin}
+                editable={!isLocked && !loading}
+                style={styles.input}
+              />
+              <TouchableOpacity
+                onPress={() => {
+                  setResetMode(true);
+                  setErrorMsg(null);
+                  setStatusMsg(null);
+                }}
+                style={styles.resetLinkBtn}>
+                <Text style={styles.resetLinkText}>
+                  Forgot / Reset PIN (Offline)?
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )
         ) : (
           <>
             <View style={styles.fieldGroup}>
@@ -264,10 +384,16 @@ const AdminLoginScreen: React.FC<Props> = ({navigation}) => {
           </>
         )}
 
+        {statusMsg ? (
+          <View style={styles.successBox}>
+            <Text style={styles.successText}>{statusMsg}</Text>
+          </View>
+        ) : null}
+
         {errorMsg ? (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>
-              {isLocked
+              {isLocked && !resetMode
                 ? `Account locked. Please wait ${lockoutRemaining}s before retrying.`
                 : errorMsg}
             </Text>
@@ -277,20 +403,28 @@ const AdminLoginScreen: React.FC<Props> = ({navigation}) => {
         <TouchableOpacity
           style={[
             styles.loginButton,
-            (isLocked || loading) && styles.loginButtonDisabled,
+            ((isLocked && !resetMode) || loading) && styles.loginButtonDisabled,
           ]}
-          disabled={isLocked || loading}
-          onPress={authMode === 'pin' ? handlePinLogin : handleServerLogin}
+          disabled={(isLocked && !resetMode) || loading}
+          onPress={
+            authMode === 'pin'
+              ? resetMode
+                ? handleOfflinePinReset
+                : handlePinLogin
+              : handleServerLogin
+          }
           activeOpacity={0.8}>
           {loading ? (
             <ActivityIndicator color="#FFFFFF" />
           ) : (
             <Text style={styles.loginButtonText}>
-              {isLocked
-                ? `Locked (${lockoutRemaining}s)`
-                : authMode === 'pin'
-                  ? 'Unlock Admin Panel'
-                  : 'Login to Admin Panel'}
+              {resetMode
+                ? 'Reset Offline PIN'
+                : isLocked
+                  ? `Locked (${lockoutRemaining}s)`
+                  : authMode === 'pin'
+                    ? 'Unlock Admin Panel'
+                    : 'Login to Admin Panel'}
             </Text>
           )}
         </TouchableOpacity>
@@ -401,6 +535,29 @@ const styles = StyleSheet.create({
     color: colors.error,
     fontSize: typography.bodySM,
     textAlign: 'center',
+  },
+  successBox: {
+    backgroundColor: 'rgba(21, 128, 61, 0.14)',
+    borderColor: '#15803D',
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: spacing.sm,
+  },
+  successText: {
+    color: '#15803D',
+    fontSize: typography.bodySM,
+    textAlign: 'center',
+    fontWeight: typography.fontWeightSemibold,
+  },
+  resetLinkBtn: {
+    alignSelf: 'flex-end',
+    paddingVertical: 4,
+    paddingHorizontal: 2,
+  },
+  resetLinkText: {
+    color: colors.accent,
+    fontSize: typography.caption,
+    fontWeight: typography.fontWeightSemibold,
   },
   loginButton: {
     height: 50,

@@ -3,6 +3,7 @@ import fs from 'fs';
 import app from './app';
 import { connectDB } from './db/connection';
 import { AdminUser } from './db/models/AdminUser';
+import { getAppAdminConfig } from './db/models/AppConfig';
 import { GuidanceStep } from './db/models/GuidanceStep';
 import { InfoPoint } from './db/models/InfoPoint';
 import { Location } from './db/models/Location';
@@ -185,6 +186,7 @@ async function bootstrap(): Promise<void> {
   ensureDirectories();
   await connectDB();
   await seedDefaultAdmin();
+  await getAppAdminConfig();
   await seedDefaultLocations();
   await seedDefaultContent();
 

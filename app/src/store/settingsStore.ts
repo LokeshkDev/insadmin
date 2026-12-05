@@ -3,6 +3,20 @@ import {createJSONStorage, persist} from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {NARRATION_TIMING} from '../services/tts/narrationConfig';
 
+export const DEFAULT_ADMIN_PIN = '202600';
+export const OFFLINE_PIN_RECOVERY_CODE = '312142';
+
+export function sanitizeAdminPinInput(raw: unknown): string | null {
+  if (typeof raw !== 'string' && typeof raw !== 'number') {
+    return null;
+  }
+  const clean = String(raw).trim();
+  if (!/^\d{4,12}$/.test(clean)) {
+    return null;
+  }
+  return clean;
+}
+
 export interface SettingsState {
   assignedLocation: string;
   language: string;
@@ -23,6 +37,7 @@ export interface SettingsState {
   setServerUrl: (serverUrl: string) => void;
   setLastSyncAt: (timestamp: string | null) => void;
   setAdminPin: (pin: string) => void;
+  resetAdminPin: () => void;
   setVoiceoverEffectsEnabled: (enabled: boolean) => void;
   setSentencePauseMs: (pauseMs: number) => void;
   setIdleTimeoutMinutes: (minutes: number) => void;
@@ -38,7 +53,7 @@ const DEFAULT_SETTINGS = {
   deviceName: 'Kiosk-Station-01',
   serverUrl: 'https://insadminbak.onrender.com',
   lastSyncAt: null as string | null,
-  adminPin: '202600',
+  adminPin: DEFAULT_ADMIN_PIN,
   voiceoverEffectsEnabled: true,
   sentencePauseMs: NARRATION_TIMING.fullStopPauseMs,
   idleTimeoutMinutes: 30,
@@ -56,7 +71,13 @@ export const useSettingsStore = create<SettingsState>()(
       setDeviceName: deviceName => set({deviceName}),
       setServerUrl: serverUrl => set({serverUrl}),
       setLastSyncAt: lastSyncAt => set({lastSyncAt}),
-      setAdminPin: adminPin => set({adminPin}),
+      setAdminPin: adminPin => {
+        const clean = sanitizeAdminPinInput(adminPin);
+        if (clean) {
+          set({adminPin: clean});
+        }
+      },
+      resetAdminPin: () => set({adminPin: DEFAULT_ADMIN_PIN}),
       setVoiceoverEffectsEnabled: voiceoverEffectsEnabled =>
         set({voiceoverEffectsEnabled}),
       setSentencePauseMs: sentencePauseMs => set({sentencePauseMs}),
@@ -68,7 +89,7 @@ export const useSettingsStore = create<SettingsState>()(
     {
       name: 'navy-aircraft-museum-settings',
       storage: createJSONStorage(() => AsyncStorage),
-      version: 7,
+      version: 8,
       migrate: (persistedState: unknown, version: number) => {
         const state = (persistedState as Record<string, unknown>) || {};
         if (
@@ -94,6 +115,8 @@ export const useSettingsStore = create<SettingsState>()(
         if (typeof state.speechRate !== 'number' || !Number.isFinite(state.speechRate)) {
           state.speechRate = 0.45;
         }
+        state.adminPin =
+          sanitizeAdminPinInput(state.adminPin) || DEFAULT_ADMIN_PIN;
         return state as unknown as SettingsState;
       },
     },

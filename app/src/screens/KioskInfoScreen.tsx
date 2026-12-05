@@ -23,7 +23,11 @@ import {
 } from '../services/db/realmQueries';
 import {Location} from '../store/contentStore';
 import {formatVersion} from '../services/sync/onlineSyncService';
-import {useSettingsStore} from '../store/settingsStore';
+import {
+  DEFAULT_ADMIN_PIN,
+  sanitizeAdminPinInput,
+  useSettingsStore,
+} from '../store/settingsStore';
 import {useTtsStore} from '../store/ttsStore';
 import {
   FREE_INDIAN_MALE_VOICES,
@@ -80,6 +84,7 @@ const KioskInfoScreen: React.FC<Props> = () => {
   const setDeviceNameStore = useSettingsStore(state => state.setDeviceName);
   const setKioskModeStore = useSettingsStore(state => state.setKioskMode);
   const setAdminPinStore = useSettingsStore(state => state.setAdminPin);
+  const resetAdminPin = useSettingsStore(state => state.resetAdminPin);
   const setVoiceoverEffectsEnabled = useSettingsStore(
     state => state.setVoiceoverEffectsEnabled,
   );
@@ -96,7 +101,7 @@ const KioskInfoScreen: React.FC<Props> = () => {
 
   const [locations, setLocations] = useState<Location[]>([]);
   const [deviceNameInput, setDeviceNameInput] = useState(deviceName);
-  const [pinInput, setPinInput] = useState(adminPin || '202600');
+  const [pinInput, setPinInput] = useState('');
   const [contentVersion, setContentVersion] = useState('1.0.0');
   const [lastUpdated, setLastUpdated] = useState('N/A');
   const [realmPath, setRealmPath] = useState('');
@@ -281,6 +286,7 @@ const KioskInfoScreen: React.FC<Props> = () => {
           onPress: () => {
             resetAndReseedDatabase();
             resetSettings();
+            setPinInput('');
             loadInfo();
             Alert.alert(
               'Reset Complete',
@@ -554,29 +560,63 @@ const KioskInfoScreen: React.FC<Props> = () => {
           </View>
 
           <Text style={styles.fieldLabel}>Offline Admin PIN</Text>
+          <Text style={styles.subText}>
+            {adminPin && adminPin !== DEFAULT_ADMIN_PIN
+              ? 'Custom PIN is active (hidden). Enter a new 4–12 digit PIN to change it or reset to default.'
+              : 'Factory default PIN is active (hidden). Enter a new 4–12 digit PIN to customize it.'}
+          </Text>
           <View style={styles.nameRow}>
             <TextInput
               value={pinInput}
-              onChangeText={setPinInput}
+              onChangeText={val => setPinInput(val.replace(/\D+/g, '').slice(0, 12))}
               style={styles.input}
               keyboardType="numeric"
               secureTextEntry={true}
               maxLength={12}
-              placeholder="6-digit admin PIN"
+              placeholder="Enter new PIN (4–12 digits)"
               placeholderTextColor={colors.textMuted}
             />
             <TouchableOpacity
               style={styles.saveBtn}
               onPress={() => {
-                const clean = pinInput.trim();
-                if (clean.length < 4) {
-                  Alert.alert('Invalid PIN', 'PIN must be at least 4 digits.');
+                const clean = sanitizeAdminPinInput(pinInput);
+                if (!clean) {
+                  Alert.alert(
+                    'Invalid PIN',
+                    'PIN must be 4 to 12 digits (numbers only).',
+                  );
                   return;
                 }
                 setAdminPinStore(clean);
+                setPinInput('');
                 Alert.alert('Saved', 'Offline Admin PIN updated.');
               }}>
               <Text style={styles.saveBtnText}>Save PIN</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.saveBtn, styles.pinResetInlineBtn]}
+              onPress={() => {
+                Alert.alert(
+                  'Reset Admin PIN',
+                  'Restore Offline Admin PIN to the factory default?',
+                  [
+                    {text: 'Cancel', style: 'cancel'},
+                    {
+                      text: 'Reset PIN',
+                      style: 'destructive',
+                      onPress: () => {
+                        resetAdminPin();
+                        setPinInput('');
+                        Alert.alert(
+                          'PIN Reset',
+                          'Offline Admin PIN restored to factory default.',
+                        );
+                      },
+                    },
+                  ],
+                );
+              }}>
+              <Text style={styles.pinResetInlineBtnText}>Reset PIN</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -701,6 +741,17 @@ const styles = StyleSheet.create({
   saveBtnText: {
     color: '#FFFFFF',
     fontSize: typography.bodyMD,
+    fontWeight: typography.fontWeightBold,
+  },
+  pinResetInlineBtn: {
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderColor: colors.error,
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+  },
+  pinResetInlineBtnText: {
+    color: colors.error,
+    fontSize: typography.bodySM,
     fontWeight: typography.fontWeightBold,
   },
   switchRow: {

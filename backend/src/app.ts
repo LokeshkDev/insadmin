@@ -15,6 +15,7 @@ import infoPointsRouter from './routes/infoPoints';
 import locationsRouter from './routes/locations';
 import publishRouter from './routes/publish';
 import sectionsRouter from './routes/sections';
+import settingsRouter from './routes/settings';
 import syncRouter from './routes/sync';
 import voiceRouter from './routes/voice';
 
@@ -73,6 +74,7 @@ app.use('/api/guidance', guidanceRouter);
 app.use('/api/sync', syncRouter);
 app.use('/api/content', syncRouter);
 app.use('/api/publish', publishRouter);
+app.use('/api/settings', settingsRouter);
 app.use('/api/voice', voiceRouter);
 
 app.use('/uploads', express.static(getUploadDir()));
